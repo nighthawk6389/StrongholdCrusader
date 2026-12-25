@@ -162,8 +162,10 @@ const FRAGMENT = /* glsl */ `
     vec3 py = dFdy(p);
     vec3 b = n * n;
     b *= b;
-    b = max(b * b - 0.02, 0.0);
-    b /= b.x + b.y + b.z + 1e-5;
+    b *= b;
+    // Relative to the strongest: on an exact diagonal all three are tiny, and one must always be left.
+    b = max(b - 0.05 * max(b.x, max(b.y, b.z)), 0.0);
+    b /= b.x + b.y + b.z;
     t = vec4(0.0);
     float l = float(layer);
     if (b.x > 0.0) { vec4 s = textureGrad(tSurf, vec3(p.zy, l), px.zy, py.zy); t += s * b.x; dGrad.zy += (s.rg - 0.5) * b.x; }

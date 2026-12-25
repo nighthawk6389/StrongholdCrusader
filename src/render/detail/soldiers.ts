@@ -11,7 +11,7 @@ import { BONES, SOLDIER_SCALE } from './soldierModel';
 import { SoldierRig, type SoldierPose } from './soldierRig';
 
 /** Pixels per unit from which people get the sculpted model, the better one and the finest one. */
-const SCULPTED = 34;
+const SCULPTED = 26;
 const NEAR = 120;
 const HERO = 330;
 const MAX_HERO = 3;

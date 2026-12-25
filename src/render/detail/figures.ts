@@ -227,3 +227,18 @@ export function figureFallen(variant: number): { team: THREE.BufferGeometry; res
   });
   return { team: a.done(), rest: b.done(), gear: g.done() };
 }
+
+/** What a worker carries: a slatted crate, tinted by what's in it. */
+export function figureLoad(): THREE.BufferGeometry {
+  const k = kit(50);
+  k.box(S.Wood, 0xd8d0c4, 0.27, 0.19, 0.21, 0, 0, 0);
+  for (const y of [-0.075, 0, 0.075]) {
+    for (const s of [-1, 1]) {
+      k.box(S.Wood, 0xffffff, 0.3, 0.058, 0.014, 0, y, s * 0.112);
+      k.box(S.Wood, 0xffffff, 0.014, 0.058, 0.23, s * 0.143, y, 0);
+    }
+  }
+  for (const x of [-1, 1]) for (const z of [-1, 1]) k.box(S.Wood, 0xb8a890, 0.03, 0.23, 0.03, x * 0.14, 0, z * 0.11);
+  for (const x of [-0.09, 0, 0.09]) k.box(S.Wood, 0xffffff, 0.08, 0.014, 0.24, x, 0.106, 0);
+  return k.done();
+}

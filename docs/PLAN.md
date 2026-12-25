@@ -365,18 +365,22 @@ vision cheats.
   - Particles: smoke, dust, fire, sparks and bouncing debris (instanced
     billboards with painted-in-code textures); burning wrecks, smoking damaged
     buildings, factory chimneys, vehicle dust trails, muzzle flashes.
-- **Close-up test (built, waiting for a verdict):** a realistic look in the direct-control view only, on high
-  quality only, still with no asset files (`src/render/detail/`, settings toggle, `?closeup=0` to compare).
-  - Soldiers: sculpted from distance fields and meshed in a web worker at start-up, 17-bone rig with planted
-    feet, aiming, recoil and reloading; different gear for each infantry type.
-  - Walls and towers: worn concrete panels with streaks, chips and joints, sandbags, canvas and flags.
-  - Ground: baked sand texture, pebbles, dry grass, shrubs, footprints and tyre tracks.
-  - Light: lower, warmer sun, tighter soft shadows, sky reflections, light haze and background blur.
-  - Not covered: civilians, vehicles, trees, gatehouses and other buildings keep the plain models.
-- **Next art phases (open, need the asset decision Q-A and the close-up verdict):** Phase 2 swaps in a
-  consistent low-poly asset pack for units, vehicles and buildings, with
-  animation. Phase 3 (optional) would be a realistic PBR look, a much bigger
-  download and budget.
+- **Art Phase 2, the detailed world (built, on the working branch):** a realistic look in every view on high
+  quality, still with no asset files (`src/render/detail/`, settings toggle, `?closeup=0` to compare).
+  - Buildings, gatehouses, towers, walls, ditches, trenches, wire, vehicles, drones, trees, rocks, bushes, reeds
+    and oases: all generated in web workers at start-up, each as a full and a light model picked by its size on
+    screen. Ten-odd baked surfaces (concrete, plaster, wood, steel, rust, canvas…) with wear and dust.
+  - People: sculpted from distance fields with a 17-bone rig (planted feet, aiming, recoil, reloading, carrying);
+    gear per infantry type; workers in the colour of their job. One draw call per model: everyone's bones share a
+    texture (`crowd.ts`). Small on screen, simple shaped figures take over.
+  - Battles leave traces: soldiers crumple from the pose they were hit in, burnt-out wrecks, buildings that cave
+    in and leave rubble, brass, muzzle flames, tracers that travel.
+  - Direct control adds wall dressing, pebbles, dry grass, footprints and tyre tracks, a lower warmer sun, light
+    haze and background blur.
+  - Speed: only lights that matter are compiled into the shaders (`lights.ts`), sky light from a formula, light
+    materials in the distance, nearest-first drawing, shadows fitted to the view, adaptive resolution
+    (`governor.ts`, "Keep it smooth" setting).
+- **Next art phases (open):** hand-made or bought assets (Q-A) only if the generated look isn't enough.
 - **Camera:** a high-angle RTS camera with rotation and zoom.
 - **Desktop input:**
   - Classic RTS: left-click or drag to select, right-click to order.
@@ -530,6 +534,7 @@ docs/
 | **M7a** | **Sound, settings, offline** ✅ | Procedural WebAudio (no files): per-weapon gunfire, explosions, shell whistles, mortars, build, fire, radio, alerts; stereo + distance falloff from the camera; voice cap; adaptive music (day/night pad, combat pulse, plucks). Settings screen (volumes, quality, camera speeds, edge pan, look sensitivity/invert, help card) saved in localStorage. Service worker (network-first pages, cache-first hashed assets, offline play), PNG + maskable icons, manifest polish. |
 | **M7b** | **Onboarding & rivals** ✅ | Guided 14-step tutorial mode (own scenario with a quiet walled outpost; steps complete from game state; skip; completion remembered). Nightshade (night-only main attacks, operators first, two sabotage raids a night), Duchess Varga (early motor pool, tanks/cars/Breachers), The Quartermaster (second ring of walls, big economy, late push). Trail grows to 8 stages. Small-phone tuning (tutorial card placement, building panels below the top bars, 4-column recruit grid). Combat fix: units give up on targets their shots can't reach (wall corners) instead of firing forever. |
 | **Art P1** | **Environment & atmosphere** ✅ | Shader-blended terrain with procedural detail (no tile grid), open desert beyond the map, worn paths and building aprons, scorch marks, smoother night light pools, varied boulders with strata, animated oasis water. High quality: GTAO, bloom, colour grade, vignette (toggle in Settings). Particle system for smoke, dust, fire, sparks and debris. |
+| **Art P2** | **Detailed world** ✅ | High quality: generated detailed models for every building, defence, vehicle, tree, rock and oasis, sculpted animated people in every view, fallen soldiers, wrecks and rubble, travelling tracers, finer fitted shadows. Faster than Art P1 in the normal view: managed lights, formula sky light, distance materials, one draw call per crowd model, adaptive resolution. |
 | **M8a** | **Commander's toolkit & smarter sieges** ✅ | Minimap (terrain, buildings, seen units, camera view, alert pings; click/drag/tap to look). "Under attack" alerts with sound, per-area throttling and Tab / ⚠ to jump there. Rally points (barracks, motor pool, contracts office). Attack-move, patrol and hold fire. Control groups on phones (1–4 under the map). AI sieges: weak-point breach planner (cover, traps, wall damage, depth, seen defenders, past failures; path length a minor factor), wide flanking march out of tower range, feint at the front gate, focused breach then storm, two prongs on Hard. |
 | **M7c** | **Launch** ✅ | Name (Garrison Zero), emblem and wordmark, regenerated app icons, loading splash, link-preview image and social meta. Sky dome (gradient, sun, moon, stars) and lamp halos at night; softer flashlight. Release hardening: crash screen, About (version, build id, privacy, credits, reset progress), vendor chunks for caching, 3× faster flow-field builds and no path invalidation for mines, wire and trenches. Release checklist in docs/RELEASE.md. |
 

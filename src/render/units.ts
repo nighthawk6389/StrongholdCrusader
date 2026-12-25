@@ -6,7 +6,7 @@ import { Res, type StructureKind } from '../sim/structures';
 import { box, cylinder, merge, sphere } from './geometry';
 import { COLORS, COMMANDER_TINT, TEAM_COLORS } from './palette';
 import { detailMaterial } from './detail/detailMaterial';
-import { figureCivilian, figureGear, figureLeg, figureTeam } from './detail/figures';
+import { figureCivilian, figureGear, figureLeg, figureLoad, figureTeam } from './detail/figures';
 
 const HIP_Y = 0.46;
 const HIP_X = 0.085;
@@ -397,6 +397,7 @@ export class UnitRenderer {
     flip(this.legR.geometry);
     set(this.civShirt, civ.shirt);
     set(this.civHead, civ.head);
+    set(this.cargo, figureLoad());
   }
 
   /** Draw a drone; returns false when this unit isn't one. */
@@ -556,6 +557,8 @@ export class UnitRenderer {
         this.gear[g].setMatrixAt(gearN[g]++, this.m);
         this.team.setColorAt(n, this.col.setHex(isCmd ? COMMANDER_TINT[owner] : TEAM_COLORS[owner] ?? 0xffffff));
         if (kind === UnitKind.Operator) this.col.multiplyScalar(0.45), this.team.setColorAt(n, this.col);
+        // As muted as the sculpted soldiers, so nobody stands out where one turns into the other.
+        if (this.shaped) this.team.setColorAt(n, this.col.multiplyScalar(0.72));
         n++;
       }
 

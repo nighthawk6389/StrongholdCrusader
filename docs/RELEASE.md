@@ -56,8 +56,8 @@ and Duchess Varga break through on most maps; Nightshade, The Broker and The Qua
 ## Known limitations
 
 - Single player only (by design).
-- Models are code-built low-poly; no hand-made models yet (asset budget, plan §4.1, is still open). The
-  ground, water, smoke, fire and lighting effects are procedural (Art Phase 1). Detailed close-up models cover
-  only infantry, walls and towers, in direct control on high quality.
+- All models are generated in code; no hand-made models yet (asset budget, plan §4.1, is still open). The
+  detailed world is for high quality only; low quality (the default on phones) keeps the simple low-poly look.
+  For the first seconds of a match the simple models show while the detailed ones are being made.
 - Occasional short hitches when many units re-path at once (see Performance).
 - One save slot per browser; saves don't sync between devices.
