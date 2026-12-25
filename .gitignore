@@ -5,3 +5,7 @@ dist
 .DS_Store
 test-results
 playwright-report
+
+# Raw motion files (docs/ANIMATION.md): big, and Mixamo's may not be redistributed. Never commit these.
+motion-src/
+*.fbx
