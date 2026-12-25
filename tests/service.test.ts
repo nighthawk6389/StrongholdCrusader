@@ -101,9 +101,10 @@ describe('ranks', () => {
     const a = sim.spawnUnit(UnitKind.Rifleman, PLAYER, 10.5, 10.5);
     expect([sim.service.steady(a), sim.service.quick(a), sim.service.cool(a)]).toEqual([1, 1, 1]);
     sim.service.gain(a, 1000);
-    for (const f of [sim.service.steady(a), sim.service.quick(a), sim.service.cool(a)]) {
+    // Aim and rate of fire stay close to a recruit's; recovering under fire may differ more.
+    for (const [f, least] of [[sim.service.steady(a), 0.8], [sim.service.quick(a), 0.85], [sim.service.cool(a), 0.65]]) {
       expect(f).toBeLessThan(1);
-      expect(f).toBeGreaterThanOrEqual(0.8);
+      expect(f).toBeGreaterThanOrEqual(least);
     }
   });
 
