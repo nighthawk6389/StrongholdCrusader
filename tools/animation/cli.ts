@@ -18,7 +18,7 @@ export interface Io {
 const HELP = `node tools/animation/run.mjs <command>
   build [clip...]   Make the game's motion file (or only renew the clips named) from what's in motion-src/.
                     Clips whose raw file isn't there stay as they are.
-  fetch             Download the open recordings the recipes use into motion-src/ (about 40 MB).
+  fetch             Download the open recordings the recipes use into motion-src/ (about 20 MB).
   list <file...>    Show what's in a .fbx, .bvh, .gltf or .glb, and whether its skeleton is understood.
   clips             Show every clip the game plays and where it comes from.`;
 

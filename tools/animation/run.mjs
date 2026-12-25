@@ -8,7 +8,8 @@ import { runnerImport } from 'vite';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const raw = process.env.MOTION_SRC ? resolve(process.env.MOTION_SRC) : join(root, 'motion-src');
-const game = process.env.MOTION_OUT ? resolve(process.env.MOTION_OUT) : join(root, 'src/render/detail/people.motion.bin');
+const ours = join(root, 'src/render/detail/people.motion.bin');
+const game = process.env.MOTION_OUT ? resolve(process.env.MOTION_OUT) : ours;
 const load = (path) => {
   try {
     const b = readFileSync(path);
@@ -45,7 +46,8 @@ try {
       return r.arrayBuffer();
     },
     log: (line) => console.log(line),
-    game: { read: () => load(game), write: (d) => save(game, d) },
+    // Writing somewhere else for the first time: start from the game's file.
+    game: { read: () => load(game) ?? load(ours), write: (d) => save(game, d) },
   });
 } catch (e) {
   console.error(e.message);

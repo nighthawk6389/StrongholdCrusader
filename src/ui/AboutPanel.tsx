@@ -32,6 +32,11 @@ export function AboutPanel({ onClose }: { onClose: () => void }) {
         </p>
         <h3>Built with</h3>
         <p className="small muted">three.js, React, zustand and Vite (all MIT licensed).</p>
+        <p className="small muted">
+          People move by recorded human motion. The data used in this project was obtained from mocap.cs.cmu.edu. The
+          database was created with funding from NSF EIA-0196217. Some clips are from the Universal Animation Library
+          by Quaternius (CC0).
+        </p>
         <div className="row end">
           <button type="button" className="btn danger" onClick={reset}>
             Reset all progress
