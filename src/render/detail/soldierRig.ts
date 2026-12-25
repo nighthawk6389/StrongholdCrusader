@@ -36,6 +36,8 @@ export interface SoldierPose {
   reload: number;
   /** 0 = standing, 1 = down on a knee. */
   crouch: number;
+  /** Armed: hands on the rifle. Otherwise the arms swing, or hold a load out in front. */
+  hands: 'rifle' | 'free' | 'load';
   /** Ground height at a world point (feet adapt to slopes), or null on a flat deck. */
   ground: ((x: number, z: number) => number) | null;
 }
@@ -95,8 +97,9 @@ export class SoldierRig {
   private dirZ = 1;
   private down = [true, true];
 
-  private pos = REST.map(() => new V());
-  private rot = REST.map(() => new Q());
+  /** Joints in his own frame, in metres. */
+  readonly pos = REST.map(() => new V());
+  readonly rot = REST.map(() => new Q());
   private world = new THREE.Matrix4();
   private m = new THREE.Matrix4();
   private t = new THREE.Matrix4();
@@ -117,7 +120,7 @@ export class SoldierRig {
   /** `dt` real seconds (easing between poses), `gameDt` game seconds (walking, breathing; 0 while paused). */
   update(p: SoldierPose, dt: number, gameDt = dt): void {
     const S = SOLDIER_SCALE * p.scale;
-    const [v0, v1, v2, v3, v4, v5, v6, v7, v8, v9] = this.v;
+    const [v0, v1, , v3, , v5, v6, , v8] = this.v;
     const { pos, rot } = this;
     this.steps.length = 0;
     const ease = (from: number, to: number, rate: number): number => from + (to - from) * (1 - Math.exp(-rate * dt));
@@ -172,54 +175,19 @@ export class SoldierRig {
     pos[Bone.Head].x -= 0.028 * aim;
     pos[Bone.Head].z += 0.03 * aim;
 
-    // Rifle: held low across the body, or shouldered.
     const chest = rot[Bone.Chest];
-    const low = v0.set(-0.115, -0.115 + br * 0.003, 0.25).applyQuaternion(chest).add(pos[Bone.Chest]);
-    low.x += Math.sin(ph * TAU) * 0.018 * mv;
-    low.y += Math.cos(ph * TAU * 2 + 0.6) * 0.014 * mv;
-    this.e.set(0.62 - 0.16 * mv * run, 0.56 + 0.14 * mv * run, 0.22, 'YXZ');
-    const lowQ = this.q[0].setFromEuler(this.e);
-    // Shouldered: butt in the right shoulder pocket, sights level with the eye.
-    this.e.set(-p.pitch - kick * 0.035, br * 0.004, 0, 'YXZ');
-    const aimQ = this.q[1].setFromEuler(this.e);
-    const eye = v1.set(-0.012, 0.098, 0.1).applyQuaternion(rot[Bone.Head]).add(pos[Bone.Head]);
-    const held = v2.set(0, -0.143, 0.215 - kick * 0.03).applyQuaternion(aimQ).add(eye);
-    pos[Bone.Gun].lerpVectors(low, held, aim);
-    rot[Bone.Gun].slerpQuaternions(lowQ, aimQ, aim);
-    if (p.reload >= 0) {
-      // Tip the rifle to get at the magazine well.
-      const r = Math.sin(Math.min(1, Math.max(0, p.reload)) * Math.PI);
-      const tip = this.q[2].setFromEuler(this.e.set(-0.3 * r, 0.1 * r, 0.55 * r));
-      rot[Bone.Gun].multiply(tip);
-      pos[Bone.Gun].y -= 0.05 * r;
+    if (p.hands === 'rifle') this.holdRifle(p, ph, run, mv, aim, kick, br);
+    else {
+      for (const left of [false, true]) {
+        const s = left ? 1 : -1;
+        const swing = Math.cos(ph * TAU + (left ? 0 : Math.PI)) * (0.17 + 0.12 * run) * mv;
+        const load = p.hands === 'load';
+        const wrist = load ? v5.set(s * 0.15, -0.2, 0.31) : v5.set(s * (0.25 + 0.01 * br), -0.33 + 0.14 * run * mv + Math.abs(swing) * 0.12, 0.05 + swing);
+        wrist.applyQuaternion(chest).add(pos[Bone.Chest]);
+        const dir = load ? v8.set(-s * 0.55, 0.1, 0.8).normalize() : v8.set(-s * 0.08, -1, 0.25 + swing).normalize();
+        this.arm(left, wrist, v6.set(s * 0.5, load ? -0.8 : -0.1, -0.9), dir, v3.set(0, load ? 0.9 : 0.1, load ? 0.2 : 1));
+      }
     }
-    const gun = rot[Bone.Gun];
-
-    // Hands on the rifle: right on the grip, left under the handguard (or fetching a magazine).
-    const gripAxis = v3.set(0, 0.96, 0.28).applyQuaternion(gun);
-    const rDir = v4.set(0.35, -0.12, 0.93).applyQuaternion(gun).normalize();
-    const rWrist = v5.set(-0.03, -0.024, -0.082).applyQuaternion(gun).add(pos[Bone.Gun]);
-    this.arm(false, rWrist, v6.set(-0.75, -0.8 + 0.25 * aim, -0.35), rDir, gripAxis);
-
-    const lHold = v7.copy(GUN_LEFT_HAND);
-    const lDir = v8.set(-0.62, 0.62, 0.48).normalize();
-    if (p.reload >= 0) {
-      // Magazine out, down to a pouch, back in.
-      const r = p.reload;
-      const toMag = smooth01(r / 0.18) * (1 - smooth01((r - 0.82) / 0.18));
-      const toPouch = smooth01((r - 0.25) / 0.17) * (1 - smooth01((r - 0.52) / 0.2));
-      lHold.lerp(GUN_MAG, toMag);
-      lHold.applyQuaternion(gun).add(pos[Bone.Gun]);
-      lHold.lerp(v9.set(0.05, -0.1, 0.22).applyQuaternion(chest).add(pos[Bone.Chest]), toPouch);
-    } else {
-      lHold.applyQuaternion(gun).add(pos[Bone.Gun]);
-    }
-    lDir.applyQuaternion(gun);
-    const lAxis = v3.set(0, 0.06, 1).applyQuaternion(gun);
-    // From the held bar back to the wrist, along the hand and off the palm.
-    const palm = v9.crossVectors(lDir, lAxis).normalize();
-    const lWrist = v5.copy(lHold).addScaledVector(lDir, -0.085).addScaledVector(palm, -0.03);
-    this.arm(true, lWrist, v6.set(0.7, -0.95, 0.05), lDir, lAxis);
 
     // Legs.
     const stance = 0.62 - 0.26 * run;
@@ -286,7 +254,62 @@ export class SoldierRig {
       this.m.premultiply(this.world);
       this.m.toArray(this.matrices, b * 16);
     }
-    this.muzzle.copy(GUN_MUZZLE).applyQuaternion(gun).add(pos[Bone.Gun]).applyMatrix4(this.world);
+    this.muzzle.copy(GUN_MUZZLE).applyQuaternion(rot[Bone.Gun]).add(pos[Bone.Gun]).applyMatrix4(this.world);
+  }
+
+  /** Rifle low or at the shoulder, and both hands where they belong on it. */
+  private holdRifle(p: SoldierPose, ph: number, run: number, mv: number, aim: number, kick: number, br: number): void {
+    const [v0, v1, v2, v3, v4, v5, v6, v7, v8, v9] = this.v;
+    const { pos, rot } = this;
+    const TAU = Math.PI * 2;
+    const chest = rot[Bone.Chest];
+    // Rifle: held low across the body, or shouldered.
+    const low = v0.set(-0.115, -0.115 + br * 0.003, 0.25).applyQuaternion(chest).add(pos[Bone.Chest]);
+    low.x += Math.sin(ph * TAU) * 0.018 * mv;
+    low.y += Math.cos(ph * TAU * 2 + 0.6) * 0.014 * mv;
+    this.e.set(0.62 - 0.16 * mv * run, 0.56 + 0.14 * mv * run, 0.22, 'YXZ');
+    const lowQ = this.q[0].setFromEuler(this.e);
+    // Shouldered: butt in the right shoulder pocket, sights level with the eye.
+    this.e.set(-p.pitch - kick * 0.035, br * 0.004, 0, 'YXZ');
+    const aimQ = this.q[1].setFromEuler(this.e);
+    const eye = v1.set(-0.012, 0.098, 0.1).applyQuaternion(rot[Bone.Head]).add(pos[Bone.Head]);
+    const held = v2.set(0, -0.143, 0.215 - kick * 0.03).applyQuaternion(aimQ).add(eye);
+    pos[Bone.Gun].lerpVectors(low, held, aim);
+    rot[Bone.Gun].slerpQuaternions(lowQ, aimQ, aim);
+    if (p.reload >= 0) {
+      // Tip the rifle to get at the magazine well.
+      const r = Math.sin(Math.min(1, Math.max(0, p.reload)) * Math.PI);
+      const tip = this.q[2].setFromEuler(this.e.set(-0.3 * r, 0.1 * r, 0.55 * r));
+      rot[Bone.Gun].multiply(tip);
+      pos[Bone.Gun].y -= 0.05 * r;
+    }
+    const gun = rot[Bone.Gun];
+
+    // Hands on the rifle: right on the grip, left under the handguard (or fetching a magazine).
+    const gripAxis = v3.set(0, 0.96, 0.28).applyQuaternion(gun);
+    const rDir = v4.set(0.35, -0.12, 0.93).applyQuaternion(gun).normalize();
+    const rWrist = v5.set(-0.03, -0.024, -0.082).applyQuaternion(gun).add(pos[Bone.Gun]);
+    this.arm(false, rWrist, v6.set(-0.75, -0.8 + 0.25 * aim, -0.35), rDir, gripAxis);
+
+    const lHold = v7.copy(GUN_LEFT_HAND);
+    const lDir = v8.set(-0.62, 0.62, 0.48).normalize();
+    if (p.reload >= 0) {
+      // Magazine out, down to a pouch, back in.
+      const r = p.reload;
+      const toMag = smooth01(r / 0.18) * (1 - smooth01((r - 0.82) / 0.18));
+      const toPouch = smooth01((r - 0.25) / 0.17) * (1 - smooth01((r - 0.52) / 0.2));
+      lHold.lerp(GUN_MAG, toMag);
+      lHold.applyQuaternion(gun).add(pos[Bone.Gun]);
+      lHold.lerp(v9.set(0.05, -0.1, 0.22).applyQuaternion(chest).add(pos[Bone.Chest]), toPouch);
+    } else {
+      lHold.applyQuaternion(gun).add(pos[Bone.Gun]);
+    }
+    lDir.applyQuaternion(gun);
+    const lAxis = v3.set(0, 0.06, 1).applyQuaternion(gun);
+    // From the held bar back to the wrist, along the hand and off the palm.
+    const palm = v9.crossVectors(lDir, lAxis).normalize();
+    const lWrist = v5.copy(lHold).addScaledVector(lDir, -0.085).addScaledVector(palm, -0.03);
+    this.arm(true, lWrist, v6.set(0.7, -0.95, 0.05), lDir, lAxis);
   }
 
   /** Place a joint where its parent's rotation carries it. */

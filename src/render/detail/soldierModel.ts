@@ -53,7 +53,7 @@ export const REST: readonly (readonly [number, number, number])[] = (() => {
 })();
 
 /** What a surface is made of: picks its texture and shine in the shader. */
-const Mat = { Cloth: 0, Nylon: 1, Skin: 2, Hard: 3, Metal: 4, Rubber: 5, Glass: 6 } as const;
+const Mat = { Cloth: 0, Nylon: 1, Skin: 2, Hard: 3, Metal: 4, Rubber: 5, Glass: 6, Plain: 7 } as const;
 
 interface Paint {
   color: number;
@@ -72,6 +72,10 @@ const MATROLL: Paint = { color: 0x8d8262, mat: Mat.Cloth };
 const HELMET: Paint = { color: 0x8f7f5a, mat: Mat.Cloth, team: 0.46 };
 const SCARF: Paint = { color: 0x84795a, mat: Mat.Cloth };
 const SKIN: Paint = { color: 0xb98562, mat: Mat.Skin };
+const HAIR: Paint = { color: 0x2a211b, mat: Mat.Skin };
+const SHIRT: Paint = { color: 0xffffff, mat: Mat.Plain, team: 1 };
+const TROUSERS: Paint = { color: 0x6a5a45, mat: Mat.Plain };
+const CAP: Paint = { color: 0xc4b48f, mat: Mat.Plain };
 const GLOVE: Paint = { color: 0x4a4434, mat: Mat.Nylon };
 const BOOT: Paint = { color: 0x7d6240, mat: Mat.Nylon };
 const SOLE: Paint = { color: 0x2c2822, mat: Mat.Rubber };
@@ -140,6 +144,8 @@ function turned(g: Geo, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0)
 
 /** Set while building the lighter model: small hard parts become plain boxes. */
 let plain = false;
+/** Set while building the roughest model: the rifle's smallest parts are left out. */
+let rough = false;
 
 function slab(w: number, h: number, d: number, r: number, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0): Geo {
   let g: Geo;
@@ -218,6 +224,13 @@ function clothWeights(x: number, y: number, z: number, w: number[]): void {
     w[Bone.ThighR] = leg * (1 - side) * (1 - shin);
     w[Bone.ShinR] = leg * (1 - side) * shin;
   }
+}
+
+/** Boots bend at the ankle. */
+function footWeights(x: number, y: number, _z: number, w: number[]): void {
+  const shin = smooth(0.11, 0.19, y);
+  w[x > 0 ? Bone.FootL : Bone.FootR] = 1 - shin;
+  w[x > 0 ? Bone.ShinL : Bone.ShinR] = shin;
 }
 
 // ------------------------------------------------------------------ sculpted parts
@@ -516,7 +529,12 @@ export const GUN_MUZZLE = new THREE.Vector3(0, 0.068, 0.565);
 
 function rifle(): Geo[] {
   const out: Geo[] = [];
-  const add = (g: Geo, p: Paint): void => void out.push(finish(g, p, Bone.Gun));
+  const add = (g: Geo, p: Paint): void => {
+    g.computeBoundingBox();
+    const b = g.boundingBox!;
+    if (rough && b.max.distanceTo(b.min) < 0.075) return;
+    out.push(finish(g, p, Bone.Gun));
+  };
   add(slab(0.036, 0.05, 0.215, 0.007, 0, 0.066, 0.04), HARD);
   add(slab(0.03, 0.034, 0.15, 0.006, 0, 0.03, 0.045), HARD);
   add(slab(0.03, 0.05, 0.062, 0.006, 0, 0.012, 0.093), HARD);
@@ -616,11 +634,12 @@ export function buildGear(variant: number): Geo {
   return merged(out);
 }
 
-export type SoldierDetail = 'hero' | 'near';
+/** Fully detailed, for a few steps away, or for seeing dozens from above. */
+export type SoldierDetail = 'hero' | 'near' | 'far';
 
 /** One soldier as a list of build steps, so the work can be spread over several frames. */
 export function soldierSteps(detail: SoldierDetail): (() => Geo)[] {
-  const k = detail === 'hero' ? 1.5 : 2.6;
+  const k = detail === 'hero' ? 1.5 : detail === 'near' ? 2.6 : 4.4;
   const sculpted =
     (f: Sdf, min: number[], max: number[], cell: number, p: Paint | ((x: number, y: number, z: number) => Paint), b: Parameters<typeof finish>[2]) =>
     (): Geo =>
@@ -631,11 +650,6 @@ export function soldierSteps(detail: SoldierDetail): (() => Geo)[] {
     g.rotateZ(s > 0 ? -(Math.PI - 0.61) : Math.PI - 0.61);
     g.translate(s * WR[0], WR[1], WR[2]);
     return finish(g, GLOVE, s > 0 ? Bone.HandL : Bone.HandR);
-  };
-  const footWeights = (x: number, y: number, _z: number, w: number[]): void => {
-    const shin = smooth(0.11, 0.19, y);
-    w[x > 0 ? Bone.FootL : Bone.FootR] = 1 - shin;
-    w[x > 0 ? Bone.ShinL : Bone.ShinR] = shin;
   };
   return [
     sculpted(uniformSdf, [-0.56, 0.18, -0.17], [0.56, 1.56, 0.17], 0.0105, UNIFORM, clothWeights),
@@ -655,11 +669,51 @@ export function soldierSteps(detail: SoldierDetail): (() => Geo)[] {
     hand(1),
     hand(-1),
     () => {
-      plain = detail === 'near';
-      const parts = [...kit(), ...patches(), ...rifle()];
-      plain = false;
+      plain = detail !== 'hero';
+      rough = detail === 'far';
+      const parts = rough ? rifle() : [...kit(), ...patches(), ...rifle()];
+      plain = rough = false;
       return merged(parts);
     },
+  ];
+}
+
+/** Cloth cap, pulled down at the back. */
+function capSdf(x: number, y: number, z: number): number {
+  const outer = ellipsoid(x, y, z, 0, 1.7, -0.012, 0.094, 0.092, 0.112);
+  const rim = 1.7 - 0.045 * smooth(0.0, -0.08, z);
+  const peak = Math.max(ellipsoid(x, y, z, 0, 1.704, 0.085, 0.07, 0.012, 0.075), -z);
+  return smin(Math.max(outer, rim - y), peak, 0.01) - 0.003 * crease(x * 15, y * 15, z * 15);
+}
+
+/** Beard, brows and hair, painted on. */
+function facePaint(x: number, y: number, z: number): Paint {
+  const ax = Math.abs(x);
+  if (z < -0.03 && y > 1.6) return HAIR;
+  if (z > 0.02 && y < 1.622 && y > 1.545 && !(ax < 0.022 && y > 1.606)) return HAIR;
+  if (z > 0.06 && y > 1.682 && y < 1.7 && ax > 0.012 && ax < 0.055) return HAIR;
+  return SKIN;
+}
+
+/** Someone who works at the garrison: shirt in the colour of their job, cap, no gun. */
+export function civilianSteps(detail: 'near' | 'far'): (() => Geo)[] {
+  const k = detail === 'near' ? 2.6 : 4.4;
+  const near = detail === 'near';
+  const sculpted = (f: Sdf, min: number[], max: number[], cell: number, p: Parameters<typeof finish>[1], b: Parameters<typeof finish>[2]) => (): Geo => finish(sculpt(f, min, max, cell), p, b);
+  const hand = (s: 1 | -1) => (): Geo => {
+    const g = sculpt(s > 0 ? (x, y, z) => handSdf(-x, y, z) : handSdf, [-0.085, -0.065, -0.06], [0.085, 0.13, 0.08], 0.0062 * k);
+    g.rotateZ(s > 0 ? -(Math.PI - 0.61) : Math.PI - 0.61);
+    g.translate(s * WR[0], WR[1], WR[2]);
+    return finish(g, SKIN, s > 0 ? Bone.HandL : Bone.HandR);
+  };
+  return [
+    sculpted(uniformSdf, [-0.56, 0.18, -0.17], [0.56, 1.56, 0.17], 0.0105 * k, (_x, y) => (y > 0.93 ? SHIRT : TROUSERS), clothWeights),
+    sculpted(headSdf, [-0.1, 1.46, -0.12], [0.1, 1.79, 0.14], near ? 0.0095 : 0.024, facePaint, Bone.Head),
+    sculpted(capSdf, [-0.12, 1.62, -0.15], [0.12, 1.82, 0.18], near ? 0.012 : 0.026, CAP, Bone.Head),
+    sculpted(bootSdf, [-0.18, 0.0, -0.11], [0.18, 0.34, 0.18], 0.0088 * k, BOOT, footWeights),
+    hand(1),
+    hand(-1),
+    ...(near ? [-1, 1].map((s) => (): Geo => finish(turned(new THREE.SphereGeometry(0.0095, 8, 6), s * 0.031, 1.667, 0.079), GLASS, Bone.Head)) : []),
   ];
 }
 

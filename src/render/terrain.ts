@@ -90,6 +90,8 @@ export function buildTerrain(map: GameMap, ground: GroundSurface): THREE.Mesh {
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
   const mesh = new THREE.Mesh(geo, ground.material);
+  // Last of the solid things: what's under a building or a rock then never gets coloured in.
+  mesh.renderOrder = 1;
   mesh.receiveShadow = true;
   mesh.name = 'terrain';
   return mesh;
@@ -139,6 +141,8 @@ export function buildSkirt(map: GameMap, ground: GroundSurface): THREE.Mesh {
   geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   geo.setIndex(idx);
   const mesh = new THREE.Mesh(geo, ground.material);
+  // Last of the solid things: what's under a building or a rock then never gets coloured in.
+  mesh.renderOrder = 1;
   mesh.receiveShadow = true;
   mesh.name = 'skirt';
   return mesh;
@@ -385,14 +389,14 @@ diffuseColor.rgb *= mix(0.72, 1.06, smoothstep(-0.25, 0.6, vRLy));`,
     this.plain = [];
     const pairs = (name: string, n: number): [THREE.BufferGeometry, THREE.BufferGeometry][] =>
       Array.from({ length: n }, (_, i) => [models.get(`${name}${i}:0`)!, models.get(`${name}${i}:1`)!]);
-    const rocks = new LodField(pairs('rock', BOULDERS), detailMaterial({}), 34);
+    const rocks = new LodField(pairs('rock', BOULDERS), [detailMaterial({}), detailMaterial({ far: true })], 34);
     rocks.set(this.rockItems);
-    const ruins = new LodField(pairs('ruin', RUINS), detailMaterial({}), 45);
+    const ruins = new LodField(pairs('ruin', RUINS), [detailMaterial({}), detailMaterial({ far: true })], 45);
     ruins.set(this.ruinItems);
     this.fields.push(rocks, ruins);
     this.group.add(rocks.group, ruins.group);
     this.scrub.geometry = models.get('bush:1')!;
-    this.scrub.material = detailMaterial({});
+    this.scrub.material = detailMaterial({ far: true });
     this.scrub.castShadow = true;
   }
 
@@ -490,7 +494,7 @@ export class TreeRenderer {
     const pairs = (name: string, n: number): [THREE.BufferGeometry, THREE.BufferGeometry][] =>
       Array.from({ length: n }, (_, i) => [models.get(`${name}${i}:0`)!, models.get(`${name}${i}:1`)!]);
     for (const m of this.meshes.flat()) this.group.remove(m);
-    this.field = new LodField([...pairs('palm', PALMS), ...pairs('acacia', ACACIAS)], detailMaterial({}), 62);
+    this.field = new LodField([...pairs('palm', PALMS), ...pairs('acacia', ACACIAS)], [detailMaterial({}), detailMaterial({ far: true })], 62);
     this.field.set(this.items);
     this.group.add(this.field.group);
   }

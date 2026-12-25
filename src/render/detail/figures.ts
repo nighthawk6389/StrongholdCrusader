@@ -180,3 +180,50 @@ export function figureCivilian(): { shirt: THREE.BufferGeometry; head: THREE.Buf
   b.cyl(S.Cloth, 0x5b4630, 0.105, 0.112, 0.04, 0, 0.49, 0.002);
   return { shirt: a.done(), head: b.done() };
 }
+
+/** Someone who has fallen, stretched out along z with the head at +z: 0 face down, 1 on the back, 2 on the side. */
+export function figureFallen(variant: number): { team: THREE.BufferGeometry; rest: THREE.BufferGeometry; gear: THREE.BufferGeometry } {
+  const a = kit(20 + variant);
+  const T = 0xe6e6e6;
+  const [tw, y] = [variant === 2 ? 0.05 : 0, variant === 2 ? 0.155 : 0.125];
+  a.limb(S.Cloth, T, [[0, y - 0.01, 0, 0.12], [0, y, 0.12, 0.135], [tw, y + 0.01, 0.26, 0.148], [tw, y, 0.35, 0.115]], { flat: variant === 2 ? 1.05 : 0.8 });
+  a.ball(S.Cloth, T, 0.119, tw + 0.05, 0.12, 0.5, { sy: 0.92, rx: 1.2, rz: 0.3 });
+  const b = kit(30 + variant);
+  b.ball(S.Skin, SKIN, 0.082, tw + 0.045, 0.1, 0.465);
+  const g = kit(40 + variant);
+  const leg = (s: number, knee: [number, number, number], foot: [number, number, number]): void => {
+    b.limb(S.Cloth, SAND, [[s * 0.075, y - 0.01, -0.02, 0.078], [knee[0], knee[1], knee[2], 0.056], [foot[0], foot[1], foot[2], 0.046]]);
+    b.limb(S.Rubber, BOOT, [[foot[0], foot[1], foot[2], 0.046], [foot[0] + s * 0.05, foot[1] + 0.01, foot[2] - 0.06, 0.04]]);
+  };
+  const arm = (s: number, elbow: [number, number, number], hand: [number, number, number]): void => {
+    b.limb(S.Cloth, SAND, [[s * 0.15 + tw, y, 0.31, 0.055], [elbow[0], elbow[1], elbow[2], 0.045], [hand[0], hand[1], hand[2], 0.035]]);
+    b.ball(S.Cloth, 0x4a4434, 0.036, hand[0], hand[1], hand[2]);
+  };
+  if (variant === 0) {
+    leg(-1, [-0.13, 0.07, -0.24], [-0.09, 0.05, -0.46]);
+    leg(1, [0.24, 0.07, -0.16], [0.17, 0.05, -0.38]);
+    arm(-1, [-0.27, 0.05, 0.42], [-0.2, 0.04, 0.6]);
+    arm(1, [0.27, 0.05, 0.2], [0.25, 0.04, 0.02]);
+    g.box(S.Cloth, 0x6d6246, 0.23, 0.11, 0.26, 0, 0.27, 0.2, { rx: 0.06 });
+  } else if (variant === 1) {
+    leg(-1, [-0.1, 0.2, -0.2], [-0.12, 0.045, -0.36]);
+    leg(1, [0.12, 0.06, -0.25], [0.2, 0.05, -0.46]);
+    arm(-1, [-0.33, 0.05, 0.28], [-0.46, 0.04, 0.4]);
+    arm(1, [0.24, 0.12, 0.18], [0.07, 0.235, 0.17]);
+    for (const x of [-0.075, 0, 0.075]) g.box(S.Cloth, 0x6d6246, 0.062, 0.05, 0.095, x, 0.235, 0.1);
+  } else {
+    leg(-1, [0.17, 0.1, -0.16], [0.02, 0.06, -0.34]);
+    leg(1, [0.1, 0.06, -0.24], [-0.06, 0.045, -0.4]);
+    arm(-1, [0.17, 0.17, 0.2], [0.3, 0.045, 0.24]);
+    arm(1, [0.26, 0.05, 0.36], [0.38, 0.04, 0.5]);
+    g.box(S.Cloth, 0x6d6246, 0.11, 0.23, 0.26, -0.15, 0.17, 0.2, { rz: 0.15 });
+  }
+  // The rifle lies where it dropped.
+  g.at([-0.36, 0.42, 0.52][variant], 0.028, [0.36, 0.0, 0.1][variant], [0.5, -0.3, 1.1][variant], () => {
+    g.box(S.Steel, GUN, 0.055, 0.03, 0.36, 0, 0, 0);
+    g.bar(S.Steel, GUN, [0.008, 0, 0.18], [0.008, 0, 0.42], 0.01);
+    g.box(S.Steel, 0x3a352c, 0.06, 0.026, 0.13, -0.01, 0, -0.22);
+    g.box(S.Steel, GUN, 0.1, 0.022, 0.045, -0.07, 0, 0.03);
+  });
+  return { team: a.done(), rest: b.done(), gear: g.done() };
+}

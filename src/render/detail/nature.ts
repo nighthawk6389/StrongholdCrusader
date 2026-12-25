@@ -8,6 +8,7 @@ export const PALMS = 2;
 export const BOULDERS = 3;
 export const RUINS = 3;
 export const GRASSES = 3;
+export const RUBBLES = 2;
 
 /** One curved, tapering blade, seen from both sides. */
 function blade(pos: number[], nor: number[], idx: number[], x: number, z: number, a: number, h: number, bend: number, w: number, steps: number): void {
@@ -294,5 +295,45 @@ export function buildRuin(variant: number, lod: 0 | 1): THREE.BufferGeometry {
     const w = k.vary(0.05, 0.24) * (i < 4 ? 1.3 : 0.7);
     k.box(i % 4 === 3 ? S.Block : S.Concrete, 0xa89f90, w, w * k.vary(0.4, 0.8), w * k.vary(0.6, 1), k.vary(-0.42, 0.42), w * 0.18, k.vary(0.16, 0.42) * (i % 3 ? 1 : -1), { rx: k.vary(-0.5, 0.5), ry: k.vary(0, 3), rz: k.vary(-0.5, 0.5), wear: 0.6, r: 0.012 });
   }
+  return k.done();
+}
+
+/** What's left of a building: a low heap about two units across. */
+export function buildRubble(variant: number, lod: 0 | 1): THREE.BufferGeometry {
+  const k = new Kit(lod, 150 + variant * 7, 0.16);
+  const h = (x: number, z: number): number => Math.max(0, 0.34 * (1 - Math.hypot(x, z) / 1.05)) * (0.7 + 0.6 * noise3(x * 2.3 + variant * 5, 1, z * 2.3));
+  k.grid(S.Dirt, 0x9b8a6d, 28, 28, (u, v, o) => {
+    const a = u * Math.PI * 2;
+    const r = (1 - v) * 1.06;
+    o[0] = Math.sin(a) * r;
+    o[2] = Math.cos(a) * r;
+    o[1] = h(o[0], o[2]) - 0.05 + 0.05 * (noise3(o[0] * 7, 3, o[2] * 7) - 0.5);
+  });
+  for (let i = 0; i < 40; i++) {
+    const a = k.vary(0, Math.PI * 2);
+    const d = Math.sqrt(k.rnd()) * (i < 8 ? 0.6 : 1.1);
+    const [x, z] = [Math.cos(a) * d, Math.sin(a) * d];
+    const w = i < 8 ? k.vary(0.35, 0.6) : k.vary(0.07, 0.22);
+    const slab = i % 3 !== 2;
+    k.box(slab ? S.Concrete : S.Block, slab ? 0xb0a692 : 0xa3957c, w, slab ? w * k.vary(0.16, 0.3) : w * 0.6, w * k.vary(0.5, 0.9), x, h(x, z) + w * 0.08, z, { rx: k.vary(-0.5, 0.5), ry: k.vary(0, 3), rz: k.vary(-0.5, 0.5), wear: 0.7, r: 0.014 });
+  }
+  for (let i = 0; i < 9; i++) {
+    const a = k.vary(0, 6.28);
+    const d = k.vary(0.1, 0.8);
+    const [x, z] = [Math.cos(a) * d, Math.sin(a) * d];
+    const y = h(x, z);
+    k.pipe(S.Rust, 0x6e3f24, [[x, y - 0.05, z], [x + 0.04, y + 0.16, z], [x + k.vary(-0.25, 0.25), y + k.vary(0.22, 0.42), z + k.vary(-0.25, 0.25)]], 0.011);
+  }
+  for (let i = 0; i < 4; i++) {
+    const a = i * 1.7 + variant;
+    k.beam(S.Wood, 0x7a5f40, [Math.cos(a) * 0.2, 0.2, Math.sin(a) * 0.2], [Math.cos(a + 0.5) * 1.0, 0.06 + 0.1 * i, Math.sin(a + 0.5) * 1.0], 0.06);
+  }
+  k.at(0.35, 0.3, -0.25 + variant * 0.4, 0.8 + variant, () => {
+    k.grid(S.Sheet, 0x8d897d, 20, 2, (u, v, o) => {
+      o[0] = (u - 0.5) * 0.8;
+      o[1] = 0.02 * Math.sin(u * 50) + 0.12 * Math.sin(u * 2.6);
+      o[2] = (0.5 - v) * 0.5;
+    }, { both: true, wear: 0.7 });
+  }, 0.25, 0.2);
   return k.done();
 }

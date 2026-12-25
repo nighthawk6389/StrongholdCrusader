@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { NOISE_LOOKUP, noiseUniform } from '../noise';
+import { addSky } from './sky';
 
 /** Noise shared by the close-up shaders. */
 export const NOISE_GLSL = /* glsl */ `
@@ -25,41 +26,82 @@ vec3 dBump(vec3 pos, vec3 n, float h) {
 }
 `;
 
-/**
- * Skinned soldier material: camouflage and weave on cloth, webbing texture on nylon, dust rising from
- * the boots, worn edges on hard parts, gloss on glasses. `team` tints the parts marked for it.
- */
-export function soldierMaterial(team: number, shade = 1): THREE.MeshStandardMaterial {
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0 });
-  const uTeam = { value: new THREE.Color(team) };
-  const uShade = { value: shade };
+/** Reads a person's bones from the crowd's texture (see `Crowd`) and moves the point with them. */
+const BONE_PARS = /* glsl */ `
+attribute vec4 skinIndex;
+attribute vec4 skinWeight;
+attribute float aRow;
+uniform highp sampler2D tBones;
+vec4 bone0, bone1, bone2;
+void readBones() {
+  bone0 = bone1 = bone2 = vec4(0.0);
+  for (int k = 0; k < 4; k++) {
+    float w = skinWeight[k];
+    if (w <= 0.0) continue;
+    int x = int(skinIndex[k] + 0.5) * 3;
+    int y = int(aRow + 0.5);
+    bone0 += w * texelFetch(tBones, ivec2(x, y), 0);
+    bone1 += w * texelFetch(tBones, ivec2(x + 1, y), 0);
+    bone2 += w * texelFetch(tBones, ivec2(x + 2, y), 0);
+  }
+}
+`;
+const BONE_MOVE = /* glsl */ `transformed = vec3(dot(bone0, vec4(position, 1.0)), dot(bone1, vec4(position, 1.0)), dot(bone2, vec4(position, 1.0)));`;
+
+type Bones = { value: THREE.Texture };
+
+/** What the crowd draws into the shadow map. */
+export function soldierShadow(bones: Bones): THREE.MeshDepthMaterial {
+  const mat = new THREE.MeshDepthMaterial();
   mat.onBeforeCompile = (shader) => {
-    shader.uniforms.uTeam = uTeam;
-    shader.uniforms.tNoise = noiseUniform;
-    shader.uniforms.uShade = uShade;
+    shader.uniforms.tBones = bones;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec2 aMat;\nvarying vec2 vMat;\nvarying vec3 vRest;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMat = aMat;\nvRest = position;');
+      .replace('#include <common>', `#include <common>\n${BONE_PARS}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nreadBones();\n${BONE_MOVE}`);
+  };
+  mat.customProgramCacheKey = () => 'crowd-shadow';
+  return mat;
+}
+
+/**
+ * Material for the sculpted people: camouflage and weave on cloth, webbing texture on nylon, dust rising
+ * from the boots, worn edges on hard parts, gloss on glasses. Each person's tint colours the parts marked
+ * for it; `bold` makes that stronger.
+ */
+export function soldierMaterial(bones: Bones, bold: { value: number }): THREE.MeshStandardMaterial {
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0 });
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.tNoise = noiseUniform;
+    shader.uniforms.tBones = bones;
+    shader.uniforms.uBold = bold;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\nattribute vec2 aMat;\nattribute vec4 aTint;\nvarying vec2 vMat;\nvarying vec3 vRest;\nvarying vec4 vTint;\n${BONE_PARS}`)
+      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nreadBones();\nobjectNormal = vec3(dot(bone0.xyz, objectNormal), dot(bone1.xyz, objectNormal), dot(bone2.xyz, objectNormal));')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvMat = aMat;\nvRest = position;\nvTint = aTint;\n${BONE_MOVE}`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec2 vMat;\nvarying vec3 vRest;\nuniform vec3 uTeam;\nuniform float uShade;\n${NOISE_GLSL}`)
+      .replace('#include <common>', `#include <common>\nvarying vec2 vMat;\nvarying vec3 vRest;\nvarying vec4 vTint;\nuniform float uBold;\n${NOISE_GLSL}`)
       .replace(
         '#include <color_fragment>',
         /* glsl */ `#include <color_fragment>
 float mKind = floor(vMat.x + 0.5);
-bool mCloth = mKind < 0.5;
+// Work clothes: cloth without the camouflage.
+bool mPlain = mKind > 6.5;
+bool mCloth = mKind < 0.5 || mPlain;
 bool mNylon = mKind > 0.5 && mKind < 1.5;
 bool mSkin = mKind > 1.5 && mKind < 2.5;
 bool mHard = mKind > 2.5 && mKind < 3.5;
 bool mMetal = mKind > 3.5 && mKind < 4.5;
-bool mGlass = mKind > 5.5;
+bool mGlass = mKind > 5.5 && !mPlain;
 float mPix = length(fwidth(vRest));
 float mFine = 1.0 - smoothstep(0.0012, 0.0045, mPix);
+float mFolds = 1.0 - smoothstep(0.006, 0.016, mPix);
+float mTeam = mix(vMat.y, min(1.0, vMat.y * 1.45), uBold);
 float mH = 0.0;
 {
   vec3 c = diffuseColor.rgb;
   float big = dFbm(vRest * 11.0);
   float mid = dNoise(vRest * 47.0);
-  if (mCloth || (mNylon && vMat.y < 0.9 && vMat.y > 0.4)) {
+  if (!mPlain && (mCloth || (mNylon && vMat.y < 0.9 && vMat.y > 0.4))) {
     // Desert camouflage: soft-edged darker and lighter blotches.
     float a = dFbm(vRest * vec3(15.0, 21.0, 15.0) + 3.0);
     float b = dFbm(vRest * vec3(23.0, 31.0, 23.0) + 19.0);
@@ -69,9 +111,9 @@ float mH = 0.0;
   }
   // Team colour goes over the camouflage so its pattern still shows.
   float lum = dot(c, vec3(0.3, 0.59, 0.11));
-  vec3 tc = vMat.y > 0.9 ? uTeam * 0.8 : uTeam * (0.35 + lum * 1.9);
-  c = mix(mix(c, vec3(lum), vMat.y * 0.8), tc, vMat.y);
-  if (mCloth || mNylon) c *= vMat.y > 0.9 ? sqrt(uShade) : uShade;
+  vec3 tc = vMat.y > 0.9 ? vTint.rgb * 0.8 : vTint.rgb * (0.35 + lum * 1.9);
+  c = mix(mix(c, vec3(lum), mTeam * 0.8), tc, mTeam);
+  if (mCloth || mNylon) c *= vMat.y > 0.9 ? sqrt(vTint.a) : vTint.a;
   c *= 0.86 + 0.28 * big;
   if (mCloth || mNylon) {
     float weave = mCloth ? sin(vRest.x * 1900.0) * sin(vRest.y * 1900.0) * 0.5 : sin(vRest.y * 1150.0 + sin(vRest.x * 900.0));
@@ -89,7 +131,7 @@ float mH = 0.0;
   dust *= smoothstep(0.25, 0.75, big + mid * 0.25);
   // (The rifle is modelled at ground level, so height says nothing about how dusty it is.)
   if (mHard || mMetal) dust = 0.12 * big;
-  else if (mKind > 4.5) dust *= 0.45;
+  else if (mKind > 4.5 && !mPlain) dust *= 0.45;
   if (!mGlass) c = mix(c, vec3(0.62, 0.5, 0.33), clamp(dust, 0.0, 0.7));
   diffuseColor.rgb = c;
 }`,
@@ -99,7 +141,7 @@ float mH = 0.0;
         `float roughnessFactor = mGlass ? 0.12 : mMetal ? 0.38 : mHard ? 0.52 : mSkin ? 0.58 : mNylon ? 0.82 : 0.95;`,
       )
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = mMetal ? 0.75 : 0.0;')
-      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = dBump(-vViewPosition, normal, mH);')
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = dBump(-vViewPosition, normal, mH * mFolds);')
       .replace(
         '#include <opaque_fragment>',
         // Cloth fuzz catches the light at grazing angles.
@@ -109,7 +151,8 @@ float mH = 0.0;
 }
 #include <opaque_fragment>`,
       );
+    addSky(shader, true);
   };
-  mat.customProgramCacheKey = () => 'closeup-soldier';
+  mat.customProgramCacheKey = () => 'crowd';
   return mat;
 }

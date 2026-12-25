@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { BattleDetail } from './detail/battle';
 import { UNIT_TYPES } from '../sim/unitTypes';
 import type { GameMap } from '../sim/map';
 import type { SimEvent } from '../sim/sim';
@@ -18,6 +19,8 @@ export class Fx {
   readonly group = new THREE.Group();
   private tracers: Timed[] = [];
   private markers: Timed[] = [];
+  /** Tracers fly from gun to target: where each one starts, and how far it has to go. */
+  private paths: { from: THREE.Vector3; dir: THREE.Vector3; len: number }[] = [];
   private nextTracer = 0;
   private nextMarker = 0;
   readonly particles: Particles;
@@ -37,7 +40,7 @@ export class Fx {
   private shells: { mesh: THREE.Mesh; fx: number; fy: number; fz: number; tx: number; ty: number; tz: number; t: number; T: number }[] = [];
   private shellGeo = new THREE.SphereGeometry(0.12, 6, 4);
   private shellMat = new THREE.MeshBasicMaterial({ color: 0x2a2620 });
-  private flareLights: THREE.PointLight[] = [];
+  readonly flareLights: THREE.PointLight[] = [];
 
   constructor(
     private map: GameMap,
@@ -60,6 +63,7 @@ export class Fx {
       m.frustumCulled = false;
       this.group.add(m);
       this.tracers.push({ mesh: m, life: 0, max: 0.06 });
+      this.paths.push({ from: new THREE.Vector3(), dir: new THREE.Vector3(), len: 1 });
     }
 
     const ringGeo = new THREE.RingGeometry(0.3, 0.42, 28);
@@ -109,17 +113,24 @@ export class Fx {
     for (const e of events) {
       switch (e.type) {
         case 'shot': {
-          const t = this.tracers[this.nextTracer++ % this.tracers.length];
+          const slot = this.nextTracer++ % this.tracers.length;
+          const t = this.tracers[slot];
           const from = this.v1.set(e.fromX, e.fromY, e.fromZ);
           const to = this.v2.set(e.toX, e.toY, e.toZ);
           const len = from.distanceTo(to);
           t.mesh.position.copy(from);
           t.mesh.lookAt(to);
-          t.mesh.scale.set(1, 1, len);
-          t.mesh.visible = true;
+          const path = this.paths[slot];
+          path.from.copy(from);
+          path.dir.copy(to).sub(from).divideScalar(Math.max(1e-3, len));
+          path.len = len;
+          t.max = Math.min(0.16, Math.max(0.05, len / 150));
           t.life = t.max;
+          this.fly(slot);
+          t.mesh.visible = true;
           if (!e.hit) this.particles.impact(e.toX, e.toY - 0.3, e.toZ);
-          this.particles.muzzleFlash(e.fromX, e.fromY, e.fromZ);
+          this.particles.muzzleFlash(e.fromX, e.fromY, e.fromZ, this.battle ? 0.6 : 1);
+          this.battle?.shot(e, this.eye);
           const mine =
             (controlled >= 0 && e.unit === controlled) ||
             (turret !== null && e.unit === -1 && Math.hypot(e.fromX - turret.x, e.fromZ - turret.z) < 1.6);
@@ -134,6 +145,7 @@ export class Fx {
             // A vehicle brews up: fireball, then the wreck burns for a while.
             this.flash(e.x, e.z);
             this.particles.vehicleKill(e.x, e.z);
+            this.wreck?.(e.unit);
             break;
           }
           if (UNIT_TYPES[e.kind]?.fly) {
@@ -143,7 +155,8 @@ export class Fx {
             break;
           }
           this.particles.bodyFall(e.x, e.y, e.z);
-          this.addBody(e.x, e.z, e.y, e.owner, e.unit);
+          if (this.battle) this.battle.fall(e);
+          else this.addBody(e.x, e.z, e.y, e.owner, e.unit);
           break;
         case 'explosion':
           this.flash(e.x, e.z);
@@ -176,6 +189,30 @@ export class Fx {
           break;
       }
     }
+  }
+
+  /** Put a tracer where it is on its way: a streak that leaves the gun, crosses, and runs into the target. */
+  private fly(slot: number): void {
+    const t = this.tracers[slot];
+    const { from, dir, len } = this.paths[slot];
+    const streak = Math.min(len * 0.55, 5);
+    const head = Math.min(len, (1 - t.life / t.max) * (len + streak) + streak * 0.5);
+    const tail = Math.max(0, head - streak);
+    t.mesh.position.copy(from).addScaledVector(dir, tail);
+    t.mesh.scale.set(1, 1, Math.max(0.05, head - tail));
+  }
+
+  /** Detailed flashes, brass and fallen soldiers, when that look is on. */
+  battle: BattleDetail | null = null;
+  /** Called when a vehicle is destroyed. */
+  wreck: ((unit: number) => void) | null = null;
+  private eye = new THREE.Vector3();
+
+  /** Switch from the plain bodies to the detailed ones. */
+  dress(battle: BattleDetail, wreck: (unit: number) => void): void {
+    this.battle = battle;
+    this.wreck = wreck;
+    this.bodies.visible = false;
   }
 
   /** The light of a blast on its surroundings. */
@@ -225,6 +262,7 @@ export class Fx {
   /** `dt`: real time (tracers, markers); `gameDt`: game time (particles freeze while paused). */
   update(dt: number, gameDt: number, cam: THREE.Camera): void {
     this.particles.update(gameDt, cam);
+    this.eye.copy(cam.position);
     for (const s of this.shells) {
       if (!s.mesh.visible) continue;
       s.t += dt;
@@ -237,11 +275,12 @@ export class Fx {
       );
       if (k >= 1) s.mesh.visible = false;
     }
-    for (const t of this.tracers) {
-      if (!t.mesh.visible) continue;
-      t.life -= dt;
+    this.tracers.forEach((t, i) => {
+      if (!t.mesh.visible) return;
       if (t.life <= 0) t.mesh.visible = false;
-    }
+      else this.fly(i);
+      t.life -= dt;
+    });
     for (const m of this.markers) {
       if (!m.mesh.visible) continue;
       m.life -= dt;

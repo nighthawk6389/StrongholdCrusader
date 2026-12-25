@@ -100,17 +100,21 @@ function glowTexture(): THREE.Texture {
 const VERT = /* glsl */ `
   attribute vec3 iPos;
   attribute vec4 iCol;
-  attribute vec2 iSizeRot;
+  // Size, turn, and the height of the ground below.
+  attribute vec3 iSizeRot;
   varying vec2 vUv;
   varying vec4 vCol;
   varying float vShade;
+  varying float vOver;
   #include <fog_pars_vertex>
   void main() {
     vec4 mvPosition = modelViewMatrix * vec4(iPos, 1.0);
     float c = cos(iSizeRot.y);
     float s = sin(iSizeRot.y);
     vec2 q = position.xy * iSizeRot.x;
-    mvPosition.xy += vec2(q.x * c - q.y * s, q.x * s + q.y * c);
+    vec2 o = vec2(q.x * c - q.y * s, q.x * s + q.y * c);
+    mvPosition.xy += o;
+    vOver = (iPos.y + dot(viewMatrix[1].xy, o) - iSizeRot.z) / min(0.45, iSizeRot.x * 0.3);
     vUv = uv;
     vCol = iCol;
     vShade = position.y + 0.5;
@@ -125,12 +129,14 @@ const FRAG = /* glsl */ `
   varying vec2 vUv;
   varying vec4 vCol;
   varying float vShade;
+  varying float vOver;
   #include <fog_pars_fragment>
   void main() {
     vec4 t = texture2D(map, vUv);
     // Smoke is lit from above (darker underneath) and dims at night; fire isn't.
     vec3 col = vCol.rgb * mix(1.0, light * mix(0.72, 1.12, vShade), shaded);
-    gl_FragColor = vec4(col, t.a * vCol.a);
+    // Fades into the ground instead of being cut off by it.
+    gl_FragColor = vec4(col, t.a * vCol.a * smoothstep(0.0, 1.0, vOver));
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
     #include <fog_fragment>
@@ -204,7 +210,7 @@ class Pool {
     this.geo.setAttribute('uv', quad.getAttribute('uv'));
     this.iPos = new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3).setUsage(THREE.DynamicDrawUsage);
     this.iCol = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4).setUsage(THREE.DynamicDrawUsage);
-    this.iSizeRot = new THREE.InstancedBufferAttribute(new Float32Array(max * 2), 2).setUsage(THREE.DynamicDrawUsage);
+    this.iSizeRot = new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3).setUsage(THREE.DynamicDrawUsage);
     this.geo.setAttribute('iPos', this.iPos);
     this.geo.setAttribute('iCol', this.iCol);
     this.geo.setAttribute('iSizeRot', this.iSizeRot);
@@ -338,17 +344,33 @@ class Pool {
       C[o * 4 + 1] = this.c[c + 1] + (this.c[c + 4] - this.c[c + 1]) * t;
       C[o * 4 + 2] = this.c[c + 2] + (this.c[c + 5] - this.c[c + 2]) * t;
       C[o * 4 + 3] = alpha;
-      S[o * 2] = this.s0[i] + (this.s1[i] - this.s0[i]) * Math.sqrt(t);
-      S[o * 2 + 1] = this.rot[i];
+      S[o * 3] = this.s0[i] + (this.s1[i] - this.s0[i]) * Math.sqrt(t);
+      S[o * 3 + 1] = this.rot[i];
+      S[o * 3 + 2] = ground(this.px[i], this.pz[i]);
     }
     this.geo.instanceCount = n;
     if (n > 0) {
       this.iPos.addUpdateRange(0, n * 3);
       this.iCol.addUpdateRange(0, n * 4);
-      this.iSizeRot.addUpdateRange(0, n * 2);
+      this.iSizeRot.addUpdateRange(0, n * 3);
       this.iPos.needsUpdate = this.iCol.needsUpdate = this.iSizeRot.needsUpdate = true;
     }
   }
+}
+
+/** A broken-off lump: a ball knocked flat and out of shape, with hard edges. */
+function shard(): THREE.BufferGeometry {
+  const g = new THREE.IcosahedronGeometry(0.5, 0);
+  const p = g.getAttribute('position');
+  for (let i = 0; i < p.count; i++) {
+    const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)];
+    // The same for every copy of a corner, so the faces stay joined.
+    const h = Math.sin(x * 91.7 + y * 47.3 + z * 23.1) * 0.5 + 0.5;
+    const k = 0.5 + 0.75 * h;
+    p.setXYZ(i, x * k * 1.25, y * k * 0.62, z * k * 0.9);
+  }
+  g.computeVertexNormals();
+  return g;
 }
 
 /** Chunks of earth, concrete and metal thrown by blasts; they bounce, settle and sink away. */
@@ -366,7 +388,7 @@ class Debris {
   private col = new THREE.Color();
 
   constructor() {
-    this.mesh = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.5, 0), new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), this.n);
+    this.mesh = new THREE.InstancedMesh(shard(), new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), this.n);
     for (let i = 0; i < this.n; i++) {
       this.mesh.setMatrixAt(i, this.zero);
       this.mesh.setColorAt(i, this.col.setHex(0xffffff));
@@ -390,7 +412,7 @@ class Debris {
       ry: rand(-9, 9),
       t: 0,
       life: rand(2.5, 4.5),
-      s: rand(0.12, 0.26) * Math.sqrt(power),
+      s: (0.07 + 0.2 * Math.pow(Math.random(), 2.2)) * Math.sqrt(power),
     });
     this.col.setHex(color).multiplyScalar(rand(0.75, 1.1));
     this.mesh.setColorAt(i, this.col);
@@ -571,8 +593,9 @@ export class Particles {
   // ------------------------------------------------------------------ effects
 
   /** Rifle fire: a brief flash at the muzzle. */
-  muzzleFlash(x: number, y: number, z: number): void {
-    this.glow.spawn({ x, y, z, life: 0.06, s0: 0.5, s1: 0.3, c0: [3, 2.2, 1], a: 0.9, fadeIn: 0.01, drag: 0 });
+  muzzleFlash(x: number, y: number, z: number, size = 1): void {
+    if (size < 1 && Math.random() < 0.5) this.greySmoke(x, y, z, 0.18, 0.7);
+    this.glow.spawn({ x, y, z, life: 0.06, s0: 0.5 * size, s1: 0.3 * size, c0: [3, 2.2, 1], a: 0.9, fadeIn: 0.01, drag: 0 });
   }
 
   /** A round hitting the ground or a wall. */

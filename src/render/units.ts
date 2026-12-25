@@ -191,13 +191,13 @@ function civilianParts(): { shirt: THREE.BufferGeometry; head: THREE.BufferGeome
   return { shirt, head };
 }
 
-const JOB_COLORS: Partial<Record<StructureKind, number>> = {
+export const JOB_COLORS: Partial<Record<StructureKind, number>> = {
   lumber: 0x8a5a2b,
   quarry: 0x7d8288,
   orchard: 0x5f8a3a,
   ranch: 0xa0522d,
 };
-const IDLE_COLOR = 0xd8cfb8;
+export const IDLE_COLOR = 0xd8cfb8;
 
 /** Which gear mesh each unit kind wears. */
 const GEAR_VARIANT: Record<number, number> = {
@@ -382,7 +382,7 @@ export class UnitRenderer {
   /** Swap the blocky people for shaped ones. */
   dress(): void {
     this.shaped = true;
-    const mat = detailMaterial({ local: true });
+    const mat = detailMaterial({ local: true, far: true });
     const set = (im: THREE.InstancedMesh, g: THREE.BufferGeometry): void => {
       im.geometry = g;
       im.material = mat;
@@ -534,11 +534,13 @@ export class UnitRenderer {
       const owner = u.owner[i];
       const body = !s.skipBody?.(i);
       if (isCiv) {
-        this.civShirt.setMatrixAt(c, this.m);
-        this.civHead.setMatrixAt(c, this.m);
-        const job = u.job[i] >= 0 ? this.sim.structureById(u.job[i]) : undefined;
-        this.civShirt.setColorAt(c, this.col.setHex((job && JOB_COLORS[job.kind]) ?? IDLE_COLOR));
-        c++;
+        if (body) {
+          this.civShirt.setMatrixAt(c, this.m);
+          this.civHead.setMatrixAt(c, this.m);
+          const job = u.job[i] >= 0 ? this.sim.structureById(u.job[i]) : undefined;
+          this.civShirt.setColorAt(c, this.col.setHex((job && JOB_COLORS[job.kind]) ?? IDLE_COLOR));
+          c++;
+        }
         const carry = u.carry[i];
         if (carry >= 0) {
           const log = carry === CARRY_LOG;

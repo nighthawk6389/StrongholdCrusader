@@ -6,6 +6,7 @@ import { detailMaterial, detailUniforms } from './detailMaterial';
 import { LodField, type FieldItem, type LodView } from './lod';
 import type { Models } from './models';
 import { GRASSES } from './nature';
+import { addSky } from './sky';
 
 const LEVEL = 0.18;
 /** Water mesh cells per unit. */
@@ -26,7 +27,7 @@ function depthAt(map: GameMap, x: number, z: number, level: number): number {
 
 /** Clear at the edge, dark and green where it's deep; ripples catch the sky and the sun. */
 function waterMaterial(): THREE.MeshStandardMaterial {
-  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.07, metalness: 0, transparent: true, depthWrite: false, envMapIntensity: 2.2 });
+  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.07, metalness: 0, transparent: true, depthWrite: false });
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, { tNoise: noiseUniform, uTime: detailUniforms.uTime });
     shader.vertexShader = shader.vertexShader
@@ -66,6 +67,7 @@ diffuseColor.a = smoothstep(0.0, 0.05, edge) * mix(0.42, 0.95, body);`,
   normal = normalize(normal - (viewMatrix * vec4(g.x, 0.0, g.y, 0.0)).xyz * 0.05 * fade);
 }`,
       );
+    addSky(shader, true, 2.2);
   };
   mat.customProgramCacheKey = () => 'clear-water';
   return mat;
@@ -132,7 +134,7 @@ export class OasisDetail {
       }
     }
     const one = (name: string): [THREE.BufferGeometry, THREE.BufferGeometry] => [models.get(`${name}:0`)!, models.get(`${name}:1`)!];
-    this.field = new LodField([...Array.from({ length: GRASSES }, (_, i) => one(`grass${i}`)), one('reeds')], detailMaterial({}), 60, { cast: false, least: 13 });
+    this.field = new LodField([...Array.from({ length: GRASSES }, (_, i) => one(`grass${i}`)), one('reeds')], [detailMaterial({}), detailMaterial({ far: true })], 60, { cast: false, least: 13 });
     this.field.set(this.items);
     this.group.add(this.field.group);
   }

@@ -3,8 +3,8 @@ import type { StructureKind } from '../../sim/structures';
 import { BUILDING_KINDS, buildBuilding } from './buildings';
 import { BAGS, buildBag, buildCoping, buildPanel, buildTower, COPINGS, PANELS } from './fortModel';
 import { buildFarTower, buildLine, buildSearchHead, buildTowerGun, LINE_SHAPES, SHAPED } from './lines';
-import { ACACIAS, BOULDERS, buildAcacia, buildBoulder, buildBush, buildGrass, buildPalm, buildReeds, buildRuin, GRASSES, PALMS, RUINS } from './nature';
-import { buildGear, merged, soldierSteps } from './soldierModel';
+import { ACACIAS, BOULDERS, buildAcacia, buildBoulder, buildBush, buildGrass, buildPalm, buildReeds, buildRubble, buildRuin, GRASSES, PALMS, RUBBLES, RUINS } from './nature';
+import { buildGear, civilianSteps, merged, type SoldierDetail, soldierSteps } from './soldierModel';
 import { buildVehiclePart, VEHICLE_PARTS } from './vehicles';
 
 const each = (n: number, f: (i: number) => string[]): string[] => Array.from({ length: n }, (_, i) => f(i)).flat();
@@ -21,11 +21,15 @@ export const WORLD_NAMES: string[] = [
   ...each(RUINS, (i) => both(`ruin${i}`)),
   ...each(GRASSES, (i) => both(`grass${i}`)),
   ...both('reeds'),
+  ...each(RUBBLES, (i) => both(`rubble${i}`)),
   'bush:1',
   ...VEHICLE_PARTS.flatMap((p) => both(`v:${p}`)),
 ];
 
-/** Only needed when you stand among them. The soldiers take longest, so they come last. */
+/** The sculpted people, finest last because they take longest to make. */
+export const PEOPLE = ['soldierFar', 'civilianFar', 'civilianNear', 'soldierNear', 'soldierHero'];
+
+/** Only needed when you look closely. */
 export const CLOSE_NAMES: string[] = [
   ...each(PANELS, (i) => [`panel${i}`]),
   ...each(COPINGS, (i) => [`coping${i}`]),
@@ -35,8 +39,7 @@ export const CLOSE_NAMES: string[] = [
   'gear3',
   'gear4',
   'gear5',
-  'soldierNear',
-  'soldierHero',
+  ...PEOPLE,
 ];
 
 export function buildModel(name: string): THREE.BufferGeometry {
@@ -53,6 +56,7 @@ export function buildModel(name: string): THREE.BufferGeometry {
   if (is('acacia')) return buildAcacia(n, lod);
   if (is('palm')) return buildPalm(n, lod);
   if (is('rock')) return buildBoulder(n, lod);
+  if (is('rubble')) return buildRubble(n, lod);
   if (is('grass')) return buildGrass(n, lod);
   if (is('reeds')) return buildReeds(lod);
   if (is('bush')) return buildBush(lod);
@@ -61,8 +65,8 @@ export function buildModel(name: string): THREE.BufferGeometry {
   if (is('coping')) return buildCoping(n);
   if (is('bag')) return buildBag(n);
   if (is('gear')) return buildGear(n);
-  if (name === 'soldierHero') return merged(soldierSteps('hero').map((f) => f()));
-  if (name === 'soldierNear') return merged(soldierSteps('near').map((f) => f()));
+  if (is('soldier')) return merged(soldierSteps(name.slice(7).toLowerCase() as SoldierDetail).map((f) => f()));
+  if (is('civilian')) return merged(civilianSteps(name.slice(8).toLowerCase() as 'near' | 'far').map((f) => f()));
   throw new Error(`unknown model ${name}`);
 }
 

@@ -69,13 +69,28 @@ interface Motion {
   roll: number;
   muzzle: THREE.Vector3;
   frame: number;
+  owner: number;
+  /** Where it stood in the last frame. */
+  base: THREE.Matrix4;
 }
+
+/** A knocked-out vehicle: burnt, turret askew, sinking into the sand after a while. */
+interface Wreck {
+  kind: number;
+  base: THREE.Matrix4;
+  yaw: number;
+  age: number;
+}
+
+const WRECK_SEC = 45;
+const MAX_WRECKS = 14;
 
 /** Draws every vehicle and drone with its detailed model: wheels roll, tracks run, turrets follow the target. */
 export class DetailVehicles {
   readonly group = new THREE.Group();
   private batches = new Map<string, Batch>();
   private motion = new Map<number, Motion>();
+  private wrecks: Wreck[] = [];
   private frame = 0;
   private dt = 0;
   private gameDt = 0;
@@ -103,10 +118,10 @@ export class DetailVehicles {
   }
 
   private draw(part: string, lod: number, owner: number, look: DetailOptions, m: THREE.Matrix4): void {
-    const key = `${part}:${lod}:${owner}`;
+    const key = `${part}:${lod}:${owner}${look.burnt ? 'b' : ''}`;
     let b = this.batches.get(key);
     if (!b) {
-      b = new Batch(this.group, this.models.get(`v:${part}:${lod}`)!, detailMaterial({ ...look, local: true, team: TEAM_COLORS[owner] ?? 0xaaaaaa }));
+      b = new Batch(this.group, this.models.get(`v:${part}:${lod}`)!, detailMaterial({ ...look, far: lod === 1, local: true, team: TEAM_COLORS[owner] ?? 0xaaaaaa }));
       this.batches.set(key, b);
     }
     b.push(m);
@@ -131,7 +146,7 @@ export class DetailVehicles {
     const roll = Math.atan2(right - left, 1.1);
     let s = this.motion.get(id);
     if (!s || s.kind !== kind) {
-      s = { kind, dist: 0, yaw: heading, pitch, roll, muzzle: new THREE.Vector3(), frame: 0 };
+      s = { kind, dist: 0, yaw: heading, pitch, roll, muzzle: new THREE.Vector3(), frame: 0, owner: 0, base: new THREE.Matrix4() };
       this.motion.set(id, s);
     }
     s.frame = this.frame;
@@ -151,6 +166,8 @@ export class DetailVehicles {
     this.base.compose(this.p, this.q, this.one);
     if (v === 2) this.base.multiply(this.t.makeTranslation(0, 0, -0.07 * kick));
 
+    s.base.copy(this.base);
+    s.owner = u.owner[id];
     const lod = this.view!.scale(x, y, z) > NEAR ? 0 : 1;
     const owner = u.owner[id];
     this.draw(spec.hull, lod, owner, {}, this.base);
@@ -191,7 +208,50 @@ export class DetailVehicles {
     this.draw(v ? 'strike' : 'recon', lod, owner, { lift: 2, clean: true }, m);
   }
 
+  /** A vehicle was just destroyed: leave its wreck behind. */
+  wreck(id: number): void {
+    const s = this.motion.get(id);
+    if (!s || s.frame < this.frame - 2) return;
+    this.motion.delete(id);
+    this.wrecks.push({ kind: s.kind, base: s.base.clone(), yaw: 0.5 + ((id * 7) % 5) * 0.3, age: 0 });
+    if (this.wrecks.length > MAX_WRECKS) this.wrecks.shift();
+  }
+
+  private drawWrecks(): void {
+    for (let i = this.wrecks.length - 1; i >= 0; i--) {
+      const w = this.wrecks[i];
+      w.age += this.gameDt;
+      if (w.age > WRECK_SEC + 4) {
+        this.wrecks.splice(i, 1);
+        continue;
+      }
+      const spec = VEHICLE_SPECS[SPEC[w.kind] ?? 0];
+      const e = w.base.elements;
+      const lod = this.view!.scale(e[12], e[13], e[14]) > NEAR ? 0 : 1;
+      const look = { burnt: true };
+      const at = this.t.makeTranslation(0, -0.06 - Math.max(0, w.age - WRECK_SEC) * 0.45, 0);
+      const base = new THREE.Matrix4().multiplyMatrices(at, w.base);
+      this.draw(spec.hull, lod, 0, look, base);
+      if (spec.turret) {
+        const { part, x, y, z } = spec.turret;
+        this.e.set(0.07, w.yaw, 0.12, 'YXZ');
+        this.m.copy(base).multiply(this.t.makeRotationFromEuler(this.e).setPosition(x + 0.06, y - 0.02, z));
+        this.draw(part, lod, 0, look, this.m);
+      }
+      if (spec.tracks) this.draw(`${spec.tracks}0`, lod, 0, look, base);
+      spec.wheels.forEach((wh, k) => {
+        for (const side of [1, -1]) {
+          // One wheel has come off.
+          if (k === 0 && side < 0) continue;
+          this.m.copy(base).multiply(this.t.makeRotationY(side > 0 ? 0 : Math.PI).setPosition(wh.x * side, wh.y - 0.03, wh.z));
+          this.draw(spec.wheel, lod, 0, look, this.m);
+        }
+      });
+    }
+  }
+
   end(): void {
+    this.drawWrecks();
     for (const b of this.batches.values()) b.flush();
     if (this.frame % 200 === 0) for (const [id, s] of this.motion) if (s.frame < this.frame) this.motion.delete(id);
   }

@@ -8,8 +8,10 @@ export interface Settings {
   quality: 'auto' | 'low' | 'high';
   /** High quality only: ambient occlusion, glow and colour grading. */
   effects: boolean;
-  /** High quality only: detailed soldiers, walls and ground while controlling someone. Applies on the next start. */
+  /** High quality only: detailed buildings, vehicles, people and nature. Applies on the next start. */
   closeUp: boolean;
+  /** Draw at a lower resolution when the frame rate drops. */
+  steady: boolean;
   /** Camera pan and rotate speed multipliers. */
   panSpeed: number;
   rotateSpeed: number;
@@ -29,6 +31,7 @@ export const DEFAULT_SETTINGS: Settings = {
   quality: 'auto',
   effects: true,
   closeUp: true,
+  steady: true,
   panSpeed: 1,
   rotateSpeed: 1,
   edgePan: true,
@@ -52,6 +55,7 @@ export function sanitize(raw: unknown): Settings {
     quality: r.quality === 'low' || r.quality === 'high' ? r.quality : 'auto',
     effects: typeof r.effects === 'boolean' ? r.effects : d.effects,
     closeUp: typeof r.closeUp === 'boolean' ? r.closeUp : d.closeUp,
+    steady: typeof r.steady === 'boolean' ? r.steady : d.steady,
     panSpeed: clamp(r.panSpeed, 0.4, 2.5, d.panSpeed),
     rotateSpeed: clamp(r.rotateSpeed, 0.4, 2.5, d.rotateSpeed),
     edgePan: typeof r.edgePan === 'boolean' ? r.edgePan : d.edgePan,

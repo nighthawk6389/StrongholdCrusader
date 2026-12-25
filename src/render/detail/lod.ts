@@ -70,7 +70,8 @@ export class LodField {
   constructor(
     /** Per variant: the full model, then the light one (or the same one twice). */
     private models: [THREE.BufferGeometry, THREE.BufferGeometry][],
-    private material: THREE.Material,
+    /** For the full models and for the light ones. */
+    private materials: [THREE.Material, THREE.Material],
     /** Pixels per unit above which the full model is used. */
     private near: number,
     private opts: { cast?: boolean; farCast?: boolean; least?: number } = {},
@@ -92,7 +93,7 @@ export class LodField {
         m.dispose();
       }
       this.meshes[v] = [a, b].map((g, lod) => {
-        const im = new THREE.InstancedMesh(g, this.material, Math.max(4, Math.ceil(need * 1.25)));
+        const im = new THREE.InstancedMesh(g, this.materials[lod], Math.max(4, Math.ceil(need * 1.25)));
         im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
         if (colored) im.setColorAt(0, new THREE.Color(1, 1, 1));
         im.count = 0;
@@ -120,12 +121,18 @@ export class LodField {
     this.dirty = false;
     this.seen = view.version;
     for (const pair of this.meshes) for (const m of pair) m.count = 0;
+    const shown: { it: FieldItem; px: number }[] = [];
     for (const it of this.items) {
       if (it.hidden) continue;
       const e = it.matrix.elements;
       if (!view.sees(e[12], e[13], e[14], it.r)) continue;
       const px = view.scale(e[12], e[13], e[14]);
       if (px < this.least) continue;
+      shown.push({ it, px });
+    }
+    // Nearest first: whatever ends up behind them is then never coloured in.
+    shown.sort((a, b) => b.px - a.px);
+    for (const { it, px } of shown) {
       const m = this.meshes[it.variant][px > this.near ? 0 : 1];
       if (it.color) m.setColorAt(m.count, it.color);
       m.setMatrixAt(m.count++, it.matrix);

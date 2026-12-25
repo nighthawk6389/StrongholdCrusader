@@ -11,7 +11,10 @@ import type { Models } from './detail/models';
 export interface Floodlight {
   id: number;
   owner: number;
+  /** One of the pool's lights while it's among the nearest. */
   light: THREE.SpotLight | null;
+  from: THREE.Vector3;
+  to: THREE.Vector3;
   lamp: THREE.Mesh;
 }
 
@@ -539,6 +542,8 @@ interface Dressed {
   mesh: THREE.Mesh;
   full: THREE.BufferGeometry;
   light: THREE.BufferGeometry;
+  near: THREE.Material;
+  far: THREE.Material;
 }
 
 /** Kinds drawn as instanced tiles (built in lines). */
@@ -604,7 +609,8 @@ export class StructureRenderer {
   /** Which enemy mines you've spotted (changes as engineers and dogs find them). */
   private mineSig = -1;
   private frame = 0;
-  private lightBudget: number;
+  /** Real spotlights for the floodlights nearest to where you're looking. */
+  readonly lights: THREE.SpotLight[];
   private readonly windowGeo = new THREE.BoxGeometry(1.6, 0.18, 1.82);
   private readonly lampGeo = new THREE.BoxGeometry(0.42, 0.24, 0.04);
 
@@ -613,16 +619,21 @@ export class StructureRenderer {
     maxLights: number,
   ) {
     this.group.name = 'structures';
-    this.lightBudget = maxLights;
-    // Player floodlights get priority for the limited real-light budget.
-    const sorted = [...sim.structures].sort(
-      (a, b) => (a.kind === 'floodlight' && a.owner === 1 ? 0 : 1) - (b.kind === 'floodlight' && b.owner === 1 ? 0 : 1),
-    );
-    for (const s of sorted) this.add(s);
+    this.lights = Array.from({ length: maxLights }, () => {
+      const l = new THREE.SpotLight(0xfff0d2, 0, 26, 0.62, 0.55, 1.1);
+      this.group.add(l, l.target);
+      return l;
+    });
+    for (const s of sim.structures) this.add(s);
     this.rebuildWalls();
   }
 
+  /** Shot-up buildings on their way down. */
+  private collapsing: { o: THREE.Object3D; t: number; lean: number }[] = [];
+  private fellDown = new Set<number>();
+
   handle(events: SimEvent[]): void {
+    for (const e of events) if (e.type === 'structureDestroyed') this.fellDown.add(e.id);
     for (const e of events) {
       if (e.type === 'structureAdded') {
         const s = this.sim.structureById(e.id);
@@ -636,6 +647,7 @@ export class StructureRenderer {
         if (s) this.add(s);
       }
     }
+    this.fellDown.clear();
     if (this.wallsDirty) this.rebuildWalls();
   }
 
@@ -652,14 +664,17 @@ export class StructureRenderer {
     const root = new THREE.Group();
     root.position.set(cx, base, cz);
     const fine = this.detailed(s.kind === 'tower' || s.kind === 'guntower' ? s.kind : `b:${s.kind}`);
-    const paint = fine ? detailMaterial({ team: TEAM_COLORS[s.owner] ?? 0xaaaaaa, side: s.kind === 'tower' ? THREE.DoubleSide : THREE.FrontSide }) : this.bodyMat;
+    const look = { team: TEAM_COLORS[s.owner] ?? 0xaaaaaa, side: s.kind === 'tower' ? THREE.DoubleSide : THREE.FrontSide };
+    const far = detailMaterial({ ...look, far: true });
+    const near = detailMaterial(look);
+    const paint = fine ? far : this.bodyMat;
     const lods: Dressed[] = [];
     const dress = (m: THREE.Mesh, name: string): void => {
       const d = this.detailed(name);
-      if (d) lods.push({ mesh: m, full: d[0], light: d[1] });
+      if (d) lods.push({ mesh: m, full: d[0], light: d[1], near, far });
     };
     const mesh = new THREE.Mesh(fine ? fine[1] : bodyGeometry(s.kind, s.owner), paint);
-    if (fine) lods.push({ mesh, full: fine[0], light: fine[1] });
+    if (fine) lods.push({ mesh, full: fine[0], light: fine[1], near, far });
     mesh.castShadow = mesh.receiveShadow = true;
     root.add(mesh);
 
@@ -691,17 +706,15 @@ export class StructureRenderer {
       halo.scale.setScalar(1.15);
       mesh.add(halo);
       lamp.userData.halo = halo;
-      let light: THREE.SpotLight | null = null;
-      if (this.lightBudget > 0) {
-        this.lightBudget--;
-        light = new THREE.SpotLight(0xfff0d2, 0, 26, 0.62, 0.55, 1.1);
-        light.position.set(Math.sin(s.rot) * 0.2, 3.2, Math.cos(s.rot) * 0.2);
-        const tx = cx + Math.sin(s.rot) * 8;
-        const tz = cz + Math.cos(s.rot) * 8;
-        light.target.position.set(Math.sin(s.rot) * 8, this.sim.map.heightAt(tx, tz) - base, Math.cos(s.rot) * 8);
-        root.add(light, light.target);
-      }
-      this.floodlights.push({ id: s.id, owner: s.owner, light, lamp });
+      const [sn, cs] = [Math.sin(s.rot), Math.cos(s.rot)];
+      this.floodlights.push({
+        id: s.id,
+        owner: s.owner,
+        lamp,
+        light: null,
+        from: new THREE.Vector3(cx + sn * 0.2, base + 3.2, cz + cs * 0.2),
+        to: new THREE.Vector3(cx + sn * 8, this.sim.map.heightAt(cx + sn * 8, cz + cs * 8), cz + cs * 8),
+      });
     } else if (s.kind === 'searchlight') {
       const head = new THREE.Group();
       head.position.set(0, 3.05, 0);
@@ -775,7 +788,18 @@ export class StructureRenderer {
   }
 
   /** Pick the full or light version of each building for this view. */
-  lod(view: LodView): void {
+  lod(view: LodView, dt: number): void {
+    for (let i = this.collapsing.length - 1; i >= 0; i--) {
+      // It caves in and sinks behind the dust.
+      const c = this.collapsing[i];
+      c.t += dt;
+      const k = Math.min(1, c.t / 0.8);
+      c.o.position.y -= dt * 5 * k;
+      c.o.rotation.set(c.lean * k, 0, -c.lean * 1.6 * k);
+      if (c.t < 0.8) continue;
+      c.o.removeFromParent();
+      this.collapsing.splice(i, 1);
+    }
     for (const [id, list] of this.dressed) {
       const p = this.objects.get(id)!.position;
       const px = view.scale(p.x, p.y + 1, p.z);
@@ -783,6 +807,7 @@ export class StructureRenderer {
         // A little slack, so nothing flips back and forth.
         const near = d.mesh.geometry === d.full ? px > NEAR * 0.92 : px > NEAR;
         d.mesh.geometry = near ? d.full : d.light;
+        d.mesh.material = near ? d.near : d.far;
       }
     }
     for (const f of this.lineFields.values()) f.update(view);
@@ -796,10 +821,10 @@ export class StructureRenderer {
     if (!o) return;
     this.objects.delete(id);
     this.dressed.delete(id);
-    if (o.parent) o.parent.remove(o);
+    if (this.models && this.fellDown.has(id) && o.children.length) this.collapsing.push({ o, t: 0, lean: (id % 5) * 0.05 - 0.1 });
+    else if (o.parent) o.parent.remove(o);
     const fi = this.floodlights.findIndex((f) => f.id === id);
     if (fi >= 0) {
-      if (this.floodlights[fi].light) this.lightBudget++;
       this.floodlights.splice(fi, 1);
     }
     this.searchlights = this.searchlights.filter((sl) => sl.id !== id);
@@ -808,11 +833,12 @@ export class StructureRenderer {
   }
 
   /** Per-frame: lamps follow power, searchlight beams sweep. `lightsOn` is 0 by day, 1 at night. */
-  update(lightsOn: number): void {
+  update(lightsOn: number, focus: THREE.Vector3): void {
     this.updateTraps();
+    this.shareLights(focus);
     for (const f of this.floodlights) {
       const powered = this.sim.structureById(f.id)?.powered ?? false;
-      if (f.light) f.light.intensity = powered ? 45 * lightsOn : 0;
+      if (f.light) f.light.intensity += ((powered ? 45 * lightsOn : 0) - f.light.intensity) * 0.2;
       f.lamp.material = powered ? this.lampMaterial : this.lampOff;
       const halo = f.lamp.userData.halo as THREE.Sprite | undefined;
       if (halo) halo.visible = powered && lightsOn > 0.02;
@@ -834,6 +860,32 @@ export class StructureRenderer {
       d = Math.atan2(Math.sin(d), Math.cos(d));
       g.gun.rotation.y += d * 0.5;
     }
+  }
+
+  /** The real spotlights go to the floodlights nearest to where you're looking. */
+  private shareLights(focus: THREE.Vector3): void {
+    const rank = this.floodlights
+      // (Those already lit get a head start, so lights don't hop back and forth.)
+      .map((f) => ({ f, d: Math.hypot(f.from.x - focus.x, f.from.z - focus.z) - (f.light ? 5 : 0) }))
+      .sort((a, b) => a.d - b.d);
+    rank.forEach(({ f }, i) => {
+      if (i >= this.lights.length) f.light = null;
+    });
+    const used = new Set(this.floodlights.map((f) => f.light));
+    const count = Math.min(rank.length, this.lights.length);
+    for (let i = 0; i < count; i++) {
+      const f = rank[i].f;
+      // Only the first few lights are switched on: move those from the end down when some have gone.
+      if (f.light && this.lights.indexOf(f.light) < count) continue;
+      const free = this.lights.find((l) => !used.has(l))!;
+      used.add(free);
+      if (f.light) used.delete(f.light);
+      free.intensity = f.light?.intensity ?? 0;
+      f.light = free;
+      free.position.copy(f.from);
+      free.target.position.copy(f.to);
+    }
+    for (const l of this.lights) if (!used.has(l)) l.intensity = 0;
   }
 
   /** World position of a gun tower's gun (for cameras). */
@@ -899,7 +951,7 @@ export class StructureRenderer {
         return [full, this.models!.get(`${n}:1`) ?? full];
       };
       const models = shaped ? LINE_SHAPES.map((_, i) => get(`l:${kind}${i}`)) : [get(`b:${kind}`)];
-      field = new LodField(models, detailMaterial({}), kind === 'wall' ? 0 : 55, { cast: kind === 'wall' || kind === 'wire' });
+      field = new LodField(models, [detailMaterial({}), detailMaterial({ far: true })], kind === 'wall' ? NEAR : 55, { cast: kind === 'wall' || kind === 'wire' });
       this.lineFields.set(kind, field);
       this.group.add(field.group);
     }

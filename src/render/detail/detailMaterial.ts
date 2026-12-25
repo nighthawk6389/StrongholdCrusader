@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { noiseUniform } from '../noise';
 import { NOISE_GLSL } from './materials';
+import { addSky } from './sky';
 import { Surface, TILE } from './surfaces';
 
 /** Shared by all detailed materials. */
@@ -116,6 +117,7 @@ uniform vec3 uDust;
 uniform float uLift;
 uniform float uDusty;
 uniform float uClean;
+uniform float uBurnt;
 varying vec2 vMat;
 varying vec3 vDP;
 varying vec3 vDN;
@@ -144,6 +146,16 @@ const FRAGMENT = /* glsl */ `
   vec3 n = normalize(vDN);
   // Project the texture from the three axes, using only those that matter here.
   vec4 t = vec4(0.5);
+#ifdef FAR
+  if (layer >= 0) {
+    vec3 p = vDP / D_TILE[kind];
+    vec3 w = abs(n);
+    mat3 q = mat3(p, dFdx(p), dFdy(p));
+    if (w.x > w.z && w.x >= w.y) q = mat3(q[0].zyx, q[1].zyx, q[2].zyx);
+    else if (w.y > w.z) q = mat3(q[0].xzy, q[1].xzy, q[2].xzy);
+    t = textureGrad(tSurf, vec3(q[0].xy, float(layer)), q[1].xy, q[2].xy);
+  }
+#else
   if (layer >= 0) {
     vec3 p = vDP / D_TILE[kind];
     vec3 px = dFdx(p);
@@ -159,6 +171,7 @@ const FRAGMENT = /* glsl */ `
     if (b.z > 0.0) { vec4 s = textureGrad(tSurf, vec3(p.xy, l), px.xy, py.xy); t += s * b.z; dGrad.xy += (s.rg - 0.5) * b.z; }
     dGrad *= 2.5 * look.z;
   }
+#endif
   // Broad, slow variation, so no two walls look the same.
   float big = lookNoise(vDP * 1.1 + 3.0) * 0.6 + lookNoise(vDP * 2.9) * 0.4;
   float mid = lookNoise(vDP * 7.0 + 9.0);
@@ -223,14 +236,22 @@ const FRAGMENT = /* glsl */ `
     if (kind == ${Surface.Concrete} || kind == ${Surface.Cast} || kind == ${Surface.Plaster} || kind == ${Surface.Block}) {
       // Rain streaks from the top; broken edges show pale, gritty aggregate.
       vec2 su = vec2((n.x * vDP.z - n.z * vDP.x) * 13.0 + 40.0, vDP.y * 0.7);
+#ifdef FAR
+      float streak = lookNoise(su) * 0.5;
+#else
       float streak = lookNoise(su) * lookNoise(su * vec2(2.9, 1.6) + 7.0);
+#endif
       c *= 1.0 - side * smoothstep(0.28, 0.6, streak) * 0.42 * smoothstep(0.1, 1.3, vFoot);
       c = mix(c, vec3(0.52, 0.45, 0.36) * (0.55 + 0.9 * t.a), wear * 0.6);
     }
   }
   // Blown sand sticks to the foot of things and settles wherever it can lie.
   if (kind != ${Surface.Lamp} && kind != ${Surface.Flag}) {
+#ifdef FAR
+    float speck = 0.5;
+#else
     float speck = lookNoise(vDP * 31.0) * 0.6 + lookNoise(vDP * 83.0) * 0.4;
+#endif
     float rough = (speck - 0.5) * 0.7 + (0.5 - t.b) * 0.5;
     float d = (1.0 - smoothstep(0.0, 0.34, vFoot + uLift + (mid - 0.5) * 0.22 + rough * 0.3)) * 0.8;
     d = max(d, uDusty * (0.6 + 0.8 * big + rough));
@@ -241,6 +262,12 @@ const FRAGMENT = /* glsl */ `
     c = mix(c, uDust * (0.85 + 0.3 * t.a), d);
     dRough = mix(dRough, 0.97, d);
     dMetal *= 1.0 - d;
+  }
+  if (uBurnt > 0.5) {
+    c = mix(vec3(0.022, 0.02, 0.018), vec3(0.13, 0.06, 0.03), smoothstep(0.5, 0.75, big * 0.7 + mid * 0.3)) * (0.7 + 0.6 * t.a);
+    dRough = 0.95;
+    dMetal = 0.0;
+    dGlow = vec3(0.0);
   }
   diffuseColor.rgb = c;
 }
@@ -257,20 +284,27 @@ export interface DetailOptions {
   /** No sand settling on top: things that fly. */
   clean?: boolean;
   side?: THREE.Side;
+  /** Cheaper shading for things seen from afar: no gloss, no relief, no fine grit. */
+  far?: boolean;
+  /** Gutted by fire. */
+  burnt?: boolean;
 }
 
-const cache = new Map<string, THREE.MeshStandardMaterial>();
+const cache = new Map<string, THREE.Material>();
 
 /** The material for every detailed model part: what it looks like comes from the `aMat` attribute. */
-export function detailMaterial(o: DetailOptions = {}): THREE.MeshStandardMaterial {
-  const key = [o.team ?? 0, o.local ? 1 : 0, o.clean ? 1 : 0, o.lift ?? 0, o.dusty ?? 0, o.side ?? 0].join('|');
+export function detailMaterial(o: DetailOptions = {}): THREE.Material {
+  const key = [o.far ? 1 : 0, o.burnt ? 1 : 0, o.team ?? 0, o.local ? 1 : 0, o.clean ? 1 : 0, o.lift ?? 0, o.dusty ?? 0, o.side ?? 0].join('|');
   const hit = cache.get(key);
   if (hit) return hit;
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0, side: o.side ?? THREE.FrontSide });
+  const side = o.side ?? THREE.FrontSide;
+  const mat = o.far
+    ? new THREE.MeshLambertMaterial({ vertexColors: true, side })
+    : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0, side });
   const uTeam = { value: new THREE.Color(o.team ?? 0xaaaaaa) };
   const uDust = { value: new THREE.Color(0.62, 0.47, 0.29) };
-  mat.defines = { ...mat.defines, ...(o.local ? { LOCAL_SPACE: 1 } : {}) };
-  const own = { uTeam, uDust, uLift: { value: o.lift ?? 0 }, uDusty: { value: o.dusty ?? 0 }, uClean: { value: o.clean ? 1 : 0 } };
+  mat.defines = { ...mat.defines, ...(o.local ? { LOCAL_SPACE: 1 } : {}), ...(o.far ? { FAR: 1 } : {}) };
+  const own = { uTeam, uDust, uLift: { value: o.lift ?? 0 }, uDusty: { value: o.dusty ?? 0 }, uClean: { value: o.clean ? 1 : 0 }, uBurnt: { value: o.burnt ? 1 : 0 } };
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, detailUniforms, own);
     shader.vertexShader = shader.vertexShader
@@ -284,6 +318,7 @@ export function detailMaterial(o: DetailOptions = {}): THREE.MeshStandardMateria
       .replace(
         '#include <normal_fragment_maps>',
         /* glsl */ `#include <normal_fragment_maps>
+#ifndef FAR
 {
   vec3 dn = normalize(vDN);
   vec3 g = dGrad - dot(dGrad, dn) * dn;
@@ -293,12 +328,14 @@ export function detailMaterial(o: DetailOptions = {}): THREE.MeshStandardMateria
   g = (viewMatrix * vec4(g, 0.0)).xyz;
 #endif
   normal = normalize(normal - g);
-}`,
+}
+#endif`,
       )
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += dGlow;');
+    addSky(shader, !o.far);
   };
   // One program for all teams; only the switches above make a different one.
-  const program = `detail${o.local ? '-local' : ''}`;
+  const program = `detail${o.local ? '-local' : ''}${o.far ? '-far' : ''}`;
   mat.customProgramCacheKey = () => program;
   cache.set(key, mat);
   return mat;

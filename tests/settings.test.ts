@@ -19,6 +19,8 @@ describe('settings', () => {
     expect(DEFAULT_SETTINGS.closeUp).toBe(true);
     expect(sanitize({ closeUp: false }).closeUp).toBe(false);
     expect(sanitize({ master: 0.5 }).closeUp).toBe(true);
+    expect(sanitize({ steady: false }).steady).toBe(false);
+    expect(sanitize({ steady: 'no' }).steady).toBe(true);
   });
 
   it('keeps the lighting-effects switch (on by default, older saves get the default)', () => {

@@ -3,6 +3,8 @@ import type { Sim, SimEvent } from '../sim/sim';
 import { CameraDirector, OtsCameraRig, RtsCameraRig } from './cameras';
 import { getSettings } from '../game/settings';
 import { DayNight } from './daynight';
+import { floodSteps, LightRig } from './lights';
+import { Governor, STEPS } from './governor';
 import { Fx } from './fx';
 import { STRUCTURE_DEFS, maxHp, type Structure, type StructureKind } from '../sim/structures';
 import { PlacementGhost, SelectionFrame, StructureRenderer, WallLineGhost } from './structures';
@@ -67,6 +69,7 @@ export class GameRenderer {
   readonly terrain: THREE.Mesh;
   readonly ground: GroundSurface;
   readonly water: WaterRenderer;
+  readonly lights: LightRig;
   /** High-quality post-processing, or null (plain render). */
   readonly post: PostFx | null;
   /** The detailed direct-control look, or null when it's off. */
@@ -93,6 +96,10 @@ export class GameRenderer {
   /** Sim tick of the last ground-wear pass. */
   private wearTick = 0;
   private clock = 0;
+  /** Draws less when frames take too long (null = always draw everything, e.g. for pictures). */
+  private governor: Governor | null = new URLSearchParams(location.search).has('scale') ? null : new Governor();
+  private lastFrame = 0;
+  private step = STEPS[0];
   private aimBlur = 0;
 
   constructor(
@@ -138,8 +145,21 @@ export class GameRenderer {
     this.rts = new RtsCameraRig(sim.map);
     this.ots = new OtsCameraRig(sim.map);
     this.director = new CameraDirector(this.camera);
+    this.lights = new LightRig(
+      this.renderer,
+      this.scene,
+      this.camera,
+      {
+        sun: this.dayNight.sun,
+        night: [this.dayNight.moon, this.dayNight.flashlight],
+        flashes: [this.fx.muzzleLight, this.fx.blastLight],
+        flares: this.fx.flareLights,
+        floods: this.structures.lights,
+      },
+      quality.post,
+    );
     this.closeUp = quality.closeUp
-      ? new CloseUp(sim, this.renderer, { scene: this.scene, camera: this.camera, structures: this.structures, trees: this.trees, scatter, water: this.water, units: this.units, ground: this.ground, hdr: quality.post, surfaces: quality.surfaces })
+      ? new CloseUp(sim, this.renderer, { scene: this.scene, camera: this.camera, lights: this.lights, structures: this.structures, trees: this.trees, scatter, water: this.water, units: this.units, fx: this.fx, ground: this.ground, surfaces: quality.surfaces })
       : null;
     if (this.closeUp) this.scene.add(this.closeUp.group);
     this.post = quality.post ? new PostFx(this.renderer, this.scene, this.camera) : null;
@@ -155,7 +175,31 @@ export class GameRenderer {
     this.camera.updateProjectionMatrix();
   }
 
+  /** Keep the frame rate up by drawing less when it drops. */
+  private keepPace(): void {
+    const now = performance.now();
+    const took = now - this.lastFrame;
+    this.lastFrame = now;
+    const g = getSettings().steady ? this.governor : null;
+    if (g) g.frame(took);
+    this.setStep(STEPS[g?.level ?? 0]);
+  }
+
+  private setStep(step: (typeof STEPS)[number]): void {
+    if (step === this.step) return;
+    this.step = step;
+    if (this.post) {
+      this.post.setScale(step.scale);
+      this.post.skipBlur = !step.blur;
+    } else {
+      this.renderer.setPixelRatio(this.quality.pixelRatio * step.scale);
+      this.resize();
+    }
+    if (this.closeUp) this.closeUp.view.bias = step.bias;
+  }
+
   render(f: FrameState): void {
+    this.keepPace();
     this.structures.handle(f.events);
     for (const e of f.events) if (e.type === 'treeFelled') this.trees.fell(e.index);
     const cs = f.controlledStruct >= 0 ? this.sim.structureById(f.controlledStruct) : undefined;
@@ -214,10 +258,21 @@ export class GameRenderer {
     const focus = f.controlled >= 0 ? this.tmp.copy(this.director.look) : this.rts.target;
     const close = this.closeUp?.k ?? 0;
     this.dayNight.close = close;
+    // In steps, so shadows don't shimmer all through a zoom.
+    this.dayNight.reach = Math.min(40, Math.max(15, Math.ceil((this.rts.dist * 1.05 + 3) / 5) * 5));
     // Up close the finer shadow map sits right in front of the camera.
     if (close > 0) focus.lerp(this.tmp2.copy(this.director.look).sub(this.camera.position).setY(0).normalize().multiplyScalar(12).add(this.camera.position), close);
     this.dayNight.update(this.sim.cycle, focus);
     this.dayNight.followCamera(this.camera.position);
+    const dark = this.dayNight.night > 0.02;
+    this.lights.update({
+      sun: this.dayNight.night < 0.995,
+      night: dark,
+      // By day, flashes only show up close.
+      flashes: dark || f.controlled >= 0 || !!cs,
+      flares: this.sim.vision.flares.length > 0,
+      floods: dark ? floodSteps(this.structures.floodlights.length, this.structures.lights.length) : 0,
+    });
     this.clock += f.dt;
     this.water.update(this.clock, (this.scene.fog as THREE.Fog).color);
     const fog = this.scene.fog as THREE.Fog;
@@ -237,7 +292,7 @@ export class GameRenderer {
     const crewed = (i: number): boolean =>
       !!cs && u.layer[i] === 1 && u.x[i] >= cs.tx && u.x[i] < cs.tx + cs.w && u.z[i] >= cs.tz && u.z[i] < cs.tz + cs.h;
     const visible = (i: number): boolean => (owner[i] === team || seen[i] === 1) && !crewed(i);
-    this.closeUp?.update(onGround, { day: 1 - this.dayNight.night, lamps: this.dayNight.lightsOn }, Math.min(1300, this.canvas.height * (this.post?.scale ?? 1)), {
+    this.closeUp?.update(onGround, { day: 1 - this.dayNight.night, lamps: this.dayNight.lightsOn, sunDir: this.dayNight.sunDir }, Math.min(1300, this.canvas.height * (this.post?.scale ?? 1)), {
       alpha: f.alpha,
       dt: f.dt,
       gameDt: gdt,

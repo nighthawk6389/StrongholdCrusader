@@ -78,7 +78,8 @@ function makeSky(): THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial> {
       }`,
   });
   const sky = new THREE.Mesh(new THREE.SphereGeometry(340, 32, 16), mat);
-  sky.renderOrder = -10;
+  // After everything solid, so only the sky you can see is worked out.
+  sky.renderOrder = 2;
   sky.frustumCulled = false;
   return sky;
 }
@@ -103,6 +104,8 @@ export class DayNight {
   night = 0;
   /** 0..1: direct control up close: the sun sits lower and warmer, and shadows get much finer. */
   close = 0;
+  /** How far from the focus shadows are needed when looking from above: less when zoomed in, so they come out finer. */
+  reach = 40;
   /** 0..1: artificial lights fade in as daylight fades. */
   lightsOn = 0;
   private sky = new THREE.Color();
@@ -198,30 +201,31 @@ export class DayNight {
 
     // Artificial lights switch on as daylight fades.
     const lightsOn = Math.min(1, Math.max(0, (0.65 - daylight) / 0.4));
-    this.structures.update(lightsOn);
+    this.structures.update(lightsOn, focus);
     this.lightsOn = lightsOn;
     this.structures.lampMaterial.emissiveIntensity = 2.2 * lightsOn;
     this.structures.windowMaterial.emissiveIntensity = 0.9 * lightsOn;
   }
 
-  /** Centre the shadow map on `focus`; up close it covers less ground, so shadows come out finer. */
+  /** Centre the shadow map on `focus`; the less ground it covers, the finer the shadows. */
   private aimShadows(focus: THREE.Vector3): void {
     const target = this.sun.target.position.copy(focus);
     if (!this.sun.castShadow) return;
     const shadow = this.sun.shadow;
-    const half = 40 - 21 * this.close;
+    const half = this.reach + (19 - this.reach) * this.close;
     if (half !== this.shadowHalf) {
       this.shadowHalf = half;
       const cam = shadow.camera;
       cam.left = cam.bottom = -half;
       cam.right = cam.top = half;
       cam.updateProjectionMatrix();
+      // Finer shadows can sit closer to what casts them, so they reach all the way to the feet.
+      const wide = Math.max(0, half - 19) / 21;
       shadow.radius = 1 + 1.2 * this.close;
-      shadow.normalBias = 0.03 - 0.018 * this.close;
-      shadow.bias = -0.0008 + 0.0005 * this.close;
+      shadow.normalBias = 0.012 + 0.018 * wide;
+      shadow.bias = -0.0003 - 0.0005 * wide;
     }
-    if (this.close <= 0) return;
-    // Move in whole shadow-map texels, or edges crawl as you walk.
+    // Move in whole shadow-map texels, or edges crawl as the view moves.
     const texel = (half * 2) / shadow.mapSize.x;
     this.right.set(0, 1, 0).cross(this.sunDir).normalize();
     this.over.copy(this.sunDir).cross(this.right);

@@ -5,7 +5,7 @@ import { sculpt, softBox } from '../src/render/detail/sdf';
 import { BONES, SOLDIER_SCALE } from '../src/render/detail/soldierModel';
 import { SoldierRig, type SoldierPose } from '../src/render/detail/soldierRig';
 
-const stand: SoldierPose = { x: 10, y: 1, z: 20, heading: 0, scale: 1, vx: 0, vz: 0, aim: 0, pitch: 0, sinceShot: 9, reload: -1, crouch: 0, ground: null };
+const stand: SoldierPose = { x: 10, y: 1, z: 20, heading: 0, scale: 1, vx: 0, vz: 0, aim: 0, pitch: 0, sinceShot: 9, reload: -1, crouch: 0, hands: 'rifle', ground: null };
 
 /** Highest and lowest skinned vertex, and any that stray, for a posed model. */
 function posed(model: ReturnType<typeof unpackModel>, m: Float32Array): { lo: number; hi: number; reach: number } {

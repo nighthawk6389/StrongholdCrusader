@@ -1,0 +1,186 @@
+import * as THREE from 'three';
+import { Bone, BONES, REST, SOLDIER_SCALE } from './soldierModel';
+
+const V = THREE.Vector3;
+const Q = THREE.Quaternion;
+type P3 = readonly [number, number, number];
+
+/** Ways to lie: face down, on the back, on the side. */
+export const LYING = 3;
+/** Seconds from the hit until he lies still. */
+export const FALL_SEC = 0.6;
+/** Where the hips come to rest, in metres in front of (or behind) where he stood. */
+const REACH = 0.5;
+
+const PARENT: readonly number[] = (() => {
+  const p = new Array<number>(BONES).fill(-1);
+  const link = (child: number, parent: number): void => void (p[child] = parent);
+  link(Bone.Spine, Bone.Hips);
+  link(Bone.Chest, Bone.Spine);
+  for (const b of [Bone.Head, Bone.ArmR, Bone.ArmL]) link(b, Bone.Chest);
+  for (const [a, f, h] of [[Bone.ArmR, Bone.ForeR, Bone.HandR], [Bone.ArmL, Bone.ForeL, Bone.HandL], [Bone.ThighR, Bone.ShinR, Bone.FootR], [Bone.ThighL, Bone.ShinL, Bone.FootL]]) {
+    link(f, a);
+    link(h, f);
+  }
+  link(Bone.ThighR, Bone.Hips);
+  link(Bone.ThighL, Bone.Hips);
+  return p;
+})();
+
+export interface Pose {
+  pos: THREE.Vector3[];
+  rot: THREE.Quaternion[];
+}
+
+/** Put a joint where its parent's rotation carries it. */
+function carry(p: Pose, b: number): void {
+  const a = PARENT[b];
+  p.pos[b].set(REST[b][0] - REST[a][0], REST[b][1] - REST[a][1], REST[b][2] - REST[a][2]).applyQuaternion(p.rot[a]).add(p.pos[a]);
+}
+
+interface Lie {
+  /** Turn of the whole body from standing, as three.js YXZ angles after the roll around his length. */
+  pitch: number;
+  roll: number;
+  hips: number;
+  chest: P3;
+  head: P3;
+  /** Points (metres, hips over the origin) each elbow and wrist, knee and ankle reaches for; then how the foot turns. */
+  armR: [P3, P3];
+  armL: [P3, P3];
+  legR: [P3, P3, P3];
+  legL: [P3, P3, P3];
+  gun: { at: P3; yaw: number };
+}
+
+const H = Math.PI / 2;
+const LIES: Lie[] = [
+  {
+    pitch: H - 0.06, roll: 0.12, hips: 0.15, chest: [0.04, 0, 0.06], head: [-0.12, 1.0, 0],
+    armR: [[-0.46, 0.06, 0.6], [-0.38, 0.05, 0.88]],
+    armL: [[0.44, 0.06, 0.36], [0.52, 0.05, 0.08]],
+    legR: [[-0.17, 0.09, -0.47], [-0.22, 0.1, -0.9], [1.1, -0.35, 0]],
+    legL: [[0.44, 0.09, -0.27], [0.3, 0.08, -0.68], [0.9, 0.9, 0]],
+    gun: { at: [-0.62, 0.035, 0.5], yaw: 0.5 },
+  },
+  {
+    pitch: -H + 0.4, roll: 0.1, hips: 0.15, chest: [-0.05, 0.08, 0], head: [-0.42, 0.5, 0.1],
+    armR: [[-0.46, 0.13, -0.4], [-0.66, 0.05, -0.24]],
+    armL: [[0.38, 0.16, -0.28], [0.12, 0.3, -0.12]],
+    legR: [[-0.2, 0.36, 0.34], [-0.26, 0.09, 0.62], [0.35, -0.3, 0]],
+    legL: [[0.22, 0.1, 0.46], [0.36, 0.09, 0.86], [0.35, 0.8, 0]],
+    gun: { at: [-0.72, 0.035, 0.12], yaw: 2.8 },
+  },
+  {
+    pitch: H - 0.1, roll: 1.15, hips: 0.17, chest: [0.12, 0, 0], head: [0.2, 0.15, 0.25],
+    armR: [[0.2, 0.05, 0.6], [0.46, 0.045, 0.7]],
+    armL: [[0.32, 0.22, 0.36], [0.46, 0.05, 0.2]],
+    legR: [[0.3, 0.1, -0.3], [0.05, 0.08, -0.64], [0.6, 0, 0]],
+    legL: [[0.4, 0.17, -0.18], [0.22, 0.1, -0.54], [0.7, 0, 0]],
+    gun: { at: [0.72, 0.035, 0.42], yaw: 1.2 },
+  },
+];
+
+/** A lying pose in the soldier's own frame: he stood at the origin facing +z. */
+export function lyingPose(variant: number): Pose {
+  const l = LIES[variant];
+  const p: Pose = { pos: REST.map(() => new V()), rot: REST.map(() => new Q()) };
+  const local = (r: P3): THREE.Quaternion => new Q().setFromEuler(new THREE.Euler(r[0], r[1], r[2], 'YXZ'));
+  const z0 = variant === 1 ? -REACH : REACH;
+  p.pos[Bone.Hips].set(0, l.hips, 0);
+  p.rot[Bone.Hips].setFromAxisAngle(new V(0, 0, 1), l.roll).multiply(new Q().setFromAxisAngle(new V(1, 0, 0), l.pitch));
+  const half: P3 = [l.chest[0] / 2, l.chest[1] / 2, l.chest[2] / 2];
+  for (const [b, r] of [[Bone.Spine, half], [Bone.Chest, half], [Bone.Head, l.head]] as const) {
+    carry(p, b);
+    p.rot[b].copy(p.rot[PARENT[b]]).multiply(local(r));
+  }
+  const limb = (upper: number, lower: number, end: number, to: readonly P3[], turn: P3): void => {
+    for (const [b, next, target] of [[upper, lower, to[0]], [lower, end, to[1]]] as const) {
+      carry(p, b);
+      const from = p.rot[PARENT[b]];
+      const rest = new V(REST[next][0] - REST[b][0], REST[next][1] - REST[b][1], REST[next][2] - REST[b][2]).normalize().applyQuaternion(from);
+      const dir = new V(...target).sub(p.pos[b]).normalize();
+      p.rot[b].setFromUnitVectors(rest, dir).multiply(from);
+    }
+    carry(p, end);
+    p.rot[end].copy(p.rot[lower]).multiply(local(turn));
+  };
+  limb(Bone.ArmR, Bone.ForeR, Bone.HandR, l.armR, [0.1, 0, 0]);
+  limb(Bone.ArmL, Bone.ForeL, Bone.HandL, l.armL, [0.1, 0, 0]);
+  limb(Bone.ThighR, Bone.ShinR, Bone.FootR, l.legR, l.legR[2]);
+  limb(Bone.ThighL, Bone.ShinL, Bone.FootL, l.legL, l.legL[2]);
+  // The rifle lies flat on its side.
+  p.pos[Bone.Gun].set(...l.gun.at);
+  p.rot[Bone.Gun].setFromEuler(new THREE.Euler(0, l.gun.yaw, H, 'YXZ'));
+  for (const v of p.pos) v.z += z0;
+  return p;
+}
+
+const tmp = { m: new THREE.Matrix4(), t: new THREE.Matrix4(), one: new V(1, 1, 1) };
+
+/** Skinning matrices for a pose, placed in the world by `world`. */
+export function poseMatrices(p: Pose, world: THREE.Matrix4, out: Float32Array): void {
+  for (let b = 0; b < BONES; b++) {
+    tmp.m.compose(p.pos[b], p.rot[b], tmp.one);
+    tmp.m.multiply(tmp.t.makeTranslation(-REST[b][0], -REST[b][1], -REST[b][2])).premultiply(world);
+    tmp.m.toArray(out, b * 16);
+  }
+}
+
+/** How early each part gives way: knees first, the head and arms last. */
+const GIVE: readonly number[] = (() => {
+  const g = new Array<number>(BONES).fill(1.5);
+  for (const b of [Bone.ThighR, Bone.ThighL, Bone.ShinR, Bone.ShinL, Bone.FootR, Bone.FootL]) g[b] = 0.9;
+  for (const b of [Bone.Head, Bone.HandR, Bone.HandL]) g[b] = 2.2;
+  return g;
+})();
+/** Thickness of the body around each joint, so nothing sinks into the ground on the way down. */
+const GIRTH: Partial<Record<number, number>> = { [Bone.Head]: 0.1, [Bone.Chest]: 0.12, [Bone.Hips]: 0.12, [Bone.ShinR]: 0.06, [Bone.ShinL]: 0.06, [Bone.FootR]: 0.07, [Bone.FootL]: 0.07, [Bone.HandR]: 0.03, [Bone.HandL]: 0.03 };
+
+/** One soldier going down, from the pose he was hit in to lying still. */
+export class Crumple {
+  readonly matrices = new Float32Array(BONES * 16);
+  private from: Pose;
+  private to: Pose;
+  private now: Pose = { pos: REST.map(() => new V()), rot: REST.map(() => new Q()) };
+  private world = new THREE.Matrix4();
+  private t = 0;
+
+  constructor(
+    hit: Pose,
+    variant: number,
+    x: number,
+    y: number,
+    z: number,
+    heading: number,
+    scale: number,
+  ) {
+    this.from = { pos: hit.pos.map((v) => v.clone()), rot: hit.rot.map((q) => q.clone()) };
+    this.to = lyingPose(variant);
+    const s = SOLDIER_SCALE * scale;
+    this.world.compose(new V(x, y, z), new Q().setFromAxisAngle(new V(0, 1, 0), heading), new V(s, s, s));
+    this.update(0);
+  }
+
+  /** Returns false once he lies still. */
+  update(dt: number): boolean {
+    this.t += dt;
+    const u = Math.min(1, this.t / FALL_SEC);
+    const { from, to, now } = this;
+    const slide = u * u * (3 - 2 * u);
+    now.pos[Bone.Hips].lerpVectors(from.pos[Bone.Hips], to.pos[Bone.Hips], slide);
+    now.pos[Bone.Hips].y = from.pos[Bone.Hips].y + (to.pos[Bone.Hips].y - from.pos[Bone.Hips].y) * Math.pow(u, 1.7);
+    for (let b = 0; b < BONES; b++) {
+      now.rot[b].slerpQuaternions(from.rot[b], to.rot[b], Math.pow(u, GIVE[b]));
+      if (PARENT[b] >= 0) carry(now, b);
+    }
+    now.pos[Bone.Gun].lerpVectors(from.pos[Bone.Gun], to.pos[Bone.Gun], slide);
+    now.pos[Bone.Gun].y = from.pos[Bone.Gun].y + (to.pos[Bone.Gun].y - from.pos[Bone.Gun].y) * u * u;
+    let under = 0;
+    for (const b in GIRTH) under = Math.max(under, GIRTH[b]! - now.pos[b].y);
+    under *= 1 - u;
+    for (let b = 0; b < BONES; b++) if (b !== Bone.Gun) now.pos[b].y += under;
+    poseMatrices(now, this.world, this.matrices);
+    return u < 1;
+  }
+}
