@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import type { Sim } from '../sim/sim';
 import { UNIT_TYPES, UnitKind } from '../sim/unitTypes';
-import { CARRY_LOG, MAX_UNITS } from '../sim/units';
+import { CARRY_LOG, MAX_UNITS, Posture } from '../sim/units';
 import { Res, type StructureKind } from '../sim/structures';
 import { box, cylinder, merge, sphere } from './geometry';
 import { COLORS, COMMANDER_TINT, TEAM_COLORS } from './palette';
 import { detailMaterial } from './detail/detailMaterial';
-import { figureCivilian, figureGear, figureLeg, figureLoad, figureTeam } from './detail/figures';
+import { figureCivilian, figureGear, figureLeg, figureLoad, figureRifle, figureTeam } from './detail/figures';
 
 const HIP_Y = 0.46;
 const HIP_X = 0.085;
@@ -218,6 +218,8 @@ const CARGO_COLORS: Record<number, number> = {
   [CARRY_LOG]: 0x6b4a2b,
 };
 
+const towards = (from: number, to: number, by: number): number => (from < to ? Math.min(to, from + by) : Math.max(to, from - by));
+
 /** Turn the triangles round after mirroring a model. */
 function flip(g: THREE.BufferGeometry): void {
   const a = g.index!.array;
@@ -258,10 +260,15 @@ export class UnitRenderer {
   private droneRotor: THREE.InstancedMesh[];
   private shadows: THREE.InstancedMesh;
   private phase = new Float32Array(MAX_UNITS);
+  /** Rifles of people lying down (the one they wear would point into the ground). */
+  private rifles: THREE.InstancedMesh;
+  /** 0 = standing, 1 = on a knee, 2 = lying, and on the way in between. */
+  private low = new Float32Array(MAX_UNITS);
   /** People have the shaped models (high quality). */
   private shaped = false;
 
   private m = new THREE.Matrix4();
+  private trunk = new THREE.Matrix4();
   private local = new THREE.Matrix4();
   private tmp = new THREE.Matrix4();
   private pos = new THREE.Vector3();
@@ -309,6 +316,13 @@ export class UnitRenderer {
       this.civShirt.setColorAt(i, this.col.setHex(IDLE_COLOR));
       this.cargo.setColorAt(i, this.col.setHex(0xffffff));
     }
+
+    this.rifles = new THREE.InstancedMesh(box(0.05, 0.07, 0.62, 0, 0, 0.31, COLORS.rifle), mat, cap);
+    this.rifles.frustumCulled = false;
+    this.rifles.count = 0;
+    this.rifles.visible = false;
+    this.rifles.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.group.add(this.rifles);
 
     const ringGeo = new THREE.RingGeometry(0.34, 0.44, 24);
     ringGeo.rotateX(-Math.PI / 2);
@@ -398,6 +412,7 @@ export class UnitRenderer {
     set(this.civShirt, civ.shirt);
     set(this.civHead, civ.head);
     set(this.cargo, figureLoad());
+    set(this.rifles, figureRifle());
   }
 
   /** Draw a drone; returns false when this unit isn't one. */
@@ -453,6 +468,7 @@ export class UnitRenderer {
     let cargo = 0;
     let rings = 0;
     let bars = 0;
+    let rifles = 0;
     const drones = [0, 0];
     const vehicles = [0, 0, 0, 0];
     for (let i = 0; i < u.count; i++) {
@@ -534,10 +550,31 @@ export class UnitRenderer {
 
       const owner = u.owner[i];
       const body = !s.skipBody?.(i);
+      // Down on a knee or on his belly: the body sinks and tips forward about the hips, the legs take it from there.
+      const posture = u.plantTimer[i] > 0 ? Posture.Kneel : u.posture[i];
+      const low = (this.low[i] = this.low[i] === posture ? posture : towards(this.low[i], posture, s.dt * 3.2));
+      const flat = Math.max(0, low - 1);
+      const knee = Math.min(1, low) - flat;
+      let hip = HIP_Y;
+      let [left, right] = [swing, -swing];
+      if (low > 0 && body) {
+        // Kneeling people who move go bent over instead.
+        const still = knee * (1 - moving);
+        hip -= 0.2 * still + 0.07 * knee * moving + 0.35 * flat;
+        left = left * (1 - 0.7 * flat) + 1.1 * still + 1.5 * flat;
+        right = right * (1 - 0.7 * flat) - 1.0 * still + 1.5 * flat;
+        this.m.multiply(this.local.makeTranslation(0, hip, 0));
+        if (flat > 0.5 && !isCiv) {
+          this.local.makeRotationY(0.05).setPosition(0.05, 0.06, 0.38);
+          this.rifles.setMatrixAt(rifles++, this.tmp.multiplyMatrices(this.m, this.local));
+        }
+        this.trunk.copy(this.m).multiply(this.local.makeRotationX(0.1 * still + 0.4 * knee * moving + 1.36 * flat)).multiply(this.local.makeTranslation(0, -HIP_Y, 0));
+        this.m.multiply(this.local.makeTranslation(0, -hip, 0));
+      } else this.trunk.copy(this.m);
       if (isCiv) {
         if (body) {
-          this.civShirt.setMatrixAt(c, this.m);
-          this.civHead.setMatrixAt(c, this.m);
+          this.civShirt.setMatrixAt(c, this.trunk);
+          this.civHead.setMatrixAt(c, this.trunk);
           const job = u.job[i] >= 0 ? this.sim.structureById(u.job[i]) : undefined;
           this.civShirt.setColorAt(c, this.col.setHex((job && JOB_COLORS[job.kind]) ?? IDLE_COLOR));
           c++;
@@ -552,9 +589,9 @@ export class UnitRenderer {
           cargo++;
         }
       } else if (body) {
-        this.team.setMatrixAt(n, this.m);
+        this.team.setMatrixAt(n, this.trunk);
         const g = isCmd && this.shaped ? 6 : (GEAR_VARIANT[kind] ?? 0);
-        this.gear[g].setMatrixAt(gearN[g]++, this.m);
+        this.gear[g].setMatrixAt(gearN[g]++, this.trunk);
         this.team.setColorAt(n, this.col.setHex(isCmd ? COMMANDER_TINT[owner] : TEAM_COLORS[owner] ?? 0xffffff));
         if (kind === UnitKind.Operator) this.col.multiplyScalar(0.45), this.team.setColorAt(n, this.col);
         // As muted as the sculpted soldiers, so nobody stands out where one turns into the other.
@@ -563,10 +600,10 @@ export class UnitRenderer {
       }
 
       if (body) {
-        this.local.makeRotationX(swing).setPosition(-HIP_X, HIP_Y, 0);
+        this.local.makeRotationX(left).setPosition(-HIP_X, hip, 0);
         this.tmp.multiplyMatrices(this.m, this.local);
         this.legL.setMatrixAt(legs, this.tmp);
-        this.local.makeRotationX(-swing).setPosition(HIP_X, HIP_Y, 0);
+        this.local.makeRotationX(right).setPosition(HIP_X, hip, 0);
         this.tmp.multiplyMatrices(this.m, this.local);
         this.legR.setMatrixAt(legs, this.tmp);
         legs++;
@@ -584,7 +621,7 @@ export class UnitRenderer {
       const maxHp = UNIT_TYPES[kind].hp;
       const frac = u.hp[i] / maxHp;
       if (selected || frac < 0.999) {
-        this.pos.set(x, y + 1.32 * k, z);
+        this.pos.set(x, y + (1.32 - 0.22 * knee - 0.72 * flat) * k, z);
         this.scl.set(1, 1, 1);
         this.m.compose(this.pos, s.cameraQuat, this.scl);
         this.barBg.setMatrixAt(bars, this.m);
@@ -600,6 +637,9 @@ export class UnitRenderer {
     this.civShirt.count = this.civHead.count = c;
     this.legL.count = this.legR.count = legs;
     this.cargo.count = cargo;
+    this.rifles.count = rifles;
+    this.rifles.visible = rifles > 0;
+    this.rifles.instanceMatrix.needsUpdate = rifles > 0;
     for (const im of [this.team, ...this.gear, this.legL, this.legR, this.civShirt, this.civHead, this.cargo]) {
       im.instanceMatrix.needsUpdate = true;
       if (im.instanceColor) im.instanceColor.needsUpdate = true;

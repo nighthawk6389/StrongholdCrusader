@@ -26,9 +26,9 @@ export const RANKS: readonly Rank[] = [
  * Per rank: how much aim error, reload time and suppression shrink. They multiply each other, and soldiers fight
  * in teams, so small numbers go a long way: a whole team of Sergeants Major wins about 5 even fights in 6.
  */
-const STEADY = 0.02;
-const QUICK = 0.01;
-const COOL = 0.04;
+const STEADY = 0.04;
+const QUICK = 0.025;
+const COOL = 0.08;
 
 /** Experience for coming home from a won battle. */
 export const SURVIVOR_XP = 1.5;

@@ -286,6 +286,34 @@ same code (`sim/tactics.ts`, `sim/cover.ts`, `sim/radio.ts`).
 - **Orders for a whole team:** the `teamOrder` command (attack, hold, cover) works
   on a team id, also while the player leads that team in person.
 
+#### Two views that need each other
+
+- **Calls for help** (`game/radioLog.ts`, `openCalls`): a team in a fight or in
+  trouble gets a **Take over** button. You become its leader and they carry on
+  with what they were doing.
+- **Orders on foot** (`game/squad.ts`): attack, hold and "on me" go out as
+  `teamOrder` commands to whole fireteams; vehicles get the plain command.
+- **Next in line:** when the soldier you control falls, you become the next
+  leader of the fireteam, else the nearest of the squad. Never the Commander.
+
+#### Names, ranks and veterans
+
+`sim/service.ts`. Ranks give small bonuses: each one 4% steadier aim, 2.5% quicker
+fire and 8% faster recovery. Of the fights of four against four that were decided
+(240 per rank), a team of rank 1, 2 and 4 won about 58, 65 and 83 in 100.
+`game/veterans.ts` carries up to six survivors to the next Trail stage, where
+they replace the starting riflemen.
+
+#### Missions
+
+`sim/missions.ts`. A mission is a scripted controller inside the simulation, so
+it saves and replays like any battle. It lays out the ground, runs through its
+stages, and emits a `mission` event for each one that says who you are and which
+view it's played in. Night missions stop the clock (`Sim.holdClock`). A stage
+going wrong changes the battle but rarely ends it: lose the operators in
+Blackout and the assault still goes in, with the lights on.
+
+
 ### 3.6 Day/night & stealth
 
 **Cycle: 8 minutes.** Day 4:30 → dusk 0:30 → night 2:30 → dawn 0:30. A 20-minute
@@ -600,6 +628,8 @@ docs/
 13. ~~**Art Phase 1** (environment and atmosphere).~~ Done. Phase 2 waits on the asset decision (Q-A).
 14. ~~**M8a** commander's toolkit (minimap, alerts, rally points, attack-move/patrol/hold fire, phone groups) and
     smarter AI sieges.~~ Done.
+15. ~~**Fireteams, recorded movement, names and ranks, leading on foot, missions.**~~ Done. Recorded movement:
+    see [ANIMATION.md](ANIMATION.md).
 
 ---
 

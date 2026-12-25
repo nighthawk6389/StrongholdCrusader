@@ -151,6 +151,13 @@ export function figureGear(): THREE.BufferGeometry[] {
   ];
 }
 
+/** The rifle of someone lying down, pointing along +z. */
+export function figureRifle(): THREE.BufferGeometry {
+  const k = kit(8);
+  rifle(k, 0, 0, 0.62);
+  return k.done();
+}
+
 /** One leg, hanging from the hip joint at the origin. */
 export function figureLeg(): THREE.BufferGeometry {
   const k = kit(9);

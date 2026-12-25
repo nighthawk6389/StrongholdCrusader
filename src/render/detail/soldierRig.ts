@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { Act } from '../../sim/units';
+import { Animator, type ClipName, type MoveSet } from './animator';
+import { addClip, BODY, flat, settle, type Flat } from './motion';
 import {
   ARM_X,
   ARM_Y,
@@ -40,7 +43,27 @@ export interface SoldierPose {
   hands: 'rifle' | 'free' | 'load';
   /** Ground height at a world point (feet adapt to slopes), or null on a flat deck. */
   ground: ((x: number, z: number) => number) | null;
+  /** The rest only shows with recorded movement. How he holds himself (`Posture` in the sim), 0 = standing. */
+  posture?: number;
+  /** A short action (`Act` in the sim) and the seconds since it began. */
+  act?: number;
+  actAge?: number;
+  /** Keeping his head down. */
+  low?: boolean;
+  /** Busy with both hands: digging, or kneeling at something on the ground with the rifle laid down. */
+  work?: 'dig' | 'fix' | null;
 }
+
+const TRUNK = [Bone.Spine, Bone.Chest, Bone.Head];
+const RIGHT_ARM = [Bone.ArmR, Bone.ForeR, Bone.HandR];
+const LEFT_ARM = [Bone.ArmL, Bone.ForeL, Bone.HandL];
+/** Right, left. */
+const LEG = [[Bone.ThighR, Bone.ShinR, Bone.FootR], [Bone.ThighL, Bone.ShinL, Bone.FootL]];
+
+/** Where the mesh has each joint. */
+const RX = Float64Array.from(REST, (r) => r[0]);
+const RY = Float64Array.from(REST, (r) => r[1]);
+const RZ = Float64Array.from(REST, (r) => r[2]);
 
 const V = THREE.Vector3;
 const Q = THREE.Quaternion;
@@ -50,6 +73,20 @@ function smooth01(t: number): number {
   const c = Math.min(1, Math.max(0, t));
   return c * c * (3 - 2 * c);
 }
+
+/** Up at once, held, and gone again: how much of a short action shows after `t` of its `sec` seconds. */
+const envelope = (t: number, sec: number, rise: number, fall: number): number => (t < 0 || t >= sec ? 0 : Math.min(smooth01(t / rise), smooth01((sec - t) / fall)));
+
+/** The recording for each short action, and the seconds it takes to come and go. */
+const ACTS: Record<number, { clip: ClipName; rise: number; fall: number }> = {
+  [Act.SignalGo]: { clip: 'go', rise: 0.2, fall: 0.35 },
+  [Act.SignalHalt]: { clip: 'halt', rise: 0.2, fall: 0.35 },
+  [Act.Radio]: { clip: 'radio', rise: 0.3, fall: 0.4 },
+  [Act.Throw]: { clip: 'throw', rise: 0.16, fall: 0.35 },
+  [Act.Flinch]: { clip: 'duck', rise: 0.09, fall: 0.4 },
+};
+/** Seconds each action shows for. */
+export const actSec = (set: MoveSet, act: number): number => (act === Act.Flinch ? 0.75 : ACTS[act] ? set[ACTS[act].clip].sec : 0);
 
 /** Rotation taking the orthonormal pair (d0, p0) onto (d, p); p only needs to be roughly square to d. */
 class Aligner {
@@ -77,8 +114,10 @@ class Aligner {
 }
 
 /**
- * Poses one soldier: feet planted by the distance he has covered (so they don't slide), knees and
- * elbows solved from where the feet and hands have to be, hands locked to the rifle.
+ * Poses one soldier. With a set of recorded clips, body and legs come from those and the rest is laid on top:
+ * hands locked to the rifle, rifle on the target, boots on the slope. Without, everything is worked out:
+ * feet planted by the distance he has covered (so they don't slide), knees and elbows solved from where the
+ * feet and hands have to be.
  */
 export class SoldierRig {
   /** Skinning matrices for the mesh, world space, 16 floats per bone. */
@@ -100,9 +139,6 @@ export class SoldierRig {
   /** Joints in his own frame, in metres. */
   readonly pos = REST.map(() => new V());
   readonly rot = REST.map(() => new Q());
-  private world = new THREE.Matrix4();
-  private m = new THREE.Matrix4();
-  private t = new THREE.Matrix4();
   private v = Array.from({ length: 12 }, () => new V());
   private q = Array.from({ length: 4 }, () => new Q());
   private e = new THREE.Euler();
@@ -111,18 +147,319 @@ export class SoldierRig {
   private armL = new Aligner(new V(ARM_X, ARM_Y, 0), new V(0, 0, 1));
   private leg = new Aligner(new V(0, -1, 0), new V(0, 0, 1));
 
+  private anim: Animator | null;
+  private heading = NaN;
+  /** How upright he keeps himself on a knee, and how far he has propped himself up lying down. */
+  private tall = 0;
+  private prop = 0;
+  /** 1 = the rifle lies on the ground. */
+  private laid = 0;
+  /** Lean of the whole body on the ground he lies on. */
+  private tilt = new Q();
+  private acted: Flat = flat();
+
   /** `seed` keeps soldiers out of step with each other. */
-  constructor(seed = 0) {
+  constructor(
+    seed = 0,
+    private set: MoveSet | null = null,
+  ) {
     this.phase = (seed * 0.37) % 1;
     this.breath = (seed * 1.73) % 10;
+    this.anim = set && new Animator(set, seed);
   }
 
   /** `dt` real seconds (easing between poses), `gameDt` game seconds (walking, breathing; 0 while paused). */
   update(p: SoldierPose, dt: number, gameDt = dt): void {
-    const S = SOLDIER_SCALE * p.scale;
-    const [v0, v1, , v3, , v5, v6, , v8] = this.v;
-    const { pos, rot } = this;
     this.steps.length = 0;
+    this.breath += gameDt;
+    if (this.anim) this.play(p, this.anim, dt, gameDt);
+    else this.walk(p, dt, gameDt);
+    this.place(p);
+  }
+
+  /** Body and legs from the recordings; weapon, aim, actions and slopes on top. */
+  private play(p: SoldierPose, anim: Animator, dt: number, gameDt: number): void {
+    const S = SOLDIER_SCALE * p.scale;
+    const { pos, rot } = this;
+    const [v0, v1] = this.v;
+    const ease = (from: number, to: number, rate: number): number => from + (to - from) * (1 - Math.exp(-rate * dt));
+    const sin = Math.sin(p.heading);
+    const cos = Math.cos(p.heading);
+    const wish = this.wish;
+    wish.side = (p.vx * cos - p.vz * sin) / S;
+    wish.fwd = (p.vx * sin + p.vz * cos) / S;
+    const dh = Number.isNaN(this.heading) ? 0 : p.heading - this.heading;
+    wish.turned = Math.atan2(Math.sin(dh), Math.cos(dh));
+    this.heading = p.heading;
+    wish.posture = p.posture ?? 0;
+    wish.low = p.low ?? false;
+    wish.work = p.work ?? null;
+    const armed = p.hands === 'rifle';
+    const rifle = armed && !p.work;
+
+    // A short action takes over an arm or the trunk; signalling or throwing, the rifle comes off the target.
+    const set = this.set!;
+    const kind = p.act ? ACTS[p.act] : undefined;
+    const age = p.actAge ?? 0;
+    const act = kind ? envelope(age, actSec(set, p.act!), kind.rise, kind.fall) : 0;
+    const flinch = p.act === Act.Flinch ? act : 0;
+    const gesture = act - flinch;
+    if (act > 0) {
+      addClip(this.acted, set[kind!.clip], flinch ? Math.min(age * 1.2, 0.6) : age, 1, true);
+      settle(this.acted);
+    }
+    wish.aim = p.aim * (1 - gesture);
+    this.aim = ease(this.aim, wish.aim, 11);
+    const aim = smooth01(this.aim);
+    anim.update(wish, dt, gameDt);
+    const o = anim.pose;
+    pos[Bone.Hips].set(o[0], o[1], o[2]);
+    for (let b = 0; b < BODY; b++) rot[b].set(o[3 + b * 4], o[4 + b * 4], o[5 + b * 4], o[6 + b * 4]);
+
+    const lying = anim.lying;
+    const mv = smooth01(anim.moving);
+    const down = anim.state === 'prone' && mv < 0.5;
+    const br = Math.sin(this.breath * 1.7);
+    const kick = p.sinceShot < 0.4 ? Math.exp(-p.sinceShot * 17) : 0;
+    this.tall = ease(this.tall, rifle && anim.state === 'kneel' ? 0.85 : 0, 8);
+    this.prop = ease(this.prop, rifle && down ? 1 - 0.8 * flinch : 0, 7);
+
+    // Feet still where they were before he turned: the hips go halfway.
+    const lag = (anim.lag[0] + anim.lag[1]) / 2;
+    if (Math.abs(lag) > 0.005) {
+      this.turn(Bone.Hips, lag * 0.55);
+      this.turn(Bone.Spine, lag * 0.25);
+    }
+
+    // Trunk.
+    if (rifle) {
+      // With both hands on a rifle the shoulders swing less than when the arms are free.
+      const f = v0.set(0, 0, 1).applyQuaternion(rot[Bone.Chest]);
+      const swing = Math.atan2(f.x, f.z) * (1 - lying);
+      this.turn(Bone.Chest, -0.5 * swing);
+      this.turn(Bone.Spine, -0.25 * swing);
+      const w = Math.max(aim, this.tall) * (1 - lying);
+      if (w > 0.004) {
+        const bladed = 0.14 + 0.36 * aim;
+        const lean = 0.06 + 0.1 * aim + 0.05 * mv;
+        this.lean(Bone.Spine, lean * 0.6 - p.pitch * 0.25 * aim, -bladed * 0.75, 0, w);
+        this.lean(Bone.Chest, lean + br * 0.008 - p.pitch * 0.55 * aim - kick * 0.03, -bladed, 0.02 * aim, w);
+        this.lean(Bone.Head, 0.04 + 0.1 * aim - p.pitch * (0.5 + 0.4 * aim), 0, -0.17 * aim, w);
+      }
+      if (this.prop > 0.004) {
+        // On the elbows behind the rifle.
+        const k = this.prop * lying;
+        this.lean(Bone.Spine, 1.27 - p.pitch * 0.15, 0, 0, k);
+        this.lean(Bone.Chest, 0.98 + br * 0.006 - p.pitch * 0.35 - kick * 0.02, -0.06, 0, k);
+        this.lean(Bone.Head, 0.12 - p.pitch * 0.9, 0, -0.12 * aim, k);
+      }
+    }
+    if (flinch) {
+      for (const b of TRUNK) this.mix(b, this.acted, 0.75 * flinch * (1 - lying));
+      pos[Bone.Hips].y -= 0.15 * flinch * (1 - lying);
+    } else if (gesture && p.act === Act.Throw) {
+      // Wind up and follow through from the hips, whatever the legs are doing.
+      const q = this.q[3].set(-this.acted[3], -this.acted[4], -this.acted[5], this.acted[6]).premultiply(rot[Bone.Hips]);
+      for (const b of TRUNK) this.mix(b, this.acted, gesture * (1 - lying), q);
+    }
+    // Eyes on the way ahead, not on his boots.
+    const look = v0.set(0, 0, 1).applyQuaternion(rot[Bone.Head]);
+    const most = rifle && anim.state !== 'shift' ? 0.16 : 0.5;
+    const nod = Math.asin(Math.min(1, Math.max(-1, -look.y))) - most;
+    if (nod > 0 && !flinch) rot[Bone.Head].premultiply(this.q[0].setFromAxisAngle(v1.set(-look.z, 0, look.x).normalize(), nod));
+
+    this.child(Bone.Spine, Bone.Hips);
+    this.child(Bone.Chest, Bone.Spine);
+    this.child(Bone.Head, Bone.Chest);
+    pos[Bone.Head].addScaledVector(v0.set(-0.028, 0, 0.03).applyQuaternion(rot[Bone.Head]), aim);
+
+    this.boots(p, anim, S, sin, cos, flinch > 0);
+
+    // Arms.
+    if (rifle) this.holdRifle(p, anim.phase, smooth01((Math.hypot(wish.side, wish.fwd) - 1.6) / 2.6), mv, aim, kick, br, lying);
+    else if (p.hands === 'load') this.carryLoad();
+    else {
+      for (const b of [Bone.ArmR, Bone.ArmL]) this.child(b, Bone.Chest);
+      this.forearms(true);
+      this.forearms(false);
+    }
+    // He puts the rifle down beside him once he's low enough, and picks it up again before getting up.
+    this.laid = ease(this.laid, armed && p.work && pos[Bone.Hips].y < 0.6 ? 1 : 0, 9);
+    if (armed && (p.work || this.laid > 0.005)) {
+      const k = smooth01(this.laid);
+      if (!rifle) this.holdRifle(p, anim.phase, 0, mv, 0, 0, br, 0);
+      pos[Bone.Gun].lerp(v0.set(-0.42, 0.045, 0.2), k);
+      rot[Bone.Gun].slerp(this.q[3].setFromEuler(this.e.set(0, 0.25, Math.PI / 2, 'YXZ')), k);
+      for (const left of [false, true]) {
+        for (const b of left ? LEFT_ARM : RIGHT_ARM) this.mix(b, anim.pose, k);
+        this.forearms(left);
+      }
+    }
+    if (gesture) {
+      const left = p.act !== Act.Throw;
+      const q = this.q[3];
+      const c = 3 + Bone.Chest * 4;
+      q.set(-this.acted[c], -this.acted[c + 1], -this.acted[c + 2], this.acted[c + 3]).premultiply(rot[Bone.Chest]);
+      for (const b of left ? LEFT_ARM : RIGHT_ARM) this.mix(b, this.acted, gesture, q);
+      this.forearms(left);
+    }
+
+    // Lying on a slope, the whole body leans with it.
+    this.tilt.identity();
+    if (p.ground && lying > 0.02) {
+      const g = p.ground;
+      const at = (x: number, z: number): number => (g(p.x + (x * cos + z * sin) * S, p.z + (-x * sin + z * cos) * S) - p.y) / S;
+      const pitch = Math.atan((at(0, -0.7) - at(0, 0.9)) / 1.6);
+      const roll = Math.atan((at(0.35, 0.1) - at(-0.35, 0.1)) / 0.7);
+      this.tilt.setFromEuler(this.e.set(pitch * lying, 0, roll * lying, 'YXZ'));
+    }
+  }
+
+  private wish = { side: 0, fwd: 0, turned: 0, posture: 0, aim: 0, low: false, work: null as 'dig' | 'fix' | null };
+
+  /** Legs as recorded, unless the ground, a turn or a lowered body asks for something else. */
+  private boots(p: SoldierPose, anim: Animator, S: number, sin: number, cos: number, bent: boolean): void {
+    const { pos, rot } = this;
+    const ankles = this.ankles;
+    const down = 1 - anim.lying;
+    const rise = this.rise;
+    rise[0] = rise[1] = 0;
+    // Where the recording has the feet: from the hips as they were, before a flinch lowered them.
+    const now = pos[Bone.Hips].y;
+    pos[Bone.Hips].y = anim.pose[1];
+    for (let k = 0; k < 2; k++) {
+      const T = LEG[k][0];
+      const N = LEG[k][1];
+      const A = LEG[k][2];
+      const lag = anim.lag[k];
+      if (Math.abs(lag) > 0.005) for (const b of LEG[k]) this.turn(b, lag);
+      this.child(T, Bone.Hips);
+      this.child(N, T);
+      this.child(A, N);
+      ankles[k].copy(pos[A]);
+      if (p.ground && down > 0.02) {
+        const x = pos[A].x;
+        const z = pos[A].z;
+        const g = (p.ground(p.x + (x * cos + z * sin) * S, p.z + (-x * sin + z * cos) * S) - p.y) / S;
+        rise[k] = Math.max(-0.3, Math.min(0.3, g)) * down;
+      }
+      if (anim.landed[k]) {
+        const { x, z } = pos[A];
+        const f = this.v[0].set(0, 0, 0.035).applyQuaternion(rot[A]);
+        this.steps.push({ x: p.x + ((x + f.x) * cos + (z + f.z) * sin) * S, z: p.z + (-(x + f.x) * sin + (z + f.z) * cos) * S, heading: p.heading, left: k === 1 });
+      }
+    }
+    // Hips go with the lower foot, or with both when he's on a knee.
+    const hips = anim.state === 'kneel' ? (rise[0] + rise[1]) / 2 : Math.min(rise[0], rise[1]);
+    pos[Bone.Hips].y = now + hips;
+    if (hips) for (const b of TRUNK) pos[b].y += hips;
+    for (let k = 0; k < 2; k++) {
+      const T = LEG[k][0];
+      const N = LEG[k][1];
+      const A = LEG[k][2];
+      const up = rise[k] + anim.lift[k];
+      if (!bent && Math.abs(up - hips) < 0.006 && Math.abs(anim.lag[k]) < 0.005) {
+        if (hips) for (const b of LEG[k]) pos[b].y += hips;
+        continue;
+      }
+      const to = ankles[k];
+      to.y += up;
+      this.child(T, Bone.Hips);
+      const pole = this.v[1].set(0, 0, 1).applyQuaternion(rot[T]);
+      this.reach(pos[T], to, pole, THIGH, SHIN, pos[N]);
+      pos[A].copy(to);
+      this.leg.set(this.v[10].subVectors(pos[N], pos[T]), pole, rot[T]);
+      this.leg.set(this.v[10].subVectors(pos[A], pos[N]), pole, rot[N]);
+    }
+  }
+  private ankles = [new V(), new V()];
+  private rise = [0, 0];
+
+  private turn(b: number, a: number): void {
+    this.rot[b].premultiply(this.q[2].setFromAxisAngle(UP, a));
+  }
+
+  /** Bring a bone towards an attitude given as turns about x, y and z. */
+  private lean(b: number, x: number, y: number, z: number, k: number): void {
+    this.rot[b].slerp(this.q[2].setFromEuler(this.e.set(x, y, z, 'YXZ')), Math.min(1, k));
+  }
+
+  /** Bring a bone towards a recorded pose, carried along by `by`. */
+  private mix(b: number, from: Flat, k: number, by?: THREE.Quaternion): void {
+    const o = 3 + b * 4;
+    const q = this.q[2].set(from[o], from[o + 1], from[o + 2], from[o + 3]);
+    if (by) q.premultiply(by);
+    this.rot[b].slerp(q, k);
+  }
+
+  private forearms(left: boolean): void {
+    this.child(left ? Bone.ForeL : Bone.ForeR, left ? Bone.ArmL : Bone.ArmR);
+    this.child(left ? Bone.HandL : Bone.HandR, left ? Bone.ForeL : Bone.ForeR);
+  }
+
+  /** Into the world. */
+  private place(p: SoldierPose): void {
+    const S = SOLDIER_SCALE * p.scale;
+    const { pos, rot, matrices: out } = this;
+    const w = this.q[0].setFromAxisAngle(UP, p.heading);
+    if (this.anim) w.multiply(this.tilt);
+    const wx = w.x;
+    const wy = w.y;
+    const wz = w.z;
+    const ww = w.w;
+    for (let b = 0; b < BONES; b++) {
+      // World turn and scale of the bone, and the shift that takes the joint from where the mesh has it to where it is now.
+      const r = rot[b];
+      const x = ww * r.x + wx * r.w + wy * r.z - wz * r.y;
+      const y = ww * r.y - wx * r.z + wy * r.w + wz * r.x;
+      const z = ww * r.z + wx * r.y - wy * r.x + wz * r.w;
+      const q = ww * r.w - wx * r.x - wy * r.y - wz * r.z;
+      const x2 = 2 * S * x;
+      const y2 = 2 * S * y;
+      const z2 = 2 * S * z;
+      const m0 = S - y * y2 - z * z2;
+      const m1 = x * y2 + q * z2;
+      const m2 = x * z2 - q * y2;
+      const m4 = x * y2 - q * z2;
+      const m5 = S - x * x2 - z * z2;
+      const m6 = y * z2 + q * x2;
+      const m8 = x * z2 + q * y2;
+      const m9 = y * z2 - q * x2;
+      const m10 = S - x * x2 - y * y2;
+      // The joint in the world.
+      const j = pos[b];
+      const tx = 2 * (wy * j.z - wz * j.y);
+      const ty = 2 * (wz * j.x - wx * j.z);
+      const tz = 2 * (wx * j.y - wy * j.x);
+      const rx = RX[b];
+      const ry = RY[b];
+      const rz = RZ[b];
+      const o = b * 16;
+      out[o] = m0;
+      out[o + 1] = m1;
+      out[o + 2] = m2;
+      out[o + 4] = m4;
+      out[o + 5] = m5;
+      out[o + 6] = m6;
+      out[o + 8] = m8;
+      out[o + 9] = m9;
+      out[o + 10] = m10;
+      out[o + 12] = p.x + (j.x + ww * tx + wy * tz - wz * ty) * S - m0 * rx - m4 * ry - m8 * rz;
+      out[o + 13] = p.y + (j.y + ww * ty + wz * tx - wx * tz) * S - m1 * rx - m5 * ry - m9 * rz;
+      out[o + 14] = p.z + (j.z + ww * tz + wx * ty - wy * tx) * S - m2 * rx - m6 * ry - m10 * rz;
+      out[o + 15] = 1;
+    }
+    this.muzzle.copy(GUN_MUZZLE).applyQuaternion(rot[Bone.Gun]).add(pos[Bone.Gun]).applyQuaternion(w).multiplyScalar(S);
+    this.muzzle.x += p.x;
+    this.muzzle.y += p.y;
+    this.muzzle.z += p.z;
+  }
+
+  /** Movement worked out from scratch: used until the recordings are there, or if they never come. */
+  private walk(p: SoldierPose, dt: number, gameDt: number): void {
+    const S = SOLDIER_SCALE * p.scale;
+    const [v0, , , v3, , v5, v6, , v8] = this.v;
+    const { pos, rot } = this;
     const ease = (from: number, to: number, rate: number): number => from + (to - from) * (1 - Math.exp(-rate * dt));
 
     // Movement in his own frame, metres per second.
@@ -133,7 +470,7 @@ export class SoldierRig {
     const speed = Math.hypot(side, fwd);
     this.move = ease(this.move, speed > 0.15 ? 1 : 0, 9);
     this.aim = ease(this.aim, p.aim, 11);
-    this.crouch = ease(this.crouch, p.crouch, 8);
+    this.crouch = ease(this.crouch, Math.max(p.crouch, p.posture ? 1 : 0), 8);
     if (speed > 0.15) {
       this.dirX = ease(this.dirX, side / speed, 10);
       this.dirZ = ease(this.dirZ, fwd / speed, 10);
@@ -143,7 +480,6 @@ export class SoldierRig {
     const run = smooth01((speed - 1.6) / 2.6);
     const stride = Math.min(2.5, 0.75 + speed * 0.36);
     if (speed > 0.15) this.phase += (speed * gameDt) / stride;
-    this.breath += gameDt;
     const ph = this.phase % 1;
     const TAU = Math.PI * 2;
     const br = Math.sin(this.breath * 1.7);
@@ -176,16 +512,16 @@ export class SoldierRig {
     pos[Bone.Head].z += 0.03 * aim;
 
     const chest = rot[Bone.Chest];
-    if (p.hands === 'rifle') this.holdRifle(p, ph, run, mv, aim, kick, br);
+    if (p.hands === 'rifle') this.holdRifle(p, ph, run, mv, aim, kick, br, 0);
+    else if (p.hands === 'load') this.carryLoad();
     else {
       for (const left of [false, true]) {
         const s = left ? 1 : -1;
         const swing = Math.cos(ph * TAU + (left ? 0 : Math.PI)) * (0.17 + 0.12 * run) * mv;
-        const load = p.hands === 'load';
-        const wrist = load ? v5.set(s * 0.15, -0.2, 0.31) : v5.set(s * (0.25 + 0.01 * br), -0.33 + 0.14 * run * mv + Math.abs(swing) * 0.12, 0.05 + swing);
+        const wrist = v5.set(s * (0.25 + 0.01 * br), -0.33 + 0.14 * run * mv + Math.abs(swing) * 0.12, 0.05 + swing);
         wrist.applyQuaternion(chest).add(pos[Bone.Chest]);
-        const dir = load ? v8.set(-s * 0.55, 0.1, 0.8).normalize() : v8.set(-s * 0.08, -1, 0.25 + swing).normalize();
-        this.arm(left, wrist, v6.set(s * 0.5, load ? -0.8 : -0.1, -0.9), dir, v3.set(0, load ? 0.9 : 0.1, load ? 0.2 : 1));
+        const dir = v8.set(-s * 0.08, -1, 0.25 + swing).normalize();
+        this.arm(left, wrist, v6.set(s * 0.5, -0.1, -0.9), dir, v3.set(0, 0.1, 1));
       }
     }
 
@@ -245,20 +581,20 @@ export class SoldierRig {
       }
       this.legTo(left, ankle, sx, footPitch * mv + 0.85 * kneel, yawBack + sx * 0.12);
     }
+  }
 
-    // To the world.
-    this.world.compose(v0.set(p.x, p.y, p.z), this.q[0].setFromAxisAngle(UP, p.heading), v1.setScalar(S));
-    for (let b = 0; b < BONES; b++) {
-      this.m.compose(pos[b], rot[b], v1.set(1, 1, 1));
-      this.m.multiply(this.t.makeTranslation(-REST[b][0], -REST[b][1], -REST[b][2]));
-      this.m.premultiply(this.world);
-      this.m.toArray(this.matrices, b * 16);
+  /** Both arms round something held out in front. */
+  private carryLoad(): void {
+    const [, , , v3, , v5, v6, , v8] = this.v;
+    for (const left of [false, true]) {
+      const s = left ? 1 : -1;
+      const wrist = v5.set(s * 0.15, -0.2, 0.31).applyQuaternion(this.rot[Bone.Chest]).add(this.pos[Bone.Chest]);
+      this.arm(left, wrist, v6.set(s * 0.5, -0.8, -0.9), v8.set(-s * 0.55, 0.1, 0.8).normalize(), v3.set(0, 0.9, 0.2));
     }
-    this.muzzle.copy(GUN_MUZZLE).applyQuaternion(rot[Bone.Gun]).add(pos[Bone.Gun]).applyMatrix4(this.world);
   }
 
   /** Rifle low or at the shoulder, and both hands where they belong on it. */
-  private holdRifle(p: SoldierPose, ph: number, run: number, mv: number, aim: number, kick: number, br: number): void {
+  private holdRifle(p: SoldierPose, ph: number, run: number, mv: number, aim: number, kick: number, br: number, lying: number): void {
     const [v0, v1, v2, v3, v4, v5, v6, v7, v8, v9] = this.v;
     const { pos, rot } = this;
     const TAU = Math.PI * 2;
@@ -269,13 +605,22 @@ export class SoldierRig {
     low.y += Math.cos(ph * TAU * 2 + 0.6) * 0.014 * mv;
     this.e.set(0.62 - 0.16 * mv * run, 0.56 + 0.14 * mv * run, 0.22, 'YXZ');
     const lowQ = this.q[0].setFromEuler(this.e);
+    if (lying > 0) {
+      // Down on the ground: across the forearms, clear of the sand, moving with the elbows.
+      const flat = v1.set(-0.1 + Math.sin(ph * TAU) * 0.05 * mv, 0.02, 0.24 + Math.cos(ph * TAU * 2) * 0.03 * mv).add(pos[Bone.Chest]);
+      flat.y = Math.max(0.13, Math.min(flat.y, 0.2));
+      low.lerp(flat, lying);
+      lowQ.slerp(this.q[2].setFromEuler(this.e.set(-0.06, 0.95, 0.75, 'YXZ')), lying);
+    }
     // Shouldered: butt in the right shoulder pocket, sights level with the eye.
     this.e.set(-p.pitch - kick * 0.035, br * 0.004, 0, 'YXZ');
     const aimQ = this.q[1].setFromEuler(this.e);
     const eye = v1.set(-0.012, 0.098, 0.1).applyQuaternion(rot[Bone.Head]).add(pos[Bone.Head]);
     const held = v2.set(0, -0.143, 0.215 - kick * 0.03).applyQuaternion(aimQ).add(eye);
-    pos[Bone.Gun].lerpVectors(low, held, aim);
-    rot[Bone.Gun].slerpQuaternions(lowQ, aimQ, aim);
+    // Behind it on his elbows it always points ahead.
+    const up = Math.max(aim, this.prop * lying);
+    pos[Bone.Gun].lerpVectors(low, held, up);
+    rot[Bone.Gun].slerpQuaternions(lowQ, aimQ, up);
     if (p.reload >= 0) {
       // Tip the rifle to get at the magazine well.
       const r = Math.sin(Math.min(1, Math.max(0, p.reload)) * Math.PI);
@@ -289,7 +634,7 @@ export class SoldierRig {
     const gripAxis = v3.set(0, 0.96, 0.28).applyQuaternion(gun);
     const rDir = v4.set(0.35, -0.12, 0.93).applyQuaternion(gun).normalize();
     const rWrist = v5.set(-0.03, -0.024, -0.082).applyQuaternion(gun).add(pos[Bone.Gun]);
-    this.arm(false, rWrist, v6.set(-0.75, -0.8 + 0.25 * aim, -0.35), rDir, gripAxis);
+    this.arm(false, rWrist, v6.set(-0.75, -0.8 + 0.25 * aim * (1 - lying) - 0.5 * lying, -0.35 * (1 - lying)), rDir, gripAxis);
 
     const lHold = v7.copy(GUN_LEFT_HAND);
     const lDir = v8.set(-0.62, 0.62, 0.48).normalize();
@@ -309,14 +654,21 @@ export class SoldierRig {
     // From the held bar back to the wrist, along the hand and off the palm.
     const palm = v9.crossVectors(lDir, lAxis).normalize();
     const lWrist = v5.copy(lHold).addScaledVector(lDir, -0.085).addScaledVector(palm, -0.03);
-    this.arm(true, lWrist, v6.set(0.7, -0.95, 0.05), lDir, lAxis);
+    if (p.reload < 0) {
+      // Out of reach: he holds it a little closer to himself.
+      const z = v8.set(0, 0, 1).applyQuaternion(gun);
+      const far = v7.subVectors(lWrist, pos[Bone.ArmL]);
+      const over = far.lengthSq() - ((UPPER_ARM + FOREARM) * 0.996) ** 2;
+      const b = far.dot(z);
+      if (over > 0 && b > 0) lWrist.addScaledVector(z, -Math.min(0.13, b - Math.sqrt(Math.max(0, b * b - over))));
+      lDir.set(-0.62, 0.62, 0.48).normalize().applyQuaternion(gun);
+    }
+    this.arm(true, lWrist, v6.set(0.7, -0.95 - 0.35 * lying, 0.05), lDir, lAxis);
   }
 
   /** Place a joint where its parent's rotation carries it. */
   private child(b: number, parent: number): void {
-    const r = REST[b];
-    const pr = REST[parent];
-    this.pos[b].set(r[0] - pr[0], r[1] - pr[1], r[2] - pr[2]).applyQuaternion(this.rot[parent]).add(this.pos[parent]);
+    this.pos[b].set(RX[b] - RX[parent], RY[b] - RY[parent], RZ[b] - RZ[parent]).applyQuaternion(this.rot[parent]).add(this.pos[parent]);
   }
 
   /** Two-bone reach: writes the middle joint and returns the (possibly shortened) end. */
@@ -345,7 +697,7 @@ export class SoldierRig {
     const al = left ? this.armL : this.armR;
     this.child(U, Bone.Chest);
     // Shoulders come forward to help reach the rifle.
-    pos[U].z += 0.03;
+    pos[U].add(this.v[11].set(0, 0, 0.03).applyQuaternion(rot[Bone.Chest]));
     this.reach(pos[U], wrist, pole, UPPER_ARM, FOREARM, pos[F]);
     pos[H].copy(wrist);
     // The crook of the elbow faces away from the pole.

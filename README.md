@@ -35,7 +35,13 @@ world (high quality only). `?scale=1` turns off the adaptive resolution. `?seed=
 - **Commander's Trail:** eight stages against tougher and tougher commanders, each on its own map: Boot Camp
   (Old Sarge, Easy), Open Sands (Jackal), Black Gold (The Broker), The Pass (The Engineer), Lights Out
   (Nightshade), Iron Duchess (Duchess Varga, Hard), The Long Siege (The Quartermaster, Hard) and The Fortress
-  (Warden, Hard). Win a stage to unlock the next; progress is kept in your browser.
+  (Warden, Hard). Win a stage to unlock the next; progress is kept in your browser. Your best soldiers (up to six)
+  come along to the next stage.
+- **Missions:** three short battles played partly on foot and partly from above. **Blackout**: slip into a fortress at
+  night as one operator, kill the power, then lead the assault through the dark. **Hold for Relief**: dig in, man the
+  gun tower while three attacks break on your wall, then send the relief column after the enemy guns.
+  **Homecoming**: find a captured officer by drone, break them out on foot, and cover the way home from above. Each
+  has three bonus goals; stars are kept in your browser.
 - **Skirmish:** a 1v1 against an AI commander of your choice, on a map of your choice. Every commander runs a
   real economy, builds a walled fortress, mans the walls and attacks. Destroy their HQ or kill their Commander,
   and protect yours. Easy, Normal and Hard differ in reaction speed, attack timing and size, and a small
@@ -84,7 +90,8 @@ world (high quality only). `?scale=1` turns off the adaptive resolution. `?seed=
 
 The start screen picks the mode. You can also link straight to a match: `?mode=skirmish&ai=jackal&map=pass&difficulty=hard`
 (`ai`: sarge, jackal, engineer, broker, nightshade, varga, quartermaster, warden; `map`: basin, dunes, pass, oilfields), a trail stage with
-`?mode=skirmish&trail=0` (0–7), the tutorial with `?mode=tutorial`, `?mode=hold` or `?mode=sandbox`.
+`?mode=skirmish&trail=0` (0–7), a mission with
+`?mode=mission&mission=blackout` (or `relief`, `homecoming`), the tutorial with `?mode=tutorial`, `?mode=hold` or `?mode=sandbox`.
 
 ## Sound, settings and offline play
 
@@ -138,7 +145,11 @@ Grow your outpost:
   walk. Under fire they get down or behind something, fire back and work round a flank, and pull back when they
   are badly outmatched. Order them to the same spot twice, or press **Run**, to go straight there.
 - **Radio:** team leaders report what they are doing, who they have met and what they need. Click a message to
-  look there.
+  look there, or press **Take over** (**Enter** for the latest call) to step in as that team's leader.
+- **Names and ranks:** every soldier has a name. Kills, damage and surviving a battle earn experience: Private,
+  Corporal, Sergeant, Staff Sergeant, Sergeant Major. Each rank aims a little better, reloads a little faster and
+  recovers sooner under fire, and higher ranks lead their team. The result screen names your best soldier and the
+  ranked soldiers you lost.
 - **Troop types:**
   - Rifleman: all-rounder.
   - Machine Gunner: suppresses, so targets move and shoot worse.
@@ -207,6 +218,10 @@ Take direct control:
   parapets cover a defender's body but not their head. Magazines run dry, so reload (**R**). Engineers and
   operators plant charges by hand (**G**), operators climb walls by walking into them, and anyone can take the
   stairs up and down.
+- **Leading on foot:** **1** sends your squad to attack what the crosshair is on (an enemy, a building or a place),
+  **2** has them hold it, **3** calls them back to cover you; vehicles that came along obey too. **E** makes you the
+  next soldier of the squad. If the soldier you control is killed, you carry on as the next in line; only when
+  nobody is left do you go back above the map.
 - **Gun Tower:** a watchtower with a heavy machine gun. It fires on its own while one of your soldiers is up top.
   Select it and take control to aim it yourself. To crack one: snipe its crew, or hit it with AT rockets, tank
   shells, artillery, charges or strike drones (all do 75% extra damage to gun emplacements).
@@ -232,6 +247,7 @@ Take direct control:
 | Move | Right-click the ground (twice on the same spot: run) | Tap the ground (twice on the same spot: run) |
 | Camera | WASD / screen edges pan, wheel zooms, Q/E or right/middle-drag rotate | Drag pans, pinch zooms, twist rotates |
 | Take control | **F** on a soldier, drone, gun tower or searchlight: WASD + mouse, LMB fire (drone: dive), RMB aim/scope, R reload, G plant charge, V flare at the crosshair, N night vision, T slow motion, Esc/Tab exits | **Take control**, then left thumb moves, right thumb aims; **Fire**, **Aim**, **Reload**, **Charge** and **NVG** buttons |
+| Lead your squad on foot | **1** attack that, **2** hold there, **3** on me, **E** switch soldier, **Enter** take over the team that called last | **Attack**, **Hold**, **On me**, **Swap**; **Take over** on a radio message |
 | Flare | **V** or **Flare** with soldiers selected, then click (Esc cancels) | **Flare**, then tap |
 | Advanced orders | **X** attack-move (fight anything on the way), **C** patrol (back and forth, fighting), **Z** hold fire (stay hidden until you order an attack), **J** run the rest of the way, **K** hold position (fight from where they stand) | **Advance**, **Patrol**, **Hold fire**, **Run**, **Stay put** in the selection bar |
 | Rally points | Select a Barracks, Motor Pool or Contracts Office, then right-click the ground (or **Y**) | Tap the building, **Set rally point**, tap the ground |

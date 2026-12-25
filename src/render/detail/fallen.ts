@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { FALLS, meet, type MoveSet } from './animator';
+import { addClip, BODY, Fade, flat, OFFSET, PARENT as BODY_PARENT, settle, type Clip } from './motion';
 import { Bone, BONES, REST, SOLDIER_SCALE } from './soldierModel';
 
 const V = THREE.Vector3;
@@ -12,20 +14,8 @@ export const FALL_SEC = 0.6;
 /** Where the hips come to rest, in metres in front of (or behind) where he stood. */
 const REACH = 0.5;
 
-const PARENT: readonly number[] = (() => {
-  const p = new Array<number>(BONES).fill(-1);
-  const link = (child: number, parent: number): void => void (p[child] = parent);
-  link(Bone.Spine, Bone.Hips);
-  link(Bone.Chest, Bone.Spine);
-  for (const b of [Bone.Head, Bone.ArmR, Bone.ArmL]) link(b, Bone.Chest);
-  for (const [a, f, h] of [[Bone.ArmR, Bone.ForeR, Bone.HandR], [Bone.ArmL, Bone.ForeL, Bone.HandL], [Bone.ThighR, Bone.ShinR, Bone.FootR], [Bone.ThighL, Bone.ShinL, Bone.FootL]]) {
-    link(f, a);
-    link(h, f);
-  }
-  link(Bone.ThighR, Bone.Hips);
-  link(Bone.ThighL, Bone.Hips);
-  return p;
-})();
+/** (The rifle hangs on nothing.) */
+const PARENT: readonly number[] = BODY_PARENT;
 
 export interface Pose {
   pos: THREE.Vector3[];
@@ -35,7 +25,7 @@ export interface Pose {
 /** Put a joint where its parent's rotation carries it. */
 function carry(p: Pose, b: number): void {
   const a = PARENT[b];
-  p.pos[b].set(REST[b][0] - REST[a][0], REST[b][1] - REST[a][1], REST[b][2] - REST[a][2]).applyQuaternion(p.rot[a]).add(p.pos[a]);
+  p.pos[b].copy(OFFSET[b]).applyQuaternion(p.rot[a]).add(p.pos[a]);
 }
 
 interface Lie {
@@ -137,6 +127,88 @@ const GIVE: readonly number[] = (() => {
 /** Thickness of the body around each joint, so nothing sinks into the ground on the way down. */
 const GIRTH: Partial<Record<number, number>> = { [Bone.Head]: 0.1, [Bone.Chest]: 0.12, [Bone.Hips]: 0.12, [Bone.ShinR]: 0.06, [Bone.ShinL]: 0.06, [Bone.FootR]: 0.07, [Bone.FootL]: 0.07, [Bone.HandR]: 0.03, [Bone.HandL]: 0.03 };
 
+/** A pose played from a clip into joints. The rifle isn't in it. */
+class Player {
+  private f = flat();
+  private fade = new Fade();
+  constructor(private clip: Clip) {}
+
+  /** Join the clip at `at` seconds, coming from the pose `from`. */
+  join(from: Pose, at: number, sec: number): void {
+    const now = flat();
+    from.pos[Bone.Hips].toArray(now);
+    for (let b = 0; b < BODY; b++) from.rot[b].toArray(now, 3 + b * 4);
+    addClip(this.f, this.clip, at, 1, true);
+    settle(this.f);
+    this.fade.start(now, this.f, sec);
+  }
+
+  show(p: Pose, at: number, dt: number): void {
+    addClip(this.f, this.clip, at, 1, true);
+    settle(this.f);
+    this.fade.apply(this.f, dt);
+    p.pos[Bone.Hips].fromArray(this.f);
+    for (let b = 0; b < BODY; b++) {
+      p.rot[b].fromArray(this.f, 3 + b * 4);
+      if (PARENT[b] >= 0) carry(p, b);
+    }
+  }
+}
+
+/** Seconds until a hand that was hit lets go of the rifle. */
+const HOLD = 0.22;
+
+const fallClip = (set: MoveSet, variant: number, pick: number): Clip => set[FALLS[variant][pick % FALLS[variant].length]];
+
+/** How someone ends up lying after a recorded fall, with the rifle where it dropped. */
+export function restingPose(set: MoveSet, variant: number, pick: number): Pose {
+  const p: Pose = { pos: REST.map(() => new V()), rot: REST.map(() => new Q()) };
+  const c = fallClip(set, variant, pick);
+  new Player(c).show(p, c.sec, 9);
+  dropGun(p, p.pos[Bone.HandR].x, p.pos[Bone.HandR].z, 1.2 + pick);
+  return p;
+}
+
+/** Lay the rifle on its side near a point, clear of the body lying there. */
+function dropGun(p: Pose, x: number, z: number, yaw: number): void {
+  for (let i = 0; i < 12; i++) {
+    let near = 0.26;
+    let [dx, dz] = [0, 0];
+    for (let b = 0; b < BODY; b++) {
+      const d = Math.hypot(x - p.pos[b].x, z - p.pos[b].z);
+      if (d < near) [near, dx, dz] = [d, x - p.pos[b].x, z - p.pos[b].z];
+    }
+    if (near >= 0.26) break;
+    const l = Math.max(1e-3, Math.hypot(dx, dz));
+    x += (dx / l) * (0.27 - near) + (l < 0.01 ? -0.1 : 0);
+    z += (dz / l) * (0.27 - near);
+  }
+  p.pos[Bone.Gun].set(x, 0.035, z);
+  p.rot[Bone.Gun].setFromEuler(new THREE.Euler(0, yaw, H, 'YXZ'));
+}
+
+/** Leans something lying at a point of the map with the ground there. */
+export function groundTilt(ground: (x: number, z: number) => number, x: number, z: number, out = new Q()): THREE.Quaternion {
+  const r = 0.4;
+  const n = new V(ground(x - r, z) - ground(x + r, z), 2 * r, ground(x, z - r) - ground(x, z + r)).normalize();
+  // Someone half over an edge still lies fairly flat.
+  if (n.y < 0.8) n.set(0, 1, 0);
+  return out.setFromUnitVectors(new V(0, 1, 0), n);
+}
+
+/** What makes a fall look recorded rather than worked out, and where it goes. */
+export interface FallHow {
+  set: MoveSet;
+  /** Which of the recorded falls of this kind. */
+  pick: number;
+  /** World distance he still travels on the way down. */
+  dx?: number;
+  dz?: number;
+  /** Height of the ground he ends up on, and its lean. */
+  toY?: number;
+  tilt?: THREE.Quaternion;
+}
+
 /** One soldier going down, from the pose he was hit in to lying still. */
 export class Crumple {
   readonly matrices = new Float32Array(BONES * 16);
@@ -145,26 +217,113 @@ export class Crumple {
   private now: Pose = { pos: REST.map(() => new V()), rot: REST.map(() => new Q()) };
   private world = new THREE.Matrix4();
   private t = 0;
+  /** Seconds until he lies still. */
+  readonly sec: number;
+  private player: Player | null = null;
+  private start = 0;
+  private sunk = 0;
+  private held = new V();
+  private grip = new Q();
+  private let = { pos: new V(), rot: new Q(), done: false };
+  private yaw = new Q();
+  private at = new V();
+  private size = new V();
 
+  /** Without `how` (no recordings), he goes down by sums. */
   constructor(
     hit: Pose,
     variant: number,
-    x: number,
-    y: number,
-    z: number,
+    private x: number,
+    private y: number,
+    private z: number,
     heading: number,
     scale: number,
+    private how: FallHow | null = null,
   ) {
     this.from = { pos: hit.pos.map((v) => v.clone()), rot: hit.rot.map((q) => q.clone()) };
-    this.to = lyingPose(variant);
-    const s = SOLDIER_SCALE * scale;
-    this.world.compose(new V(x, y, z), new Q().setFromAxisAngle(new V(0, 1, 0), heading), new V(s, s, s));
+    this.yaw.setFromAxisAngle(new V(0, 1, 0), heading);
+    this.size.setScalar(SOLDIER_SCALE * scale);
+    this.world.compose(new V(x, y, z), this.yaw, this.size);
+    if (how) {
+      const c = fallClip(how.set, variant, how.pick);
+      // Kneeling or lying already: join the fall where the body is that low.
+      const hips = hit.pos[Bone.Hips].y;
+      this.start = hips > 0.8 ? 0 : hips < 0.4 ? c.sec : Math.min(meet(c, hips), c.sec * 0.42);
+      this.sec = Math.max(0.5, c.sec - this.start);
+      this.to = restingPose(how.set, variant, how.pick);
+      // Where the rifle will be when his hand opens decides where it lands.
+      const blend = hips > 0.8 ? 0.3 : 0.42;
+      this.player = new Player(c);
+      this.player.join(this.from, this.start, blend);
+      this.grip = this.from.rot[Bone.HandR].clone().invert();
+      this.held = this.from.pos[Bone.Gun].clone().sub(this.from.pos[Bone.HandR]).applyQuaternion(this.grip);
+      this.grip.multiply(this.from.rot[Bone.Gun]);
+      this.player.show(this.now, this.start + HOLD, HOLD);
+      this.inHand();
+      const { x: gx, z: gz } = this.now.pos[Bone.Gun];
+      const ahead = new V(0, 0, 1).applyQuaternion(this.now.rot[Bone.Gun]);
+      dropGun(this.to, gx, gz, Math.atan2(ahead.x, ahead.z));
+      this.player.join(this.from, this.start, blend);
+    } else {
+      this.sec = FALL_SEC;
+      this.to = lyingPose(variant);
+    }
     this.update(0);
+  }
+
+  /** How he ends up lying. */
+  get rest(): Pose {
+    return this.to;
+  }
+
+  /** The rifle goes along with the right hand. */
+  private inHand(): void {
+    const { pos, rot } = this.now;
+    pos[Bone.Gun].copy(this.held).applyQuaternion(rot[Bone.HandR]).add(pos[Bone.HandR]);
+    rot[Bone.Gun].multiplyQuaternions(rot[Bone.HandR], this.grip);
+  }
+
+  /** The recorded way down, joined from the pose he was hit in. */
+  private play(player: Player, how: FallHow, dt: number): boolean {
+    const { to, now } = this;
+    const u = Math.min(1, this.t / this.sec);
+    player.show(now, this.start + Math.min(this.t, this.sec), dt);
+    // The rifle stays in his hand for a moment, then drops.
+    const { let: loose } = this;
+    if (this.t < HOLD) this.inHand();
+    else {
+      if (!loose.done) {
+        this.inHand();
+        loose.pos.copy(now.pos[Bone.Gun]);
+        loose.rot.copy(now.rot[Bone.Gun]);
+        loose.done = true;
+      }
+      const drop = Math.sqrt(Math.max(0.02, 2 * (loose.pos.y - 0.035)) / 9.8);
+      const g = Math.min(1, (this.t - HOLD) / drop);
+      now.pos[Bone.Gun].lerpVectors(loose.pos, to.pos[Bone.Gun], g);
+      now.pos[Bone.Gun].y = loose.pos.y + (0.035 - loose.pos.y) * g * g;
+      now.rot[Bone.Gun].slerpQuaternions(loose.rot, to.rot[Bone.Gun], g);
+    }
+    let under = 0;
+    for (const b in GIRTH) under = Math.max(under, 0.7 * GIRTH[b]! - now.pos[b].y);
+    // (Someone on a knee starts out lower than that: lift him bit by bit, not all at once.)
+    if (this.t === 0) this.sunk = Math.max(0, under);
+    under -= this.sunk * Math.max(0, 1 - this.t / 0.3);
+    if (under > 0 && u < 1) for (let b = 0; b < BODY; b++) now.pos[b].y += under * (1 - u);
+    // Carried on by his own speed, onto ground that may be higher, lower or on a slope.
+    const s = u * (2 - u);
+    this.at.set(this.x + (how.dx ?? 0) * s, this.y + ((how.toY ?? this.y) - this.y) * s, this.z + (how.dz ?? 0) * s);
+    const turn = new Q();
+    if (how.tilt) turn.slerp(how.tilt, u * u);
+    this.world.compose(this.at, turn.multiply(this.yaw), this.size);
+    poseMatrices(now, this.world, this.matrices);
+    return u < 1;
   }
 
   /** Returns false once he lies still. */
   update(dt: number): boolean {
     this.t += dt;
+    if (this.player) return this.play(this.player, this.how!, dt);
     const u = Math.min(1, this.t / FALL_SEC);
     const { from, to, now } = this;
     const slide = u * u * (3 - 2 * u);
