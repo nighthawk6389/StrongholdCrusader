@@ -27,11 +27,14 @@ import { DOZER_FILL_SEC } from '../sim/combat';
 import { Order, STANCE_HOLD_FIRE } from '../sim/units';
 import { RALLY_KINDS } from '../sim/sim';
 import { minimapTerrain } from '../render/minimap';
-import { GameRenderer, detectQuality } from '../render/GameRenderer';
+import { GameRenderer, detectQuality, type FrameState } from '../render/GameRenderer';
+import { lastLoadHung, loadDone, loadStarted, setWeak } from '../render/device';
 import { InputController } from '../input/InputController';
 import { setHud, type BuildingInfo, type ControlInfo as HudControl, type PlacingInfo, type RollCall, type RollEntry, type SoldierInfo } from '../ui/store';
 
 const MAX_STEPS_PER_FRAME = 8;
+/** A frame at full quality taking this long (ms) means even the lightest version of the detailed look would crawl. */
+const TOO_SLOW = 300;
 const NO_SELECTION: ReadonlySet<number> = new Set();
 const HELP_KEY = 'm5-help-seen';
 const SLOWMO_KEY = 'slowmo';
@@ -263,7 +266,10 @@ export class Game implements GameActions {
     this.mode = mode;
     this.player = scenario.player;
     this.basePos = scenario.playerBase;
-    const quality = detectQuality();
+    const hung = lastLoadHung();
+    if (hung && getSettings().quality === 'auto') setWeak(true);
+    const quality = detectQuality(hung);
+    loadStarted(quality.name);
     this.renderer = new GameRenderer(canvas, this.sim, quality);
     this.renderer.rts.jumpTo(scenario.playerBase.x + 8, scenario.playerBase.z + 2);
     this.input = new InputController(canvas, overlay, this);
@@ -314,6 +320,7 @@ export class Game implements GameActions {
     // Starting on an empty slot or resuming the saved game makes this the game to save. An old link or tab
     // reopened while a different game is saved waits until you actually play it.
     if ((resume && !loadFailed) || !readMeta()) claimSlot(this.instanceId);
+    if (hung) this.toast('The last start never finished, so this one uses simpler graphics. You can change that in Settings.', 8);
     if (loadFailed) this.toast("Couldn't load your saved game, so here's a fresh one", 4);
 
     // Leaving the screen (app switch, tab change, lock screen, closing): pause and save.
@@ -398,13 +405,40 @@ export class Game implements GameActions {
     return ok;
   }
 
-  start(): void {
-    this.last = performance.now();
+  /** Still getting ready behind the loading screen; the battle hasn't begun. */
+  loading = true;
+
+  /** `onLoad` hears how far loading has come (0..1); at 1 the first picture is about to be drawn. */
+  start(onLoad: (progress: number, step: string) => void = () => undefined): void {
     const loop = (now: number): void => {
-      this.frame(now);
+      if (this.loading) this.load(now, onLoad);
+      else this.frame(now);
       requestAnimationFrame(loop);
     };
     requestAnimationFrame(loop);
+  }
+
+  private load(now: number, onLoad: (progress: number, step: string) => void): void {
+    const l = this.renderer.load(this.view(1, 0, 0, []));
+    if (l.done) {
+      loadDone();
+      // Far too slow even at the lowest sharpness: begin again with the simple look, before anything has happened.
+      const auto = getSettings().quality === 'auto' && !new URLSearchParams(location.search).has('quality');
+      if (auto && this.renderer.quality.name === 'high' && l.frameMs! > TOO_SLOW) {
+        setWeak(true);
+        location.reload();
+        return;
+      }
+      this.loading = false;
+      this.last = now;
+    }
+    onLoad(l.progress, l.step);
+  }
+
+  /** What the renderer needs to know to draw this moment. */
+  private view(alpha: number, dt: number, gameDt: number, events: SimEvent[]): FrameState {
+    const inControl = this.controlled >= 0 || this.controlledStruct >= 0;
+    return { alpha, dt, gameDt, selected: inControl ? NO_SELECTION : this.selected, controlled: this.controlled, controlledStruct: this.controlledStruct, events };
   }
 
   private frame(now: number): void {
@@ -474,15 +508,8 @@ export class Game implements GameActions {
     if (this.selectedStructure >= 0 && !this.sim.structureById(this.selectedStructure)) this.deselectStructure();
     const rs = this.selectedStructure >= 0 ? this.sim.structureById(this.selectedStructure) : undefined;
     this.renderer.setRallyMarker(rs && rs.owner === this.player && rs.rallyX !== undefined && rs.rallyZ !== undefined ? { x: rs.rallyX, z: rs.rallyZ } : null);
-    this.renderer.render({
-      alpha: this.paused ? 1 : this.acc / TICK_SEC,
-      dt,
-      gameDt: this.paused || this.sim.result ? 0 : dt * this.speed * (this.slowMo && (this.controlled >= 0 || this.controlledStruct >= 0) ? 0.5 : 1),
-      selected: this.controlled >= 0 || this.controlledStruct >= 0 ? NO_SELECTION : this.selected,
-      controlled: this.controlled,
-      controlledStruct: this.controlledStruct,
-      events,
-    });
+    const gameDt = this.paused || this.sim.result ? 0 : dt * this.speed * (this.slowMo && (this.controlled >= 0 || this.controlledStruct >= 0) ? 0.5 : 1);
+    this.renderer.render(this.view(this.paused ? 1 : this.acc / TICK_SEC, dt, gameDt, events));
 
     this.leaderTags.update(this.sim, this.controlled >= 0 || this.controlledStruct >= 0 ? NO_SELECTION : this.selected, this.renderer, this.paused ? 1 : this.acc / TICK_SEC);
 

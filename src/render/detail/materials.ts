@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { NOISE_LOOKUP, noiseUniform } from '../noise';
+import { shadowMaterial } from '../shadowShaders';
 import { addSky } from './sky';
 
 /** Noise shared by the close-up shaders. */
@@ -51,16 +52,8 @@ const BONE_MOVE = /* glsl */ `transformed = vec3(dot(bone0, vec4(position, 1.0))
 type Bones = { value: THREE.Texture };
 
 /** What the crowd draws into the shadow map. */
-export function soldierShadow(bones: Bones): THREE.MeshDepthMaterial {
-  const mat = new THREE.MeshDepthMaterial();
-  mat.onBeforeCompile = (shader) => {
-    shader.uniforms.tBones = bones;
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\n${BONE_PARS}`)
-      .replace('#include <begin_vertex>', `#include <begin_vertex>\nreadBones();\n${BONE_MOVE}`);
-  };
-  mat.customProgramCacheKey = () => 'crowd-shadow';
-  return mat;
+export function soldierShadow(bones: Bones): THREE.Material {
+  return shadowMaterial(BONE_PARS.replace(/^attribute/gm, 'in'), `readBones();\n${BONE_MOVE}`, { tBones: bones });
 }
 
 /**

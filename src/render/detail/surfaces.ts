@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Relief } from './relief';
 
 /**
  * What a detailed model's parts are made of (first component of `aMat`; the second is wear, 0..1).
@@ -39,11 +40,9 @@ export const LAYERS = 12;
 /** World units one repeat covers, per layer (1 unit = 2 m). */
 export const TILE = [1.2, 1.5, 0.9, 0.7, 1.1, 0.9, 0.34, 0.55, 2.4, 1.3, 1.0, 0.3];
 
-const FRAGMENT = /* glsl */ `
-precision highp float;
-varying vec2 vUv;
+/** Height and tone of every surface. */
+const SURFACE = /* glsl */ `
 uniform int kind;
-uniform float tile;
 vec2 h2(vec2 p) {
   vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
   q += dot(q, q.yzx + 33.33);
@@ -234,18 +233,13 @@ vec2 surface(vec2 uv) {
   }
   return vec2(h, t);
 }
-void main() {
-  float e = 1.0 / SIZE;
-  vec2 s = surface(vUv);
-  vec2 sx = surface(vUv + vec2(e, 0.0));
-  vec2 sy = surface(vUv + vec2(0.0, e));
-  vec2 sl = surface(vUv - vec2(e, 0.0));
-  vec2 sd = surface(vUv - vec2(0.0, e));
+`;
+
+const SHADE = /* glsl */ `
   vec2 slope = vec2(sx.x - sl.x, sy.x - sd.x) / (2.0 * e * tile);
   // How much lower than its surroundings: darkens gaps, pits and joints.
   float dip = (s.x * 4.0 - sx.x - sy.x - sl.x - sd.x) / (e * tile);
-  gl_FragColor = vec4(clamp(slope * 0.4 + 0.5, 0.0, 1.0), clamp(0.5 + dip * 0.35, 0.0, 1.0), clamp(s.y, 0.0, 1.0));
-}`;
+  gl_FragColor = vec4(clamp(slope * 0.4 + 0.5, 0.0, 1.0), clamp(0.5 + dip * 0.35, 0.0, 1.0), clamp(s.y, 0.0, 1.0));`;
 
 /**
  * All surface textures, drawn on the graphics card into one texture array the first time they're
@@ -260,7 +254,7 @@ export function bakeSurfaces(renderer: THREE.WebGLRenderer, size = 1024): THREE.
   }
 }
 
-/** The same, one texture per `next()`, so the work can be spread over several frames. */
+/** The same, one texture per `next()` (after waiting for the shaders), so the work can be spread over several frames. */
 export function* bakeSteps(renderer: THREE.WebGLRenderer, size = 1024): Generator<void, THREE.Texture, void> {
   const target = new THREE.WebGLArrayRenderTarget(size, size, LAYERS, { depthBuffer: false });
   const tex = target.texture;
@@ -272,28 +266,13 @@ export function* bakeSteps(renderer: THREE.WebGLRenderer, size = 1024): Generato
   tex.generateMipmaps = true;
   tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   (tex as THREE.Texture & { mipmapsAutoUpdate: boolean }).mipmapsAutoUpdate = false;
-  const mat = new THREE.ShaderMaterial({
-    depthTest: false,
-    depthWrite: false,
-    defines: { SIZE: size.toFixed(1) },
-    uniforms: { kind: { value: 0 }, tile: { value: 1 } },
-    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-    fragmentShader: FRAGMENT,
-  });
-  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat);
-  quad.frustumCulled = false;
-  const cam = new THREE.Camera();
+  const relief = new Relief(renderer, size, SURFACE, SHADE, { kind: { value: 0 }, tile: { value: 1 } });
+  while (!relief.ready(target)) yield;
   for (let i = 0; i < LAYERS; i++) {
-    const before = renderer.getRenderTarget();
-    mat.uniforms.kind.value = i;
-    mat.uniforms.tile.value = TILE[i];
     if (i === LAYERS - 1) (tex as THREE.Texture & { mipmapsAutoUpdate: boolean }).mipmapsAutoUpdate = true;
-    renderer.setRenderTarget(target, i);
-    renderer.render(quad, cam);
-    renderer.setRenderTarget(before);
+    relief.draw(target, i, { kind: i, tile: TILE[i] });
     yield;
   }
-  quad.geometry.dispose();
-  mat.dispose();
+  relief.dispose();
   return tex;
 }

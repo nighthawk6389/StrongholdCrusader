@@ -58,6 +58,19 @@ function hideBoot(): void {
   );
 }
 
+let shown = 0.03;
+/** The loading screen's bar and caption, until the game is ready to be seen. */
+function showProgress(progress: number, step: string): void {
+  const boot = document.getElementById('boot');
+  if (!boot) return;
+  const bar = boot.querySelector<HTMLElement>('.boot-bar div')!;
+  boot.classList.add('known');
+  shown = Math.max(shown, Math.min(1, progress));
+  bar.style.transform = `scaleX(${shown})`;
+  if (step) boot.querySelector('.boot-step')!.textContent = step;
+  if (progress >= 1) hideBoot();
+}
+
 // Offline play and installing to the home screen (production builds only).
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => {
@@ -83,13 +96,12 @@ if (setup) {
   const meta = readMeta();
   const resume = meta && sameMatch(metaSetup(meta), setup) ? readGame() : null;
   const game = new Game(canvas, inputOverlay, setup, resume);
-  game.start();
+  game.start(showProgress);
   root.render(
     <StrictMode>
       <Hud game={game} />
     </StrictMode>,
   );
-  hideBoot();
   // Expose for debugging in the console during development.
   (window as unknown as { game: Game; audio: typeof audio }).game = game;
   (window as unknown as { audio: typeof audio }).audio = audio;

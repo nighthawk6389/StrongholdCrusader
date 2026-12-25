@@ -41,11 +41,20 @@ export class Governor {
   private lastMove = 0;
   private before = 0;
   private futile = 0;
+  /** Very long frames in a row. */
+  private stuck = 0;
 
   /** Tell it how long the last frame took. True when `level` has changed. */
   frame(ms: number): boolean {
-    // (Longer gaps mean the page was in the background or something else held it up.)
-    if (!(ms > 0) || ms > 400) return false;
+    if (!(ms > 0)) return false;
+    if (ms > 400) {
+      // One long gap: the page was in the background, or something else held it up. Several in a row: this
+      // machine can't keep up at all, so go straight to the least there is.
+      if (++this.stuck < 3) return false;
+      this.stuck = 0;
+      return this.drop();
+    }
+    this.stuck = 0;
     if (this.rest > 0) {
       this.rest -= ms;
       return false;
@@ -61,6 +70,21 @@ export class Governor {
     const was = this.level;
     this.judge(typical, span);
     if (this.level === was) return false;
+    this.rest = 300;
+    return true;
+  }
+
+  /** Straight to the lightest step. True when that's a change. */
+  drop(): boolean {
+    return this.start(STEPS.length - 1);
+  }
+
+  /** Begin at this step, e.g. after timing a few frames while loading. */
+  start(level: number): boolean {
+    if (level === this.level) return false;
+    this.level = level;
+    this.frames = [];
+    this.sum = this.calm = this.lastMove = 0;
     this.rest = 300;
     return true;
   }
@@ -108,4 +132,11 @@ export class Governor {
     }
   }
   private hold = 0;
+}
+
+/** The step to begin with on a machine that needs this long for a frame at full quality (most of it is drawing pixels). */
+export function stepFor(ms: number): number {
+  if (ms <= SLOW) return 0;
+  const i = STEPS.findIndex((s) => ms * s.scale * s.scale <= FINE);
+  return i < 0 ? STEPS.length - 1 : i;
 }

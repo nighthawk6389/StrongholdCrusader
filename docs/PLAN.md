@@ -433,6 +433,12 @@ vision cheats.
   - Speed: only lights that matter are compiled into the shaders (`lights.ts`), sky light from a formula, light
     materials in the distance, nearest-first drawing, shadows fitted to the view, adaptive resolution
     (`governor.ts`, "Keep it smooth" setting).
+  - **Loading never holds up the browser.** New shaders are built in the background and whatever needs one is
+    left out until it's ready (`gate.ts`); a loading screen with a real progress bar stays up until the
+    detailed world can be drawn, and never gives the graphics card more work before it has finished the last
+    piece (`GameRenderer.load`). Shadows use their own tiny shaders (`shadowShaders.ts`), surface textures are
+    drawn in two simple passes (`relief.ts`). Machines without a graphics card, or far too slow for it, get low
+    quality by themselves, and so does the next start after one that never finished (`device.ts`).
 - **Next art phases (open):** hand-made or bought assets (Q-A) only if the generated look isn't enough.
 - **Camera:** a high-angle RTS camera with rotation and zoom.
 - **Desktop input:**

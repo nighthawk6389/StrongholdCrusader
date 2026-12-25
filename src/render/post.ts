@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { ShaderGate } from './gate';
 
 /**
  * Final look on high quality: soft ambient occlusion where things meet the ground and each other, glow
@@ -372,6 +373,20 @@ export class PostFx {
   /** The kind of target the scene is drawn into (for compiling shaders ahead of time). */
   get target(): THREE.WebGLRenderTarget {
     return this.color;
+  }
+
+  /** Have the shaders built ahead of the first picture. */
+  prime(gate: ShaderGate): void {
+    const passes: [THREE.Material, THREE.WebGLRenderTarget | null][] = [
+      [this.aoMat, this.aoRaw],
+      [this.aoBlurMat, this.ao],
+      [this.blurMat, this.blur],
+      [this.brightMat, this.glow[0]],
+      [this.downMat, this.glow[1]],
+      [this.upMat, this.glow[0]],
+      [this.finalMat, null],
+    ];
+    for (const [m, to] of passes) gate.primePass(m, this.quad, this.quadCam, to);
   }
 
   setSize(w: number, h: number): void {

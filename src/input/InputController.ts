@@ -605,7 +605,7 @@ export class InputController {
     if (e.target instanceof HTMLInputElement) return;
     if (down) this.keys.add(e.code);
     else this.keys.delete(e.code);
-    if (!down) return;
+    if (!down || this.game.loading) return;
 
     if (this.mode === 'control') {
       switch (e.code) {

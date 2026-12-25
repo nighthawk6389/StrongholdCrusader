@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Sim, SimEvent } from '../../sim/sim';
 import { STRUCTURE_DEFS } from '../../sim/structures';
 import type { GroundSurface } from '../ground';
-import type { LightRig } from '../lights';
+import type { ShaderGate } from '../gate';
 import type { StructureRenderer } from '../structures';
 import type { Scatter, TreeRenderer, WaterRenderer } from '../terrain';
 import type { UnitRenderer } from '../units';
@@ -25,7 +25,7 @@ import { bakeSteps } from './surfaces';
 export interface Stage {
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
-  lights: LightRig;
+  gate: ShaderGate;
   structures: StructureRenderer;
   trees: TreeRenderer;
   scatter: Scatter;
@@ -58,7 +58,7 @@ export class CloseUp {
   private oasis: OasisDetail | null = null;
   private battle: BattleDetail | null = null;
   private ground: GroundDetail;
-  private bake: Generator<void, THREE.Texture, void> | null;
+  private bake: Generator<void, void, void> | null;
 
   constructor(
     private sim: Sim,
@@ -66,19 +66,18 @@ export class CloseUp {
     private stage: Stage,
   ) {
     this.close = stage.ground.closeUp;
-    stage.ground.grit.value = bakeSand(renderer);
     this.ground = new GroundDetail(sim, stage.scatter.scrub);
     this.group.add(this.ground.group);
-    this.bake = bakeSteps(renderer, stage.surfaces);
+    this.bake = this.textures(renderer);
+    // These can be built while the models are being made.
+    void stage.gate.prime([this.samples()]);
     let world = false;
     const start = (): void => {
       if (!world || this.bake) return;
       const oasis = new OasisDetail(sim.map, this.models);
-      const warm = this.samples();
       const battle = new BattleDetail(sim, this.models);
-      warm.add(oasis.group, battle.group);
       // Build the shaders in the background, or the first look would stutter.
-      void stage.lights.prepare(warm).then(() => {
+      void stage.gate.prime([oasis.group, battle.group]).then(() => {
         this.oasis = oasis;
         this.battle = battle;
         this.dress();
@@ -93,9 +92,7 @@ export class CloseUp {
       const soldiers = new CloseSoldiers(sim, this.models, this.view);
       const fort = new CloseFort(sim, this.models, stage.ground.material);
       soldiers.onStep = (x, z, h, left) => this.ground.step(x, z, h, left);
-      const warm = new THREE.Group();
-      warm.add(soldiers.crowd.group, this.ground.group);
-      void stage.lights.prepare(warm).then(() => {
+      void stage.gate.prime([soldiers.crowd.group, this.ground.group]).then(() => {
         this.group.add(soldiers.crowd.group, fort.group, this.ground.group);
         this.soldiers = soldiers;
         this.fort = fort;
@@ -110,7 +107,8 @@ export class CloseUp {
   /** One of every kind of thing the detailed material is used for, so all its shader versions get built. */
   private samples(): THREE.Group {
     const g = new THREE.Group();
-    const geo = this.models.get('b:sensor:1')!;
+    const geo = new THREE.BufferGeometry();
+    for (const [name, size] of [['position', 3], ['normal', 3], ['color', 3], ['aMat', 2]] as const) geo.setAttribute(name, new THREE.BufferAttribute(new Float32Array(size * 3), size));
     const add = (mat: THREE.Material, count: number, color = false): void => {
       const m = count ? new THREE.InstancedMesh(geo, mat, count) : new THREE.Mesh(geo, mat);
       if (color) (m as THREE.InstancedMesh).setColorAt(0, new THREE.Color(1, 1, 1));
@@ -148,6 +146,24 @@ export class CloseUp {
     return this.soldiers !== null && this.dressed;
   }
 
+  /** 0..1: how much of the detailed world has been made. */
+  get progress(): number {
+    return (this.models.size / (WORLD_NAMES.length + CLOSE_NAMES.length)) * 0.7 + (this.bake ? 0 : 0.2) + (this.dressed ? 0.05 : 0) + (this.soldiers ? 0.05 : 0);
+  }
+
+  /** Do the next bit of work that has to happen on the page itself. */
+  prepare(): void {
+    if (!this.bake || !this.bake.next().done) return;
+    this.bake = null;
+    this.onBaked();
+  }
+
+  /** Draws the surface textures, a step at a time. */
+  private *textures(renderer: THREE.WebGLRenderer): Generator<void, void, void> {
+    this.stage.ground.grit.value = yield* bakeSand(renderer);
+    detailUniforms.tSurf.value = yield* bakeSteps(renderer, this.stage.surfaces);
+  }
+
   /** True while this unit is drawn in detail, so its plain model must not be. */
   drawsUnit = (id: number): boolean => this.soldiers !== null && this.soldiers.has(id);
 
@@ -181,14 +197,7 @@ export class CloseUp {
    * picture's height in pixels, which decides how much detail is worth drawing.
    */
   update(on: boolean, light: { day: number; lamps: number; sunDir: THREE.Vector3 }, height: number, v: CloseView): void {
-    if (this.bake) {
-      const r = this.bake.next();
-      if (r.done) {
-        detailUniforms.tSurf.value = r.value;
-        this.bake = null;
-        this.onBaked();
-      }
-    }
+    this.prepare();
     const want = on && this.ready ? 1 : 0;
     this.k += (want - this.k) * (1 - Math.exp(-6 * v.dt));
     if (Math.abs(want - this.k) < 0.01) this.k = want;

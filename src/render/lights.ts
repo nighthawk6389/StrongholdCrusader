@@ -1,4 +1,5 @@
-import * as THREE from 'three';
+import type * as THREE from 'three';
+import type { ShaderGate } from './gate';
 
 /** What has to shine right now. */
 export interface LightNeed {
@@ -34,44 +35,36 @@ export const floodSteps = (count: number, max: number): number => (count <= 0 ? 
 export class LightRig {
   private key = '';
   private now: LightNeed | null = null;
-  private ready = new Set<string>();
+  /** Combinations whose shaders are built, and how many shaders the gate knew of then. */
+  private ready = new Map<string, number>();
   private busy = false;
-  private target: THREE.WebGLRenderTarget | null;
 
   constructor(
-    private renderer: THREE.WebGLRenderer,
-    private scene: THREE.Scene,
-    private camera: THREE.Camera,
+    private gate: ShaderGate,
     private lights: LightSet,
-    /** The picture is drawn into an HDR target (that also takes a different shader). */
-    hdr: boolean,
-  ) {
-    this.target = hdr ? new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType }) : null;
-  }
+  ) {}
 
   update(need: LightNeed): void {
     const key = lightKey(need);
     if (key === this.key) return;
-    // The very first frame has to build its shaders anyway.
-    if (!this.now || this.ready.has(key)) {
-      this.ready.add(key);
+    // (Nothing has been drawn yet the very first time: the gate waits for those shaders itself.)
+    if (!this.now || this.ready.get(key) === this.gate.version) {
       this.key = key;
       this.now = need;
       this.apply(need);
     } else if (!this.busy) {
       this.busy = true;
-      void this.build(this.scene, need).then(() => {
-        this.ready.add(key);
+      const version = this.gate.version;
+      const during = (build: () => void): void => {
+        this.apply(need);
+        build();
+        this.apply(this.now!);
+      };
+      void this.gate.rebuild(during).then(() => {
+        this.ready.set(key, version);
         this.busy = false;
       });
     }
-  }
-
-  /** Get the shaders of something new ready for the current lights before it's shown. */
-  async prepare(what: THREE.Object3D): Promise<void> {
-    if (this.now) await this.build(what, this.now);
-    // The other combinations haven't seen the new materials yet.
-    this.ready = new Set([this.key]);
   }
 
   private apply(n: LightNeed): void {
@@ -81,17 +74,5 @@ export class LightRig {
     for (const l of flashes) l.visible = n.flashes;
     for (const l of flares) l.visible = n.flares;
     floods.forEach((l, i) => (l.visible = i < n.floods));
-  }
-
-  private async build(what: THREE.Object3D, need: LightNeed): Promise<void> {
-    const r = this.renderer;
-    const before = r.getRenderTarget();
-    this.apply(need);
-    r.setRenderTarget(this.target);
-    r.compile(what, this.camera, this.scene);
-    r.setRenderTarget(before);
-    if (this.now) this.apply(this.now);
-    const programs = [...((r.info.programs ?? []) as unknown as { isReady?: () => boolean }[])];
-    while (programs.some((p) => p.isReady && !p.isReady())) await new Promise((done) => setTimeout(done, 25));
   }
 }

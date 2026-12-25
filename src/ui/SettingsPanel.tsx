@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { audio } from '../audio/AudioEngine';
+import { setWeak } from '../render/device';
 import { DEFAULT_SETTINGS, getSettings, updateSettings, type Settings } from '../game/settings';
 
 function Slider({
@@ -80,7 +81,10 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
           <span className="set-label">Quality</span>
           <div className="segmented">
             {(['auto', 'low', 'high'] as const).map((q) => (
-              <button key={q} type="button" className={`seg ${s.quality === q ? 'active' : ''}`} onClick={() => set({ quality: q })}>
+              <button key={q} type="button" className={`seg ${s.quality === q ? 'active' : ''}`} onClick={() => {
+                setWeak(false); // your call from here on
+                set({ quality: q });
+              }}>
                 {q === 'auto' ? 'Auto' : q === 'low' ? 'Low (faster)' : 'High (shadows)'}
               </button>
             ))}

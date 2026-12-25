@@ -1,14 +1,15 @@
 import * as THREE from 'three';
+import { Relief } from './relief';
 
 /** World units covered by one repeat of the texture. */
 export const SAND_TILE = 3;
 
 /**
- * Close-up sand, drawn once on the graphics card into a repeating texture: clods, wind ripples, coarse
+ * Close-up sand, drawn once (a step per `next()`) on the graphics card into a repeating texture: clods, wind ripples, coarse
  * grains and half-buried grit. rg = slope, b = height, a = colour variation. Being a texture (with
  * mipmaps) it stays sharp underfoot and calm in the distance, which per-pixel noise can't do.
  */
-export function bakeSand(renderer: THREE.WebGLRenderer): THREE.Texture {
+export function* bakeSand(renderer: THREE.WebGLRenderer): Generator<void, THREE.Texture, void> {
   const SIZE = 1024;
   const target = new THREE.WebGLRenderTarget(SIZE, SIZE, {
     generateMipmaps: true,
@@ -19,12 +20,15 @@ export function bakeSand(renderer: THREE.WebGLRenderer): THREE.Texture {
     anisotropy: Math.min(8, renderer.capabilities.getMaxAnisotropy()),
     depthBuffer: false,
   });
-  const mat = new THREE.ShaderMaterial({
-    depthTest: false,
-    depthWrite: false,
-    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-    fragmentShader: /* glsl */ `
-      varying vec2 vUv;
+  const relief = new Relief(renderer, SIZE, SURFACE, SHADE);
+  while (!relief.ready(target)) yield;
+  relief.draw(target);
+  yield;
+  relief.dispose();
+  return target.texture;
+}
+
+const SURFACE = /* glsl */ `
       vec2 h2(vec2 p) {
         vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
         q += dot(q, q.yzx + 33.33);
@@ -69,7 +73,7 @@ export function bakeSand(renderer: THREE.WebGLRenderer): THREE.Texture {
         return best;
       }
       /** Height in world units, and colour variation around 0.5. */
-      vec2 sand(vec2 uv) {
+      vec2 surface(vec2 uv) {
         float n4 = noise(uv, 4.0);
         float clods = noise(uv + 0.3, 11.0) * 0.5 + noise(uv, 23.0) * 0.3 + noise(uv, 51.0) * 0.2;
         float h = clods * 0.034 + n4 * 0.03;
@@ -91,22 +95,8 @@ export function bakeSand(renderer: THREE.WebGLRenderer): THREE.Texture {
         c = mix(c, 0.16 + 0.62 * g3.y, step(0.03, g3.x) * 0.85);
         return vec2(h, c);
       }
-      void main() {
-        float e = 1.0 / ${SIZE}.0;
-        vec2 s = sand(vUv);
-        float hx = sand(vUv + vec2(e, 0.0)).x;
-        float hy = sand(vUv + vec2(0.0, e)).x;
-        vec2 slope = vec2(hx - s.x, hy - s.x) / (e * ${SAND_TILE}.0);
-        gl_FragColor = vec4(clamp(slope * 0.4 + 0.5, 0.0, 1.0), clamp(s.x * 9.0, 0.0, 1.0), clamp(s.y, 0.0, 1.0));
-      }`,
-  });
-  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat);
-  quad.frustumCulled = false;
-  const before = renderer.getRenderTarget();
-  renderer.setRenderTarget(target);
-  renderer.render(quad, new THREE.Camera());
-  renderer.setRenderTarget(before);
-  quad.geometry.dispose();
-  mat.dispose();
-  return target.texture;
-}
+`;
+
+const SHADE = /* glsl */ `
+        vec2 slope = vec2(sx.x - s.x, sy.x - s.x) / (e * ${SAND_TILE}.0);
+        gl_FragColor = vec4(clamp(slope * 0.4 + 0.5, 0.0, 1.0), clamp(s.x * 9.0, 0.0, 1.0), clamp(s.y, 0.0, 1.0));`;

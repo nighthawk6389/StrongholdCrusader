@@ -3,8 +3,10 @@ import type { Sim, SimEvent } from '../sim/sim';
 import { CameraDirector, OtsCameraRig, RtsCameraRig } from './cameras';
 import { getSettings } from '../game/settings';
 import { DayNight } from './daynight';
-import { floodSteps, LightRig } from './lights';
-import { Governor, STEPS } from './governor';
+import { floodSteps, LightRig, type LightNeed } from './lights';
+import { ShaderGate } from './gate';
+import { isWeak, noGraphicsCard } from './device';
+import { Governor, stepFor, STEPS } from './governor';
 import { Fx } from './fx';
 import { STRUCTURE_DEFS, maxHp, type Structure, type StructureKind } from '../sim/structures';
 import { PlacementGhost, SelectionFrame, StructureRenderer, WallLineGhost } from './structures';
@@ -29,12 +31,13 @@ export interface Quality {
   surfaces: number;
 }
 
-export function detectQuality(): Quality {
+/** `spare`: the last start hung at high quality, so whatever is chosen, start with low this time. */
+export function detectQuality(spare = false): Quality {
   const params = new URLSearchParams(location.search);
   const chosen = getSettings().quality;
-  const forced = params.get('quality') ?? (chosen === 'auto' ? null : chosen);
+  const forced = params.get('quality') ?? (spare ? 'low' : chosen === 'auto' ? null : chosen);
   const coarse = matchMedia('(pointer: coarse)').matches;
-  const low = forced ? forced === 'low' : coarse || (navigator.hardwareConcurrency ?? 8) <= 4;
+  const low = forced ? forced === 'low' : coarse || (navigator.hardwareConcurrency ?? 8) <= 4 || isWeak() || noGraphicsCard();
   const post = params.get('post') ? params.get('post') === '1' : getSettings().effects;
   const closeUp = params.get('closeup') ? params.get('closeup') === '1' : getSettings().closeUp;
   const surfaces = Number(params.get('surf')) || 1024;
@@ -56,6 +59,19 @@ export interface FrameState {
   events: SimEvent[];
 }
 
+/** Start with the plain world if the detailed one takes longer than this to make (ms). */
+const DETAIL_PATIENCE = 15_000;
+
+export interface Loading {
+  /** 0..1 */
+  progress: number;
+  step: string;
+  /** Everything is ready: the next frame can be shown. */
+  done: boolean;
+  /** Timed at full quality while loading (ms per frame), once done. */
+  frameMs?: number;
+}
+
 export class GameRenderer {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
@@ -70,12 +86,15 @@ export class GameRenderer {
   readonly ground: GroundSurface;
   readonly water: WaterRenderer;
   readonly lights: LightRig;
+  /** Keeps new shaders from freezing the page. */
+  readonly gate: ShaderGate;
   /** High-quality post-processing, or null (plain render). */
   readonly post: PostFx | null;
   /** The detailed direct-control look, or null when it's off. */
   readonly closeUp: CloseUp | null;
   readonly structures: StructureRenderer;
   readonly trees: TreeRenderer;
+  private scatter: Scatter;
   readonly ghost: PlacementGhost;
   readonly wallGhost: WallLineGhost;
   readonly selectionFrame: SelectionFrame;
@@ -114,6 +133,8 @@ export class GameRenderer {
       powerPreference: 'high-performance',
     });
     this.renderer.setPixelRatio(quality.pixelRatio);
+    // (Asking for errors means waiting for every shader; add ?debug to see them in a released build.)
+    this.renderer.debug.checkShaderErrors = import.meta.env.DEV || new URLSearchParams(location.search).has('debug');
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.0;
     this.renderer.shadowMap.enabled = quality.shadows;
@@ -125,7 +146,7 @@ export class GameRenderer {
     this.ground = new GroundSurface(sim.map, quality.name);
     this.terrain = buildTerrain(sim.map, this.ground);
     this.water = new WaterRenderer(sim.map);
-    const scatter = new Scatter(sim.map);
+    const scatter = (this.scatter = new Scatter(sim.map));
     this.scene.add(this.terrain, buildSkirt(sim.map, this.ground), this.water.group, scatter.group);
     this.trees = new TreeRenderer(sim.map);
     this.scene.add(this.trees.group);
@@ -145,24 +166,19 @@ export class GameRenderer {
     this.rts = new RtsCameraRig(sim.map);
     this.ots = new OtsCameraRig(sim.map);
     this.director = new CameraDirector(this.camera);
-    this.lights = new LightRig(
-      this.renderer,
-      this.scene,
-      this.camera,
-      {
-        sun: this.dayNight.sun,
-        night: [this.dayNight.moon, this.dayNight.flashlight],
-        flashes: [this.fx.muzzleLight, this.fx.blastLight],
-        flares: this.fx.flareLights,
-        floods: this.structures.lights,
-      },
-      quality.post,
-    );
+    this.post = quality.post ? new PostFx(this.renderer, this.scene, this.camera) : null;
+    this.gate = new ShaderGate(this.renderer, this.scene, this.camera, () => this.post?.target ?? null);
+    this.lights = new LightRig(this.gate, {
+      sun: this.dayNight.sun,
+      night: [this.dayNight.moon, this.dayNight.flashlight],
+      flashes: [this.fx.muzzleLight, this.fx.blastLight],
+      flares: this.fx.flareLights,
+      floods: this.structures.lights,
+    });
     this.closeUp = quality.closeUp
-      ? new CloseUp(sim, this.renderer, { scene: this.scene, camera: this.camera, lights: this.lights, structures: this.structures, trees: this.trees, scatter, water: this.water, units: this.units, fx: this.fx, ground: this.ground, surfaces: quality.surfaces })
+      ? new CloseUp(sim, this.renderer, { scene: this.scene, camera: this.camera, gate: this.gate, structures: this.structures, trees: this.trees, scatter, water: this.water, units: this.units, fx: this.fx, ground: this.ground, surfaces: quality.surfaces })
       : null;
     if (this.closeUp) this.scene.add(this.closeUp.group);
-    this.post = quality.post ? new PostFx(this.renderer, this.scene, this.camera) : null;
     this.resize();
   }
 
@@ -198,8 +214,76 @@ export class GameRenderer {
     if (this.closeUp) this.closeUp.view.bias = step.bias;
   }
 
+  /** Which lights matter right now (`near`: looking at the world from the ground). */
+  private lightNeed(near: boolean): LightNeed {
+    const dark = this.dayNight.night > 0.02;
+    return {
+      sun: this.dayNight.night < 0.995,
+      night: dark,
+      // By day, flashes only show up close.
+      flashes: dark || near,
+      flares: this.sim.vision.flares.length > 0,
+      floods: dark ? floodSteps(this.structures.floodlights.length, this.structures.lights.length) : 0,
+    };
+  }
+
+  private load0 = 0;
+  private clean = 0;
+  private timing: number[] = [];
+  private drawnAt = 0;
+
+  /**
+   * Get ready behind the loading screen; call once per screen frame until it says `done`. It never waits for
+   * the graphics card: shaders are built in the background, everything new is drawn a little at a time, and
+   * nothing more is asked of the card before it has finished the last piece. So the page, and the browser
+   * around it, stay responsive however long it takes.
+   */
+  load(f: FrameState): Loading {
+    const now = performance.now();
+    const detail = this.closeUp;
+    if (!this.load0) {
+      this.load0 = now;
+      this.dayNight.update(this.sim.cycle, this.rts.target);
+      this.lights.update(this.lightNeed(f.controlled >= 0 || f.controlledStruct >= 0));
+      this.gate.effort = 10;
+      // (The plain versions of these are about to be replaced by the detailed ones.)
+      const plain = new Set<THREE.Object3D>(detail ? [this.structures.group, this.trees.group, this.scatter.group, this.water.group] : []);
+      void this.gate.prime(this.scene.children.filter((c) => !plain.has(c)));
+      this.post?.prime(this.gate);
+    }
+    const share = (part: number): number => (detail ? 0.6 + 0.4 * part : part);
+    const drawn = 1 - Math.min(1, this.gate.waiting / Math.max(1, this.gate.total));
+    if (!this.gate.idle) return { progress: detail && !detail.ready ? 0.6 * detail.progress : share(0.9 * drawn), step: '', done: false };
+
+    if (detail && !detail.ready && now - this.load0 < DETAIL_PATIENCE) {
+      detail.prepare();
+      this.gate.work();
+      this.gate.mark();
+      return { progress: 0.6 * detail.progress, step: 'Building the world', done: false };
+    }
+
+    if (this.clean >= 2 && this.drawnAt) this.timing.push(now - this.drawnAt);
+    if (this.timing.length >= 3) {
+      this.gate.effort = 5;
+      const frameMs = this.timing.sort((a, b) => a - b)[1];
+      this.governor?.start(stepFor(frameMs));
+      this.lastFrame = 0;
+      return { progress: 1, step: '', done: true, frameMs };
+    }
+    this.drawnAt = now;
+    this.draw(f);
+    this.gate.mark();
+    this.clean = this.gate.skipped === 0 ? this.clean + 1 : 0;
+    return { progress: share(0.9 * drawn), step: 'Preparing the graphics', done: false };
+  }
+
   render(f: FrameState): void {
     this.keepPace();
+    this.draw(f);
+  }
+
+  private draw(f: FrameState): void {
+    this.gate.begin();
     this.structures.handle(f.events);
     for (const e of f.events) if (e.type === 'treeFelled') this.trees.fell(e.index);
     const cs = f.controlledStruct >= 0 ? this.sim.structureById(f.controlledStruct) : undefined;
@@ -264,15 +348,7 @@ export class GameRenderer {
     if (close > 0) focus.lerp(this.tmp2.copy(this.director.look).sub(this.camera.position).setY(0).normalize().multiplyScalar(12).add(this.camera.position), close);
     this.dayNight.update(this.sim.cycle, focus);
     this.dayNight.followCamera(this.camera.position);
-    const dark = this.dayNight.night > 0.02;
-    this.lights.update({
-      sun: this.dayNight.night < 0.995,
-      night: dark,
-      // By day, flashes only show up close.
-      flashes: dark || f.controlled >= 0 || !!cs,
-      flares: this.sim.vision.flares.length > 0,
-      floods: dark ? floodSteps(this.structures.floodlights.length, this.structures.lights.length) : 0,
-    });
+    this.lights.update(this.lightNeed(f.controlled >= 0 || !!cs));
     this.clock += f.dt;
     this.water.update(this.clock, (this.scene.fog as THREE.Fog).color);
     const fog = this.scene.fog as THREE.Fog;
@@ -326,6 +402,7 @@ export class GameRenderer {
       });
     }
     else this.renderer.render(this.scene, this.camera);
+    this.gate.work();
   }
 
   /**
