@@ -89,11 +89,11 @@ The start screen picks the mode. You can also link straight to a match: `?mode=s
 ## Sound, settings and offline play
 
 - **Sound:** every sound is synthesized live in the browser (no audio files): gunfire that differs by weapon,
-  explosions, incoming shell whistles, mortars, building, fire, radio chatter for enemy taunts, and alerts. Sounds
+  explosions, incoming shell whistles, mortars, building, fire, radio clicks and static, and alerts. Sounds
   are placed in stereo and fade with distance from where the camera is looking (or from the soldier you're
   controlling). Background music shifts from a warm day pad to a darker night one and a pulse rises with the
   fighting. Sound starts on your first click or tap (browsers require it).
-- **Settings** (**⚙** on the start screen and in game): master, effects and music volume; graphics quality
+- **Settings** (**⚙** on the start screen and in game): master, effects and music volume; radio chatter (all, important only, off); graphics quality
   (auto, low, high) and, on high, lighting effects (ambient occlusion, glow, colour grading), the detailed world
   (buildings, vehicles, people, nature), and "Keep it smooth", which draws a little less sharply while the game
   runs slowly; camera pan and rotate speed; edge scrolling; look sensitivity and inverted look for direct
@@ -133,6 +133,12 @@ Grow your outpost:
 - **Trade:** a **Trade Post** buys anything at full price and sells your surplus for half.
 - **Arm:** a **Scrap Yard** makes steel, and an **Arms Factory** turns it into rifles, machine guns, scoped rifles
   or breach kits for the **Armory**. The **Barracks** trains idle civilians with those weapons plus funds.
+- **Fireteams:** soldiers sent out together form teams of about four, each with a leader and a callsign. In the
+  open they leapfrog from cover to cover, one half kneeling and watching while the other runs; at home they just
+  walk. Under fire they get down or behind something, fire back and work round a flank, and pull back when they
+  are badly outmatched. Order them to the same spot twice, or press **Run**, to go straight there.
+- **Radio:** team leaders report what they are doing, who they have met and what they need. Click a message to
+  look there.
 - **Troop types:**
   - Rifleman: all-rounder.
   - Machine Gunner: suppresses, so targets move and shoot worse.
@@ -223,11 +229,11 @@ Take direct control:
 | Orders | Right-click: ground = move, **wall top = man it**, enemy = attack | With soldiers selected, tap the ground, a wall top or an enemy |
 | Recruit | Click the **Barracks** | Tap the **Barracks** |
 | Select | Click, or drag a box. Double-click selects the same type. In a mixed selection, click a type chip to keep only those, or its **×** to drop them. | Tap. Double-tap selects the same type. **▢ Box** toggles drag-select. Type chips work the same. |
-| Move | Right-click the ground | Tap the ground |
+| Move | Right-click the ground (twice on the same spot: run) | Tap the ground (twice on the same spot: run) |
 | Camera | WASD / screen edges pan, wheel zooms, Q/E or right/middle-drag rotate | Drag pans, pinch zooms, twist rotates |
 | Take control | **F** on a soldier, drone, gun tower or searchlight: WASD + mouse, LMB fire (drone: dive), RMB aim/scope, R reload, G plant charge, V flare at the crosshair, N night vision, T slow motion, Esc/Tab exits | **Take control**, then left thumb moves, right thumb aims; **Fire**, **Aim**, **Reload**, **Charge** and **NVG** buttons |
 | Flare | **V** or **Flare** with soldiers selected, then click (Esc cancels) | **Flare**, then tap |
-| Advanced orders | **X** attack-move (fight anything on the way), **C** patrol (back and forth, fighting), **Z** hold fire (stay hidden until you order an attack) | **Advance**, **Patrol**, **Hold fire** in the selection bar |
+| Advanced orders | **X** attack-move (fight anything on the way), **C** patrol (back and forth, fighting), **Z** hold fire (stay hidden until you order an attack), **J** run the rest of the way, **K** hold position (fight from where they stand) | **Advance**, **Patrol**, **Hold fire**, **Run**, **Stay put** in the selection bar |
 | Rally points | Select a Barracks, Motor Pool or Contracts Office, then right-click the ground (or **Y**) | Tap the building, **Set rally point**, tap the ground |
 | Map and alerts | The map (top right): click or drag to look. An alarm and a ping when you're attacked; **Tab** jumps there (again for older ones) | Tap the map; tap **⚠** to jump to the attack |
 | Other | Ctrl+1–9 saves a group, 1–9 recalls it, Space centers, H returns to base, P pauses | **1–4** group buttons under the map (tap to recall, hold to save), **Base**, **All**, **Time** |
