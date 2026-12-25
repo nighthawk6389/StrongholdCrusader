@@ -267,6 +267,9 @@ function uniformSdf(x: number, y: number, z: number): number {
   }
   const w = noise3(x * 5 + 9, y * 5, z * 5) * 1.6;
   d -= amp * (crease(x * 8 + 11, y * 20 + w + ax * 9, z * 8 + 5) - 0.35);
+  // A gap between the legs, or folds that touch grow together and stretch into a web when he runs. Wider than a
+  // cell of the 'near' model, so that it can't fall between two samples.
+  if (y < 0.82) d = Math.max(d, 0.016 * smooth(0, 0.03, 0.82 - y) - ax);
   return d;
 }
 
