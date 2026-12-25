@@ -253,6 +253,15 @@ void main() {
  * the distance, and no image file is ever downloaded.
  */
 export function bakeSurfaces(renderer: THREE.WebGLRenderer, size = 1024): THREE.Texture {
+  const steps = bakeSteps(renderer, size);
+  for (;;) {
+    const r = steps.next();
+    if (r.done) return r.value;
+  }
+}
+
+/** The same, one texture per `next()`, so the work can be spread over several frames. */
+export function* bakeSteps(renderer: THREE.WebGLRenderer, size = 1024): Generator<void, THREE.Texture, void> {
   const target = new THREE.WebGLArrayRenderTarget(size, size, LAYERS, { depthBuffer: false });
   const tex = target.texture;
   tex.format = THREE.RGBAFormat;
@@ -274,15 +283,16 @@ export function bakeSurfaces(renderer: THREE.WebGLRenderer, size = 1024): THREE.
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat);
   quad.frustumCulled = false;
   const cam = new THREE.Camera();
-  const before = renderer.getRenderTarget();
   for (let i = 0; i < LAYERS; i++) {
+    const before = renderer.getRenderTarget();
     mat.uniforms.kind.value = i;
     mat.uniforms.tile.value = TILE[i];
     if (i === LAYERS - 1) (tex as THREE.Texture & { mipmapsAutoUpdate: boolean }).mipmapsAutoUpdate = true;
     renderer.setRenderTarget(target, i);
     renderer.render(quad, cam);
+    renderer.setRenderTarget(before);
+    yield;
   }
-  renderer.setRenderTarget(before);
   quad.geometry.dispose();
   mat.dispose();
   return tex;

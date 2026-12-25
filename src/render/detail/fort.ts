@@ -2,14 +2,12 @@ import * as THREE from 'three';
 import type { Sim } from '../../sim/sim';
 import type { Structure } from '../../sim/structures';
 import { footprintBase } from '../structures';
-import { TEAM_COLORS } from '../palette';
-import { BAGS, buildStone, COPING_OUT, COPINGS, PANEL_OUT, PANELS, towerBags, wallBags, type BagSpot } from './fortModel';
-import { fortMaterial } from './materials';
+import { BAGS, buildStone, COPING_OUT, COPINGS, PANEL_OUT, PANELS, wallBags, type BagSpot } from './fortModel';
+import { detailMaterial } from './detailMaterial';
 import { noise3 } from './sdf';
 
 /** Detail is placed on walls and towers within this distance of the camera. */
 const RANGE = 34;
-const TOWER_RANGE = 62;
 const BAG_RANGE = 26;
 const MAX_FACES = 700;
 const MAX_BAGS = 900;
@@ -23,8 +21,8 @@ const SIDES = [
 ] as const;
 
 /**
- * Dresses walls and towers near the camera: cast panels and coping on every exposed wall face, sandbags
- * on the side facing the enemy, rubble and drifted sand along the foot, and full detailed towers.
+ * Dresses walls near the camera: cast panels and coping on every exposed wall face, sandbags
+ * on the side facing the enemy, rubble and drifted sand along the foot.
  */
 export class CloseFort {
   readonly group = new THREE.Group();
@@ -33,11 +31,8 @@ export class CloseFort {
   private bags: THREE.InstancedMesh[];
   private chips: THREE.InstancedMesh;
   private drift: THREE.Mesh;
-  private towers = new Map<number, THREE.Mesh>();
-  private teamMats = new Map<number, THREE.Material>();
   private at = new THREE.Vector3(1e9, 0, 0);
   private sig = '';
-  private towerSpots = towerBags();
   private m = new THREE.Matrix4();
   private q = new THREE.Quaternion();
   private e = new THREE.Euler();
@@ -47,10 +42,10 @@ export class CloseFort {
 
   constructor(
     private sim: Sim,
-    private models: Map<string, THREE.BufferGeometry>,
+    models: Map<string, THREE.BufferGeometry>,
     groundMaterial: THREE.Material,
   ) {
-    const mat = this.material(0);
+    const mat = detailMaterial({});
     const inst = (g: THREE.BufferGeometry, n: number): THREE.InstancedMesh => {
       const im = new THREE.InstancedMesh(g, mat, n);
       im.count = 0;
@@ -78,20 +73,6 @@ export class CloseFort {
     this.group.visible = false;
   }
 
-  private material(owner: number): THREE.Material {
-    let m = this.teamMats.get(owner);
-    if (!m) {
-      m = fortMaterial(TEAM_COLORS[owner] ?? 0xaaaaaa);
-      this.teamMats.set(owner, m);
-    }
-    return m;
-  }
-
-  /** True when a detailed tower stands in for this structure's plain model. */
-  replaces(id: number): boolean {
-    return this.group.visible && this.towers.has(id);
-  }
-
   /** Something was built, destroyed or upgraded. */
   invalidate(): void {
     this.at.x = 1e9;
@@ -115,8 +96,7 @@ export class CloseFort {
     const key = (x: number, z: number): number => z * 4096 + x;
     for (const st of sim.structures) {
       const d = Math.hypot(st.tx + st.w / 2 - camera.x, st.tz + st.h / 2 - camera.z);
-      const tower = st.kind === 'tower' || st.kind === 'guntower';
-      if (d > (tower ? TOWER_RANGE : RANGE + 2)) continue;
+      if (d > RANGE + 2) continue;
       near.push(st);
       if (st.kind === 'wall') walls.add(key(st.tx, st.tz));
       // Anything built flush against a wall hides that face.
@@ -152,27 +132,11 @@ export class CloseFort {
       return hq.get(o)!;
     };
 
-    const alive = new Set<number>();
     for (const st of near) {
       const cx = st.tx + st.w / 2;
       const cz = st.tz + st.h / 2;
       const d = Math.hypot(cx - camera.x, cz - camera.z);
       const y = footprintBase(sim, st.tx, st.tz, st.w, st.h);
-      if (st.kind === 'tower' || st.kind === 'guntower') {
-        alive.add(st.id);
-        let mesh = this.towers.get(st.id);
-        const geo = this.models.get(st.kind)!;
-        if (!mesh || mesh.geometry !== geo) {
-          if (mesh) this.group.remove(mesh);
-          mesh = new THREE.Mesh(geo, this.material(st.owner));
-          mesh.castShadow = mesh.receiveShadow = true;
-          mesh.position.set(cx, y, cz);
-          this.group.add(mesh);
-          this.towers.set(st.id, mesh);
-        }
-        if (d < RANGE) for (const b of this.towerSpots) if (st.kind === 'tower' || b.y > 1) bag(b, cx, y, cz, 0);
-        continue;
-      }
       if (st.kind !== 'wall') continue;
       // The side that looks away from home gets the sandbags.
       const h = home(st.owner);
@@ -232,11 +196,6 @@ export class CloseFort {
           this.sandDrift(pos, nor, idx, cx, cz, nx, nz, ax, az, l, r);
         }
       }
-    }
-    for (const [id, mesh] of this.towers) {
-      if (alive.has(id)) continue;
-      this.group.remove(mesh);
-      this.towers.delete(id);
     }
     const done = (im: THREE.InstancedMesh, n: number): void => {
       im.count = n;

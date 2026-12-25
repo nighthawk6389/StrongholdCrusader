@@ -23,23 +23,6 @@ function mast(k: Kit, half: number, h: number, color: number, levels: number): v
   });
 }
 
-/** Earth bank running along x across one tile, with something in the channel between its two shoulders. */
-function channel(k: Kit, color: number, depthShade: number, high: number): void {
-  k.grid(S.Dirt, color, 18, 26, (u, v, o) => {
-    const x = u - 0.5;
-    const z = 0.62 - v * 1.24;
-    const a = Math.abs(z);
-    // Same height at both ends of the tile, so neighbours join up.
-    const n = noise3(((x + 0.5) % 1) * 0 + Math.sin(x * Math.PI * 2) * 0.8 + 3, z * 5, Math.cos(x * Math.PI * 2) * 0.8);
-    const bank = Math.exp(-(((a - 0.42) / 0.1) ** 2)) * high * (0.75 + 0.5 * n);
-    const inside = a < 0.36 ? 1 : 0;
-    o[0] = x;
-    o[1] = 0.012 + bank + (a > 0.56 ? -0.05 : 0);
-    o[2] = z;
-    o[4] = inside ? depthShade + (1 - depthShade) * Math.max(0, (a - 0.2) / 0.16) ** 2 : 1;
-  });
-}
-
 export const defenceModels: Partial<Record<StructureKind, (k: Kit) => void>> = {
   /** Gatehouse built along x (3 long). */
   gate(k) {
@@ -555,22 +538,6 @@ export const defenceModels: Partial<Record<StructureKind, (k: Kit) => void>> = {
     k.box(S.Paint, P.white, 0.05, 0.055, 0.004, 0.385, 0.34, -0.366, { rz: 0.07, wear: 0.4 });
   },
 
-  /** Anti-tank ditch. */
-  ditch(k) {
-    channel(k, 0xb08f5e, 0.14, 0.2);
-    for (let i = 0; i < 9; i++) k.ball(S.Rock, 0x9a7f58, k.vary(0.02, 0.05), k.vary(-0.45, 0.45), 0.14, (i % 2 ? 1 : -1) * k.vary(0.36, 0.5), { sy: 0.7, seg: 7 });
-    for (const x of [-0.36, 0.05, 0.4]) k.beam(S.Rust, 0x5f4433, [x, 0.0, -0.1], [x + 0.03, 0.34, 0.2], 0.045);
-  },
-
-  /** Ditch filled with fuel, ready to burn. */
-  trench(k) {
-    channel(k, 0x9a7d54, 0.25, 0.14);
-    k.box(S.Glass, 0x0b0908, 1.0, 0.012, 0.6, 0, 0.03, 0, { r: 0.001 });
-    k.pipe(S.Rust, 0x5b4a40, [[-0.5, 0.17, 0.42], [-0.15, 0.18, 0.43], [0.15, 0.175, 0.42], [0.5, 0.17, 0.42]], 0.02);
-    k.pipe(S.Rust, 0x5b4a40, [[0.1, 0.17, 0.42], [0.1, 0.18, 0.34], [0.1, 0.08, 0.28]], 0.016);
-    k.ring(S.Paint, 0x9c3a2a, 0.045, 0.007, -0.2, 0.225, 0.43, { rx: Math.PI / 2, seg: 14 });
-  },
-
   /** Coils of razor wire between pickets, along x. */
   wire(k) {
     for (const x of [-0.42, 0.42]) {
@@ -579,13 +546,18 @@ export const defenceModels: Partial<Record<StructureKind, (k: Kit) => void>> = {
     }
     const coil = (r: number, y: number, z: number, turns: number, color: number, ph: number): void => {
       const pts: [number, number, number][] = [];
-      const n = turns * (k.lod ? 6 : 12);
+      const n = turns * 12;
       for (let i = 0; i <= n; i++) {
         const a = (i / n) * turns * Math.PI * 2 + ph;
         pts.push([-0.5 + i / n, y + Math.sin(a) * r, z + Math.cos(a) * r * 0.95]);
       }
-      for (let i = 0; i < n; i++) k.bar(S.Steel, color, pts[i], pts[i + 1], k.lod ? 0.013 : 0.0045, { seg: 3 });
-      if (!k.lod) for (let i = 1; i < n; i += 1) {
+      if (k.lod) {
+        // From afar: plain hoops, thick enough not to flicker.
+        for (let i = 0; i < turns; i++) k.ring(S.Steel, color, r, 0.011, -0.5 + (i + 0.5) / turns, y, z, { ry: Math.PI / 2 - 0.3 });
+        return;
+      }
+      for (let i = 0; i < n; i++) k.bar(S.Steel, color, pts[i], pts[i + 1], 0.0045, { seg: 3 });
+      for (let i = 1; i < n; i++) {
         const [x, py, pz] = pts[i];
         const d = 0.022;
         k.box(S.Steel, 0xa5a7a0, d * 1.6, 0.003, d * 0.7, x, py, pz, { rx: i * 1.3, ry: i * 0.9, r: 0.0005 });

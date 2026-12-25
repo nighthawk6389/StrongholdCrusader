@@ -113,6 +113,8 @@ export class Kit {
   constructor(
     readonly lod: 0 | 1 = 0,
     seed = 1,
+    /** The light version leaves out parts smaller than this. */
+    private drop = 0.26,
   ) {
     this.seed = seed * 7919 + 13;
   }
@@ -159,7 +161,7 @@ export class Kit {
   }
 
   private tooSmall(...d: number[]): boolean {
-    return this.lod === 1 && Math.max(...d) < 0.26;
+    return this.lod === 1 && Math.max(...d) < this.drop;
   }
 
   private place(g: Geo, x: number, y: number, z: number, o: Turn): Geo {
@@ -177,7 +179,7 @@ export class Kit {
   /** Standing cylinder (or cone) centred at (x, y, z). */
   cyl(surf: number, color: number, rt: number, rb: number, h: number, x: number, y: number, z: number, o: Turn = {}): void {
     if (this.tooSmall(rt * 2, rb * 2, h)) return;
-    const seg = this.lod ? Math.min(o.seg ?? 16, 7) : (o.seg ?? 16);
+    const seg = this.lod ? Math.min(o.seg ?? 16, this.drop < 0.2 ? 10 : 7) : (o.seg ?? 16);
     this.add(this.place(new THREE.CylinderGeometry(rt, rb, h, seg), x, y, z, o), surf, color, o.wear ?? 0);
   }
 
@@ -193,7 +195,7 @@ export class Kit {
     const A = new THREE.Vector3(...a);
     const B = new THREE.Vector3(...b);
     const l = A.distanceTo(B);
-    if (this.lod && (l < 0.4 || r < 0.012)) return;
+    if (this.lod && (l < this.drop * 1.5 || r < this.drop * 0.046)) return;
     const g = new THREE.CylinderGeometry(r, r, l, this.lod ? 4 : (o.seg ?? (r < 0.02 ? 6 : 10)), 1, r < 0.03);
     g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), B.clone().sub(A).normalize()));
     this.add(g.translate((A.x + B.x) / 2, (A.y + B.y) / 2, (A.z + B.z) / 2), surf, color, o.wear ?? 0);

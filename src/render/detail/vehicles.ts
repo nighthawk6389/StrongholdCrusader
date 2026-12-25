@@ -451,7 +451,7 @@ export const VEHICLE_PARTS: string[] = [
 ];
 
 export function buildVehiclePart(name: string, lod: 0 | 1): THREE.BufferGeometry {
-  const k = new Kit(lod, name.length * 17 + name.charCodeAt(0));
+  const k = new Kit(lod, name.length * 17 + name.charCodeAt(0), 0.12);
   const phase = Number(name.slice(-1));
   if (name.startsWith('tankTrack')) for (const s of [-1, 1]) track(k, s * 0.62, 1.0, -1.0, 0.15, 0.26, 0.26, phase);
   else if (name.startsWith('dozerTrack')) for (const s of [-1, 1]) track(k, s * 0.6, 0.76, -0.88, 0.15, 0.25, 0.26, phase);

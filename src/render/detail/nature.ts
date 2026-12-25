@@ -7,6 +7,79 @@ export const ACACIAS = 2;
 export const PALMS = 2;
 export const BOULDERS = 3;
 export const RUINS = 3;
+export const GRASSES = 3;
+
+/** One curved, tapering blade, seen from both sides. */
+function blade(pos: number[], nor: number[], idx: number[], x: number, z: number, a: number, h: number, bend: number, w: number, steps: number): void {
+  const [dx, dz] = [Math.cos(a), Math.sin(a)];
+  const base = pos.length / 3;
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const y = h * (t - 0.35 * bend * t * t);
+    const o = h * bend * t * t;
+    const half = i === steps ? 0 : (w / 2) * (1 - t * 0.55);
+    for (const s of i === steps ? [0] : [-1, 1]) {
+      pos.push(x + dx * o - dz * half * s, y, z + dz * o + dx * half * s);
+      // Mostly upward normals: clumps then shade like the ground they stand on.
+      nor.push(-dx * 0.35, 0.94, -dz * 0.35);
+    }
+  }
+  for (let i = 0; i < steps; i++) {
+    const b = base + i * 2;
+    const tri = i === steps - 1 ? [[b, b + 1, b + 2]] : [[b, b + 1, b + 3], [b, b + 3, b + 2]];
+    for (const [p, q, r] of tri) idx.push(p, q, r, p, r, q);
+  }
+}
+
+function blades(k: Kit, color: number, f: (pos: number[], nor: number[], idx: number[]) => void): void {
+  const pos: number[] = [];
+  const nor: number[] = [];
+  const idx: number[] = [];
+  f(pos, nor, idx);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setIndex(idx);
+  k.add(g, S.Leaf, color, 0.05);
+}
+
+/** A tuft of grass, about half a unit across. */
+export function buildGrass(variant: number, lod: 0 | 1): THREE.BufferGeometry {
+  const k = new Kit(lod, 90 + variant * 5);
+  const n = lod ? 16 : 54;
+  const tall = [0.2, 0.28, 0.15][variant];
+  [0x5c6b2c, 0x6f7434, 0x4c6128].forEach((c, j) =>
+    blades(k, c, (p, q, r) => {
+      for (let i = j; i < n; i += 3) {
+        const a = k.rnd() * Math.PI * 2;
+        const d = 0.24 * Math.sqrt(k.rnd());
+        blade(p, q, r, Math.cos(a) * d, Math.sin(a) * d, a + k.vary(-0.9, 0.9), tall * k.vary(0.6, 1.25), k.vary(0.2, 0.75), lod ? 0.05 : 0.021, lod ? 1 : 3);
+      }
+    }),
+  );
+  return k.done();
+}
+
+/** Reeds with a few brown heads, standing in the shallows. */
+export function buildReeds(lod: 0 | 1): THREE.BufferGeometry {
+  const k = new Kit(lod, 120);
+  const n = lod ? 14 : 34;
+  [0x5f6f33, 0x7d7a40, 0x4e6430].forEach((c, j) =>
+    blades(k, c, (p, q, r) => {
+      for (let i = j; i < n; i += 3) {
+        const a = k.rnd() * Math.PI * 2;
+        const d = 0.2 * Math.sqrt(k.rnd());
+        blade(p, q, r, Math.cos(a) * d, Math.sin(a) * d, a + k.vary(-0.8, 0.8), k.vary(0.45, 0.85), k.vary(0.05, 0.35), lod ? 0.045 : 0.026, lod ? 2 : 4);
+      }
+    }),
+  );
+  for (let i = 0; i < 5; i++) {
+    const [x, z, h] = [k.vary(-0.15, 0.15), k.vary(-0.15, 0.15), k.vary(0.6, 0.85)];
+    if (!lod) k.bar(S.Leaf, 0x84803f, [x, 0, z], [x * 1.3, h, z * 1.3], 0.006);
+    k.bar(S.Bark, 0x5b3a1e, [x * 1.3, h - 0.02, z * 1.3], [x * 1.35, h + 0.11, z * 1.35], lod ? 0.02 : 0.016);
+  }
+  return k.done();
+}
 
 /** Umbrella acacia, about 1.6 tall like the plain one. */
 export function buildAcacia(variant: number, lod: 0 | 1): THREE.BufferGeometry {
@@ -40,6 +113,13 @@ export function buildAcacia(variant: number, lod: 0 | 1): THREE.BufferGeometry {
   return k.done();
 }
 
+/** Thorny desert bush, about 0.6 across. */
+export function buildBush(lod: 0 | 1): THREE.BufferGeometry {
+  const k = new Kit(lod, 77);
+  for (const [x, y, z, r] of [[0, 0.14, 0, 0.24], [0.17, 0.1, 0.08, 0.16], [-0.14, 0.1, 0.12, 0.17], [0.03, 0.09, -0.18, 0.15]]) k.leaves(x, y, z, r, r * 0.95, r, 150, 0.05, 0x7c7a44);
+  return k.done();
+}
+
 /** Date palm, crown at about 1.85. */
 export function buildPalm(variant: number, lod: 0 | 1): THREE.BufferGeometry {
   const k = new Kit(lod, 60 + variant * 11);
@@ -58,7 +138,7 @@ export function buildPalm(variant: number, lod: 0 | 1): THREE.BufferGeometry {
     o[4] = 0.7 + 0.45 * ring;
   });
   k.ball(S.Bark, 0x8a6a45, 0.1, top[0], top[1] - 0.02, top[2], { sy: 1.3 });
-  const fronds = lod ? 11 : 24;
+  const fronds = lod ? 17 : 24;
   for (let f = 0; f < fronds; f++) {
     const a = f * 2.4 + variant;
     const age = f / fronds;
@@ -74,7 +154,7 @@ export function buildPalm(variant: number, lod: 0 | 1): THREE.BufferGeometry {
     const dry = age > 0.86;
     const color = dry ? 0x8f7a48 : [0x567033, 0x4d682d, 0x607a3a][f % 3];
     if (!lod) k.pipe(S.Leaf, dry ? 0x9a8450 : 0x7d8a4a, [0, 0.33, 0.66, 1].map((t) => spine(t).slice(0, 3) as unknown as [number, number, number]), 0.007, { seg: 4 });
-    const pairs = lod ? 6 : 26;
+    const pairs = lod ? 9 : 26;
     const pos: number[] = [];
     const nor: number[] = [];
     const idx: number[] = [];
@@ -86,8 +166,22 @@ export function buildPalm(variant: number, lod: 0 | 1): THREE.BufferGeometry {
       const dx = Math.cos(a) * Math.cos(e);
       const dy = Math.sin(e);
       const dz = Math.sin(a) * Math.cos(e);
+      if (lod) {
+        // A toothed edge: from a distance it reads as a feathered frond.
+        const [x1, y1, z1] = spine(Math.min(1, t + 0.9 / pairs));
+        const l = 0.24 * Math.sin(Math.min(1, t * 1.1 + 0.16) * Math.PI * 0.88) * (0.85 + 0.3 * k.rnd());
+        for (const s of [-1, 1]) {
+          const b = pos.length / 3;
+          pos.push(x, y, z, x1, y1, z1, x1 + (sx * s + dx * 0.7) * l, y1 + (dy * 0.7 - 0.12) * l, z1 + (sz * s + dz * 0.7) * l);
+          const [nx, nz] = [-Math.cos(a) * Math.sin(e) * 0.7 + sx * s * 0.25, -Math.sin(a) * Math.sin(e) * 0.7 + sz * s * 0.25];
+          const nl = Math.hypot(nx, 0.8, nz);
+          for (let q = 0; q < 3; q++) nor.push(nx / nl, 0.8 / nl, nz / nl);
+          idx.push(b, b + 1, b + 2, b, b + 2, b + 1);
+        }
+        continue;
+      }
       const l = 0.28 * Math.sin(Math.min(1, t * 1.15 + 0.12) * Math.PI * 0.9) * (0.9 + 0.2 * k.rnd());
-      const w = lod ? 0.075 : 0.0145;
+      const w = 0.0145;
       for (const s of [-1, 1]) {
         // Each leaflet slants forward, out and slightly up, then droops.
         const ox = sx * s * 0.8 + dx * 0.6;

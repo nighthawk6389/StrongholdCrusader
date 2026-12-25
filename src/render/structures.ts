@@ -3,6 +3,10 @@ import type { Sim, SimEvent } from '../sim/sim';
 import { footprint, structureTop, type Structure, type StructureKind } from '../sim/structures';
 import { box, cone, cylinder, merge, sphere } from './geometry';
 import { COLORS, TEAM_COLORS } from './palette';
+import { detailMaterial } from './detail/detailMaterial';
+import { LodField, type FieldItem, type LodView } from './detail/lod';
+import { lineShape, LINE_SHAPES, SHAPED } from './detail/lines';
+import type { Models } from './detail/models';
 
 export interface Floodlight {
   id: number;
@@ -527,6 +531,16 @@ export function bodyGeometry(kind: StructureKind, owner: number): THREE.BufferGe
   }
 }
 
+/** Pixels per tile above which a building is drawn as its full model (below: the light one). */
+const NEAR = 40;
+
+/** A mesh that comes in a full and a light version. */
+interface Dressed {
+  mesh: THREE.Mesh;
+  full: THREE.BufferGeometry;
+  light: THREE.BufferGeometry;
+}
+
 /** Kinds drawn as instanced tiles (built in lines). */
 const LINE_KINDS: StructureKind[] = ['wall', 'mines', 'ditch', 'trench', 'wire'];
 
@@ -582,6 +596,10 @@ export class StructureRenderer {
   readonly bodyMat = new THREE.MeshLambertMaterial({ vertexColors: true });
   private objects = new Map<number, THREE.Object3D>();
   private lineMeshes = new Map<StructureKind, THREE.InstancedMesh>();
+  /** The detailed models once they're ready (high quality), and what's drawn with them. */
+  private models: Models | null = null;
+  private dressed = new Map<number, Dressed[]>();
+  private lineFields = new Map<StructureKind, LodField>();
   private wallsDirty = true;
   /** Which enemy mines you've spotted (changes as engineers and dogs find them). */
   private mineSig = -1;
@@ -633,11 +651,22 @@ export class StructureRenderer {
     const base = footprintBase(this.sim, s.tx, s.tz, s.w, s.h);
     const root = new THREE.Group();
     root.position.set(cx, base, cz);
-    const mesh = new THREE.Mesh(bodyGeometry(s.kind, s.owner), this.bodyMat);
+    const fine = this.detailed(s.kind === 'tower' || s.kind === 'guntower' ? s.kind : `b:${s.kind}`);
+    const paint = fine ? detailMaterial({ team: TEAM_COLORS[s.owner] ?? 0xaaaaaa, side: s.kind === 'tower' ? THREE.DoubleSide : THREE.FrontSide }) : this.bodyMat;
+    const lods: Dressed[] = [];
+    const dress = (m: THREE.Mesh, name: string): void => {
+      const d = this.detailed(name);
+      if (d) lods.push({ mesh: m, full: d[0], light: d[1] });
+    };
+    const mesh = new THREE.Mesh(fine ? fine[1] : bodyGeometry(s.kind, s.owner), paint);
+    if (fine) lods.push({ mesh, full: fine[0], light: fine[1] });
     mesh.castShadow = mesh.receiveShadow = true;
     root.add(mesh);
 
-    if (s.kind === 'house') {
+    // (The detailed models have their own windows and fire.)
+    if (fine && (s.kind === 'house' || s.kind === 'hq' || s.kind === 'hub')) {
+      mesh.rotation.y = 0;
+    } else if (s.kind === 'house') {
       const win = new THREE.Mesh(this.windowGeo, this.windowMaterial);
       win.position.set(0, 0.75, 0);
       root.add(win);
@@ -678,8 +707,9 @@ export class StructureRenderer {
       head.position.set(0, 3.05, 0);
       const housing = new THREE.Mesh(
         cached('searchhead', () => merge([cylinder(0.32, 0.38, 0.55, 0, 0, 0, COLORS.metal, 10, { rx: Math.PI / 2 })])),
-        this.bodyMat,
+        paint,
       );
+      dress(housing, 'searchhead');
       const lens = new THREE.Mesh(new THREE.CircleGeometry(0.3, 12), this.lampMaterial);
       lens.position.z = 0.28;
       const halo = new THREE.Sprite(this.haloMat);
@@ -704,8 +734,9 @@ export class StructureRenderer {
             box(0.05, 0.12, 0.22, 0, -0.04, -0.32, 0x2a2a28),
           ]),
         ),
-        this.bodyMat,
+        paint,
       );
+      dress(gun, 'towergun');
       gun.position.set(0, 3.5, 0);
       gun.rotation.y = s.aim;
       gun.castShadow = true;
@@ -720,6 +751,41 @@ export class StructureRenderer {
     }
     this.group.add(root);
     this.objects.set(s.id, root);
+    if (lods.length) {
+      this.dressed.set(s.id, lods);
+      for (const d of lods) d.mesh.geometry = d.light;
+    }
+  }
+
+  private detailed(name: string): [THREE.BufferGeometry, THREE.BufferGeometry] | null {
+    const full = this.models?.get(`${name}:0`);
+    const light = this.models?.get(`${name}:1`);
+    return full && light ? [full, light] : null;
+  }
+
+  /** The detailed models are ready: swap every building over to them. */
+  dress(models: Models): void {
+    this.models = models;
+    for (const id of [...this.objects.keys()]) {
+      this.remove(id);
+      const s = this.sim.structureById(id);
+      if (s) this.add(s);
+    }
+    this.rebuildWalls();
+  }
+
+  /** Pick the full or light version of each building for this view. */
+  lod(view: LodView): void {
+    for (const [id, list] of this.dressed) {
+      const p = this.objects.get(id)!.position;
+      const px = view.scale(p.x, p.y + 1, p.z);
+      for (const d of list) {
+        // A little slack, so nothing flips back and forth.
+        const near = d.mesh.geometry === d.full ? px > NEAR * 0.92 : px > NEAR;
+        d.mesh.geometry = near ? d.full : d.light;
+      }
+    }
+    for (const f of this.lineFields.values()) f.update(view);
   }
 
   private badgeGeo = new THREE.ConeGeometry(0.16, 0.14, 3).rotateX(Math.PI);
@@ -729,6 +795,7 @@ export class StructureRenderer {
     const o = this.objects.get(id);
     if (!o) return;
     this.objects.delete(id);
+    this.dressed.delete(id);
     if (o.parent) o.parent.remove(o);
     const fi = this.floodlights.findIndex((f) => f.id === id);
     if (fi >= 0) {
@@ -769,18 +836,6 @@ export class StructureRenderer {
     }
   }
 
-  /** Hide the plain towers that a detailed model stands in for (null: show them all). */
-  standIn(replaced: ((id: number) => boolean) | null): void {
-    if (!replaced && !this.standingIn) return;
-    this.standingIn = replaced !== null;
-    for (const s of this.sim.structures) {
-      if (s.kind !== 'tower' && s.kind !== 'guntower') continue;
-      const body = this.objects.get(s.id)?.children[0];
-      if (body) body.visible = !replaced?.(s.id);
-    }
-  }
-  private standingIn = false;
-
   /** World position of a gun tower's gun (for cameras). */
   gunPosition(id: number, out: THREE.Vector3): THREE.Vector3 | null {
     const g = this.guns.find((m) => m.id === id);
@@ -797,6 +852,10 @@ export class StructureRenderer {
 
   private rebuildWalls(): void {
     this.wallsDirty = false;
+    if (this.models) {
+      for (const kind of LINE_KINDS) this.layLines(kind);
+      return;
+    }
     const m4 = new THREE.Matrix4();
     for (const kind of LINE_KINDS) {
       const old = this.lineMeshes.get(kind);
@@ -820,6 +879,54 @@ export class StructureRenderer {
       this.lineMeshes.set(kind, mesh);
       this.group.add(mesh);
     }
+  }
+
+  /** Detailed walls, ditches, mines and wire: each tile gets the model that joins up with its neighbours. */
+  private layLines(kind: StructureKind): void {
+    const plain = this.lineMeshes.get(kind);
+    if (plain) {
+      this.group.remove(plain);
+      plain.dispose();
+      this.lineMeshes.delete(kind);
+    }
+    const tiles = this.sim.structures.filter((s) => s.kind === kind && this.visibleLine(s));
+    let field = this.lineFields.get(kind);
+    if (!field) {
+      if (!tiles.length) return;
+      const shaped = SHAPED.includes(kind);
+      const get = (n: string): [THREE.BufferGeometry, THREE.BufferGeometry] => {
+        const full = this.models!.get(`${n}:0`)!;
+        return [full, this.models!.get(`${n}:1`) ?? full];
+      };
+      const models = shaped ? LINE_SHAPES.map((_, i) => get(`l:${kind}${i}`)) : [get(`b:${kind}`)];
+      field = new LodField(models, detailMaterial({}), kind === 'wall' ? 0 : 55, { cast: kind === 'wall' || kind === 'wire' });
+      this.lineFields.set(kind, field);
+      this.group.add(field.group);
+    }
+    const at = new Set(tiles.map((s) => s.tz * 4096 + s.tx));
+    if (kind === 'wall') {
+      // Walls run on into whatever is built flush against them.
+      for (const s of this.sim.structures) {
+        if (s.kind !== 'gate' && s.kind !== 'stairs' && s.kind !== 'ramp') continue;
+        for (let z = 0; z < s.h; z++) for (let x = 0; x < s.w; x++) if (s.kind === 'gate') at.add((s.tz + z) * 4096 + s.tx + x);
+      }
+    }
+    const has = (x: number, z: number): number => (at.has(z * 4096 + x) ? 1 : 0);
+    const q = new THREE.Quaternion();
+    const up = new THREE.Vector3(0, 1, 0);
+    const one = new THREE.Vector3(1, 1, 1);
+    field.set(
+      tiles.map((s): FieldItem => {
+        const mask = has(s.tx, s.tz + 1) | (has(s.tx + 1, s.tz) << 1) | (has(s.tx, s.tz - 1) << 2) | (has(s.tx - 1, s.tz) << 3);
+        let variant = 0;
+        let turn = 0;
+        if (SHAPED.includes(kind)) ({ shape: variant, turn } = lineShape(mask));
+        else if (kind === 'wire') turn = mask & 0b1010 ? 0 : mask & 0b0101 ? 1 : 0;
+        else turn = (s.tx * 7 + s.tz * 3) & 3;
+        const p = new THREE.Vector3(s.tx + 0.5, footprintBase(this.sim, s.tx, s.tz, 1, 1), s.tz + 0.5);
+        return { variant, r: 1.2, matrix: new THREE.Matrix4().compose(p, q.setFromAxisAngle(up, (turn * Math.PI) / 2), one) };
+      }),
+    );
   }
 
   /** Per-frame traps: refresh which enemy mines you know about. (Burning trenches: see GameRenderer's particles.) */

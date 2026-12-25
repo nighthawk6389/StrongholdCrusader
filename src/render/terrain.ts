@@ -2,8 +2,10 @@ import * as THREE from 'three';
 import { Tile, type GameMap } from '../sim/map';
 import { hash2 } from '../sim/rng';
 import { COLORS } from './palette';
-import { NOISE_GLSL } from './detail/materials';
-import { noiseUniform } from './noise';
+import { detailMaterial } from './detail/detailMaterial';
+import { LodField, type FieldItem, type LodView } from './detail/lod';
+import type { Models } from './detail/models';
+import { ACACIAS, BOULDERS, PALMS, RUINS } from './detail/nature';
 import type { GroundSurface } from './ground';
 
 function smooth(e0: number, e1: number, x: number): number {
@@ -215,152 +217,192 @@ outgoingLight = mix(outgoingLight, wSky, wFr * 0.55);
     }
   }
 
+  /** Something better is drawing the water now. */
+  retire(): void {
+    this.group.clear();
+  }
+
   update(time: number, sky: THREE.Color): void {
     this.uniforms.wTime.value = time;
     this.uniforms.wSky.value.copy(sky);
   }
 }
 
-/** Rocks on rock tiles and sparse scrub on sand. All instanced. (Trees are sim objects: see TreeRenderer.) */
-export function buildScatter(map: GameMap, close: { value: number } = { value: 0 }): THREE.Group {
-  const g = new THREE.Group();
-  const m4 = new THREE.Matrix4();
-  const q = new THREE.Quaternion();
-  const e = new THREE.Euler();
-  const s = new THREE.Vector3();
-  const v = new THREE.Vector3();
+/** Rocks on rock tiles, ruins, and sparse scrub on sand. All instanced. (Trees are sim objects: see TreeRenderer.) */
+export class Scatter {
+  readonly group = new THREE.Group();
+  readonly scrub: THREE.InstancedMesh;
+  private rockItems: FieldItem[] = [];
+  private ruinItems: FieldItem[] = [];
+  private plain: THREE.InstancedMesh[] = [];
+  private fields: LodField[] = [];
 
-  type Item = { x: number; z: number; h: number };
-  const rocks: Item[] = [];
-  const scrub: Item[] = [];
-  const ruins: Item[] = [];
-  for (let tz = 0; tz < map.height; tz++) {
-    for (let tx = 0; tx < map.width; tx++) {
-      const t = map.tileAt(tx, tz);
-      const h = hash2(tx, tz, map.seed + 17);
-      if (t === Tile.Rock) rocks.push({ x: tx + 0.5, z: tz + 0.5, h });
-      else if (t === Tile.Ruin) ruins.push({ x: tx + 0.5, z: tz + 0.5, h });
-      else if (t === Tile.Sand && h > 0.988 && map.isWalkableTile(tx, tz) && map.treeAt[map.idx(tx, tz)] < 0) {
-        scrub.push({ x: tx + 0.5, z: tz + 0.5, h });
+  constructor(map: GameMap) {
+    const m4 = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const e = new THREE.Euler();
+    const s = new THREE.Vector3();
+    const v = new THREE.Vector3();
+
+    type Item = { x: number; z: number; h: number };
+    const rocks: Item[] = [];
+    const scrub: Item[] = [];
+    const ruins: Item[] = [];
+    for (let tz = 0; tz < map.height; tz++) {
+      for (let tx = 0; tx < map.width; tx++) {
+        const t = map.tileAt(tx, tz);
+        const h = hash2(tx, tz, map.seed + 17);
+        if (t === Tile.Rock) rocks.push({ x: tx + 0.5, z: tz + 0.5, h });
+        else if (t === Tile.Ruin) ruins.push({ x: tx + 0.5, z: tz + 0.5, h });
+        else if (t === Tile.Sand && h > 0.988 && map.isWalkableTile(tx, tz) && map.treeAt[map.idx(tx, tz)] < 0) {
+          scrub.push({ x: tx + 0.5, z: tz + 0.5, h });
+        }
       }
     }
-  }
 
-  // Boulders: three lumpy shapes, each instance turned, squashed and shaded a little differently, with
-  // a smaller stone beside some of them, half sunk into the ground so outcrops read as one mass.
-  const rockBase = new THREE.Color(COLORS.rockMesh).offsetHSL(map.tint.hue, map.tint.sat, map.tint.light);
-  const rockMat = new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true });
-  // Layered strata and weathering in world space, so neighbouring boulders read as one outcrop.
-  rockMat.onBeforeCompile = (shader) => {
-    shader.uniforms.uClose = close;
-    shader.uniforms.tNoise = noiseUniform;
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vRPos;\nvarying float vRLy;')
-      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvRPos = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;\nvRLy = transformed.y;');
-    shader.fragmentShader = shader.fragmentShader
-      .replace(
-        '#include <common>',
-        `#include <common>
+    // Boulders: three lumpy shapes, each instance turned, squashed and shaded a little differently, with
+    // a smaller stone beside some of them, half sunk into the ground so outcrops read as one mass.
+    const rockBase = new THREE.Color(COLORS.rockMesh).offsetHSL(map.tint.hue, map.tint.sat, map.tint.light);
+    const rockMat = new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true });
+    // Layered strata and weathering in world space, so neighbouring boulders read as one outcrop.
+    rockMat.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vRPos;\nvarying float vRLy;')
+        .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvRPos = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;\nvRLy = transformed.y;');
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
 varying vec3 vRPos;
 varying float vRLy;
-uniform float uClose;
-float rRelief = 0.0;
-float rHash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
-${NOISE_GLSL}`,
-      )
-      .replace(
-        '#include <color_fragment>',
-        `#include <color_fragment>
+float rHash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }`,
+        )
+        .replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
 float band = sin(vRPos.y * 7.0 + sin(vRPos.x * 0.7) * 1.4 + cos(vRPos.z * 0.6) * 1.2);
 diffuseColor.rgb *= 0.9 + 0.1 * band + 0.06 * (rHash(floor(vRPos * 3.0)) - 0.5);
-diffuseColor.rgb *= mix(0.72, 1.06, smoothstep(-0.25, 0.6, vRLy));
-if (uClose > 0.01) {
-  // Up close: rough, layered stone with dark seams, bleached on top, sand caught at the foot.
-  float r1 = dFbm(vRPos * 2.3);
-  float r2 = dFbm(vRPos * vec3(7.0, 13.0, 7.0) + 4.0);
-  float seam = 1.0 - smoothstep(0.0, 0.05, abs(dFbm(vRPos * vec3(1.6, 3.4, 1.6) + 11.0) - 0.5));
-  vec3 rc = diffuseColor.rgb * (0.62 + 0.75 * r1) * (0.75 + 0.5 * r2) * (1.0 - 0.4 * seam);
-  rc = mix(rc, vec3(0.5, 0.37, 0.24), 0.28 + 0.4 * smoothstep(0.1, -0.2, vRLy + (r2 - 0.5) * 0.3));
-  diffuseColor.rgb = mix(diffuseColor.rgb, rc, uClose);
-  rRelief = (r1 * 0.13 + r2 * 0.035 - seam * 0.02) * uClose * (1.0 - smoothstep(0.012, 0.045, length(fwidth(vRPos))));
-}`,
-      )
-      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nif (uClose > 0.01) normal = dBump(-vViewPosition, normal, rRelief);');
-  };
-  rockMat.customProgramCacheKey = () => 'boulders';
-  const shapes = [0, 1, 2].map((variant) => {
-    const geo = new THREE.IcosahedronGeometry(0.7, 1);
-    const a = geo.getAttribute('position') as THREE.BufferAttribute;
-    for (let i = 0; i < a.count; i++) {
-      v.fromBufferAttribute(a, i);
-      // Same jitter for the same corner, so the faces stay joined.
-      const j = hash2(Math.round(v.x * 100), Math.round(v.y * 100) * 31 + Math.round(v.z * 100), 7 + variant * 13);
-      v.multiplyScalar(0.78 + j * 0.42);
-      if (v.y < 0) v.y *= 0.45;
-      a.setXYZ(i, v.x, v.y, v.z);
+diffuseColor.rgb *= mix(0.72, 1.06, smoothstep(-0.25, 0.6, vRLy));`,
+        );
+    };
+    rockMat.customProgramCacheKey = () => 'boulders';
+    const shapes = [0, 1, 2].map((variant) => {
+      const geo = new THREE.IcosahedronGeometry(0.7, 1);
+      const a = geo.getAttribute('position') as THREE.BufferAttribute;
+      for (let i = 0; i < a.count; i++) {
+        v.fromBufferAttribute(a, i);
+        // Same jitter for the same corner, so the faces stay joined.
+        const j = hash2(Math.round(v.x * 100), Math.round(v.y * 100) * 31 + Math.round(v.z * 100), 7 + variant * 13);
+        v.multiplyScalar(0.78 + j * 0.42);
+        if (v.y < 0) v.y *= 0.45;
+        a.setXYZ(i, v.x, v.y, v.z);
+      }
+      geo.computeVertexNormals();
+      return geo;
+    });
+    const all: Item[] = [];
+    for (const r of rocks) {
+      all.push(r);
+      if (r.h > 0.62) all.push({ x: r.x + (r.h - 0.8) * 1.6, z: r.z - (r.h - 0.8) * 1.4, h: 1 - r.h });
     }
-    geo.computeVertexNormals();
-    return geo;
-  });
-  const byShape: Item[][] = [[], [], []];
-  for (const r of rocks) {
-    byShape[Math.floor(r.h * 3) % 3].push(r);
-    if (r.h > 0.62) byShape[Math.floor(r.h * 7) % 3].push({ x: r.x + (r.h - 0.8) * 1.6, z: r.z - (r.h - 0.8) * 1.4, h: 1 - r.h });
-  }
-  const rc = new THREE.Color();
-  byShape.forEach((list, si) => {
-    const mesh = new THREE.InstancedMesh(shapes[si], rockMat, Math.max(1, list.length));
-    mesh.count = list.length;
-    list.forEach((r, i) => {
+    for (const r of all) {
       const k = 0.7 + r.h * 0.8;
       e.set((r.h - 0.5) * 0.5, r.h * 17, (r.h - 0.5) * 0.4);
       q.setFromEuler(e);
       s.set(k * (1 + r.h * 0.25), k * (0.65 + r.h * 0.7), k * (1.15 - r.h * 0.2));
       v.set(r.x + (r.h - 0.5) * 0.3, map.heightAt(r.x, r.z) + 0.08 * k, r.z + (r.h - 0.5) * 0.3);
-      m4.compose(v, q, s);
-      mesh.setMatrixAt(i, m4);
       const t = hash2(Math.floor(r.x * 3), Math.floor(r.z * 3), map.seed + 23);
-      mesh.setColorAt(i, rc.copy(rockBase).offsetHSL((t - 0.5) * 0.025, (t - 0.5) * 0.08, (t - 0.5) * 0.12));
+      this.rockItems.push({
+        variant: Math.floor(r.h * 7) % 3,
+        r: 1.4,
+        matrix: new THREE.Matrix4().compose(v, q, s),
+        color: rockBase.clone().offsetHSL((t - 0.5) * 0.025, (t - 0.5) * 0.08, (t - 0.5) * 0.12),
+      });
+    }
+    shapes.forEach((shape, si) => this.addPlain(shape, rockMat, this.rockItems.filter((i) => i.variant === si)));
+
+    // Ruins: broken concrete wall stumps of uneven height, a few with rebar sticking out.
+    const isRuin = (x: number, z: number): boolean => map.inBounds(x, z) && map.tileAt(x, z) === Tile.Ruin;
+    for (const r of ruins) {
+      e.set(0, (r.h - 0.5) * 0.3, (r.h - 0.5) * 0.12);
+      q.setFromEuler(e);
+      s.set(0.95, 0.5 + r.h * 1.3, 0.95 - r.h * 0.25);
+      v.set(r.x, map.heightAt(r.x, r.z) - 0.05, r.z);
+      const plain = new THREE.Matrix4().compose(v, q, s);
+      // The detailed ones stand in line with their neighbours; at a corner, one each way.
+      const tx = Math.floor(r.x);
+      const tz = Math.floor(r.z);
+      const alongX = isRuin(tx - 1, tz) || isRuin(tx + 1, tz);
+      const alongZ = isRuin(tx, tz - 1) || isRuin(tx, tz + 1);
+      const turns = alongX && alongZ ? [0, 1] : alongZ ? [1] : alongX ? [0] : [Math.floor(r.h * 9) & 1];
+      turns.forEach((turn, i) => {
+        q.setFromEuler(e.set(0, (turn * Math.PI) / 2 + (r.h - 0.5) * 0.06, 0));
+        this.ruinItems.push({
+          variant: Math.floor(r.h * 31 + i) % RUINS,
+          r: 1.6,
+          matrix: new THREE.Matrix4().compose(v, q, s.set(1.02, 0.75 + r.h * 0.95, 1.15)),
+          ...(i === 0 ? { plain } : {}),
+        });
+      });
+    }
+    this.addPlain(
+      new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0),
+      new THREE.MeshLambertMaterial({ color: 0xb8b2a4, flatShading: true }),
+      this.ruinItems.filter((i) => (i as RuinItem).plain).map((i) => ({ ...i, matrix: (i as RuinItem).plain! })),
+    );
+
+    this.scrub = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.28, 0), new THREE.MeshLambertMaterial({ color: 0x7d7a45, flatShading: true }), scrub.length);
+    scrub.forEach((p, i) => {
+      q.setFromEuler(e.set(0, p.h * 900, 0));
+      s.set(1, 0.6, 1);
+      v.set(p.x, map.heightAt(p.x, p.z) + 0.08, p.z);
+      m4.compose(v, q, s);
+      this.scrub.setMatrixAt(i, m4);
     });
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    g.add(mesh);
-  });
+    this.scrub.name = 'scrub';
+    this.group.add(this.scrub);
+  }
 
-  // Ruins: broken concrete wall stumps of uneven height, a few with rebar sticking out.
-  const ruinMesh = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0),
-    new THREE.MeshLambertMaterial({ color: 0xb8b2a4, flatShading: true }),
-    Math.max(1, ruins.length),
-  );
-  ruinMesh.count = ruins.length;
-  ruins.forEach((r, i) => {
-    e.set(0, (r.h - 0.5) * 0.3, (r.h - 0.5) * 0.12);
-    q.setFromEuler(e);
-    s.set(0.95, 0.5 + r.h * 1.3, 0.95 - r.h * 0.25);
-    v.set(r.x, map.heightAt(r.x, r.z) - 0.05, r.z);
-    m4.compose(v, q, s);
-    ruinMesh.setMatrixAt(i, m4);
-  });
-  ruinMesh.castShadow = true;
-  ruinMesh.receiveShadow = true;
-  g.add(ruinMesh);
+  private addPlain(geo: THREE.BufferGeometry, mat: THREE.Material, items: FieldItem[]): void {
+    const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, items.length));
+    mesh.count = items.length;
+    items.forEach((it, i) => {
+      mesh.setMatrixAt(i, it.matrix);
+      if (it.color) mesh.setColorAt(i, it.color);
+    });
+    mesh.castShadow = mesh.receiveShadow = true;
+    this.plain.push(mesh);
+    this.group.add(mesh);
+  }
 
-  const scrubMesh = new THREE.InstancedMesh(
-    new THREE.IcosahedronGeometry(0.28, 0),
-    new THREE.MeshLambertMaterial({ color: 0x7d7a45, flatShading: true }),
-    scrub.length,
-  );
-  scrub.forEach((p, i) => {
-    q.identity();
-    s.set(1, 0.6, 1);
-    v.set(p.x, map.heightAt(p.x, p.z) + 0.08, p.z);
-    m4.compose(v, q, s);
-    scrubMesh.setMatrixAt(i, m4);
-  });
-  scrubMesh.name = 'scrub';
-  g.add(scrubMesh);
-  return g;
+  /** Swap in the detailed boulders, ruins and bushes. */
+  dress(models: Models): void {
+    for (const m of this.plain) {
+      this.group.remove(m);
+      m.geometry.dispose();
+      m.dispose();
+    }
+    this.plain = [];
+    const pairs = (name: string, n: number): [THREE.BufferGeometry, THREE.BufferGeometry][] =>
+      Array.from({ length: n }, (_, i) => [models.get(`${name}${i}:0`)!, models.get(`${name}${i}:1`)!]);
+    const rocks = new LodField(pairs('rock', BOULDERS), detailMaterial({}), 34);
+    rocks.set(this.rockItems);
+    const ruins = new LodField(pairs('ruin', RUINS), detailMaterial({}), 45);
+    ruins.set(this.ruinItems);
+    this.fields.push(rocks, ruins);
+    this.group.add(rocks.group, ruins.group);
+    this.scrub.geometry = models.get('bush:1')!;
+    this.scrub.material = detailMaterial({});
+    this.scrub.castShadow = true;
+  }
+
+  lod(view: LodView): void {
+    for (const f of this.fields) f.update(view);
+  }
+}
+
+interface RuinItem extends FieldItem {
+  plain?: THREE.Matrix4;
 }
 
 /** Palms and acacias driven by the sim tree list; felled trees vanish. */
@@ -370,6 +412,8 @@ export class TreeRenderer {
   /** Per tree: instance slot within its kind's meshes. */
   private slot: Int32Array;
   private zero = new THREE.Matrix4().makeScale(0, 0, 0);
+  private items: FieldItem[] = [];
+  private field: LodField | null = null;
 
   constructor(private map: GameMap) {
     const palmTrunk = new THREE.CylinderGeometry(0.06, 0.1, 1.8, 5);
@@ -420,6 +464,8 @@ export class TreeRenderer {
       const [trunk, crown] = this.meshes[t.kind];
       trunk.setMatrixAt(s, m4);
       crown.setMatrixAt(s, m4);
+      const variant = t.kind === 0 ? Math.floor(h * 97) % PALMS : PALMS + (Math.floor(h * 97) % ACACIAS);
+      this.items.push({ variant, r: 2.4, matrix: m4.clone(), color: new THREE.Color().setScalar(0.82 + 0.36 * ((h * 53) % 1)), hidden: t.wood <= 0 });
       if (t.wood <= 0) {
         trunk.setMatrixAt(s, this.zero);
         crown.setMatrixAt(s, this.zero);
@@ -435,5 +481,21 @@ export class TreeRenderer {
     crown.setMatrixAt(this.slot[index], this.zero);
     trunk.instanceMatrix.needsUpdate = true;
     crown.instanceMatrix.needsUpdate = true;
+    this.items[index].hidden = true;
+    this.field?.hide(index);
+  }
+
+  /** Swap in the detailed trees. */
+  dress(models: Models): void {
+    const pairs = (name: string, n: number): [THREE.BufferGeometry, THREE.BufferGeometry][] =>
+      Array.from({ length: n }, (_, i) => [models.get(`${name}${i}:0`)!, models.get(`${name}${i}:1`)!]);
+    for (const m of this.meshes.flat()) this.group.remove(m);
+    this.field = new LodField([...pairs('palm', PALMS), ...pairs('acacia', ACACIAS)], detailMaterial({}), 62);
+    this.field.set(this.items);
+    this.group.add(this.field.group);
+  }
+
+  lod(view: LodView): void {
+    this.field?.update(view);
   }
 }

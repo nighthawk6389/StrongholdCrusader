@@ -190,6 +190,7 @@ export class GroundSurface {
   private lightVersion = -1;
   private lightK = { value: 0 };
   private lightSize: { width: number; height: number };
+  private colors: Record<'gFert' | 'gFertDry' | 'gBed' | 'gWet', { value: THREE.Color }>;
   /** 0..1 while someone is being controlled up close: shared with everything that gets extra detail then. */
   readonly closeUp = { value: 0 };
   /** Close-up sand texture (baked by the close-up view; unused without it). */
@@ -277,6 +278,15 @@ export class GroundSurface {
         );
     };
     this.material.customProgramCacheKey = () => 'ground-' + detail;
+    this.colors = uniforms;
+  }
+
+  /** Quieter, more natural colours around the oases, to go with real grass and clear water. */
+  dress(): void {
+    this.colors.gFert.value.setHex(0x64672f);
+    this.colors.gFertDry.value.setHex(0x9c8750);
+    this.colors.gBed.value.setHex(0x5e5638);
+    this.colors.gWet.value.setHex(0x8a7248);
   }
 
   /**

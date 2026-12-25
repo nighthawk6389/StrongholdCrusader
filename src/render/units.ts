@@ -5,6 +5,8 @@ import { CARRY_LOG, MAX_UNITS } from '../sim/units';
 import { Res, type StructureKind } from '../sim/structures';
 import { box, cylinder, merge, sphere } from './geometry';
 import { COLORS, COMMANDER_TINT, TEAM_COLORS } from './palette';
+import { detailMaterial } from './detail/detailMaterial';
+import { figureCivilian, figureGear, figureLeg, figureTeam } from './detail/figures';
 
 const HIP_Y = 0.46;
 const HIP_X = 0.085;
@@ -216,6 +218,12 @@ const CARGO_COLORS: Record<number, number> = {
   [CARRY_LOG]: 0x6b4a2b,
 };
 
+/** Turn the triangles round after mirroring a model. */
+function flip(g: THREE.BufferGeometry): void {
+  const a = g.index!.array;
+  for (let i = 0; i < a.length; i += 3) [a[i], a[i + 1]] = [a[i + 1], a[i]];
+}
+
 export interface UnitDrawState {
   alpha: number;
   dt: number;
@@ -225,6 +233,11 @@ export interface UnitDrawState {
   visible: (id: number) => boolean;
   /** Units whose body is drawn elsewhere (the detailed close-up model); rings and health bars stay. */
   skipBody?: (id: number) => boolean;
+  /** Draws vehicles and drones in detail instead of the plain models here. */
+  motor?: {
+    vehicle(id: number, x: number, y: number, z: number, heading: number): void;
+    drone(kind: number, owner: number, m: THREE.Matrix4): void;
+  } | null;
 }
 
 export class UnitRenderer {
@@ -245,6 +258,8 @@ export class UnitRenderer {
   private droneRotor: THREE.InstancedMesh[];
   private shadows: THREE.InstancedMesh;
   private phase = new Float32Array(MAX_UNITS);
+  /** People have the shaped models (high quality). */
+  private shaped = false;
 
   private m = new THREE.Matrix4();
   private local = new THREE.Matrix4();
@@ -264,7 +279,8 @@ export class UnitRenderer {
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
     const cap = MAX_UNITS;
     this.team = new THREE.InstancedMesh(parts.team, mat, cap);
-    this.gear = parts.gear.map((g) => new THREE.InstancedMesh(g, mat, cap));
+    // (The commander shares the rifleman's plain gear; the shaped models give him his own.)
+    this.gear = [...parts.gear, parts.gear[0]].map((g) => new THREE.InstancedMesh(g, mat, cap));
     this.legL = new THREE.InstancedMesh(parts.leg, mat, cap);
     this.legR = new THREE.InstancedMesh(parts.leg, mat, cap);
     for (const im of [this.team, ...this.gear, this.legL, this.legR]) {
@@ -363,8 +379,28 @@ export class UnitRenderer {
     this.vehicleTeam = vehicleTeamParts().map(vmesh);
   }
 
+  /** Swap the blocky people for shaped ones. */
+  dress(): void {
+    this.shaped = true;
+    const mat = detailMaterial({ local: true });
+    const set = (im: THREE.InstancedMesh, g: THREE.BufferGeometry): void => {
+      im.geometry = g;
+      im.material = mat;
+      im.receiveShadow = true;
+    };
+    const civ = figureCivilian();
+    const leg = figureLeg();
+    set(this.team, figureTeam());
+    figureGear().forEach((g, i) => set(this.gear[i], g));
+    set(this.legL, leg);
+    set(this.legR, leg.clone().scale(-1, 1, 1));
+    flip(this.legR.geometry);
+    set(this.civShirt, civ.shirt);
+    set(this.civHead, civ.head);
+  }
+
   /** Draw a drone; returns false when this unit isn't one. */
-  private drawDrone(i: number, x: number, y: number, z: number, heading: number, dt: number, counts: number[]): boolean {
+  private drawDrone(i: number, x: number, y: number, z: number, heading: number, dt: number, counts: number[], motor: UnitDrawState['motor']): boolean {
     const u = this.sim.units;
     const kind = u.kind[i];
     const v = kind === UnitKind.ReconDrone ? 0 : kind === UnitKind.StrikeDrone ? 1 : -1;
@@ -383,8 +419,11 @@ export class UnitRenderer {
     this.pos.set(x, y + hover, z);
     this.scl.set(1.3, 1.3, 1.3);
     this.m.compose(this.pos, this.quat, this.scl);
-    this.droneBody[v].setMatrixAt(k, this.m);
-    this.droneBody[v].setColorAt(k, this.col.setHex(TEAM_COLORS[u.owner[i]] ?? 0xffffff));
+    if (motor) motor.drone(v, u.owner[i], this.m);
+    else {
+      this.droneBody[v].setMatrixAt(k, this.m);
+      this.droneBody[v].setColorAt(k, this.col.setHex(TEAM_COLORS[u.owner[i]] ?? 0xffffff));
+    }
     this.droneRotor[v].setMatrixAt(k, this.m);
     this.pos.set(x, this.sim.map.heightAt(x, z) + 0.04, z);
     const s = Math.max(0.5, 1.3 - (y - this.sim.map.heightAt(x, z)) * 0.08);
@@ -406,7 +445,7 @@ export class UnitRenderer {
   update(s: UnitDrawState): void {
     const u = this.sim.units;
     const map = this.sim.map;
-    const gearN = [0, 0, 0, 0, 0, 0];
+    const gearN = [0, 0, 0, 0, 0, 0, 0];
     let n = 0; // soldiers
     let c = 0; // civilians
     let legs = 0;
@@ -437,7 +476,8 @@ export class UnitRenderer {
       const k = isCmd ? 1.15 : isCiv ? 0.95 : 1;
       if (UNIT_TYPES[kind].vehicle) {
         const v = VEHICLE_VARIANT[kind] ?? 0;
-        if (vehicles[v] < 128) {
+        if (s.motor) s.motor.vehicle(i, x, y, z, heading);
+        else if (vehicles[v] < 128) {
           this.pos.set(x, y, z);
           this.quat.setFromAxisAngle(this.yAxis, heading);
           this.m.compose(this.pos, this.quat, this.scl.set(1, 1, 1));
@@ -466,7 +506,7 @@ export class UnitRenderer {
         continue;
       }
       if (UNIT_TYPES[kind].fly) {
-        this.drawDrone(i, x, y, z, heading, s.dt, drones);
+        this.drawDrone(i, x, y, z, heading, s.dt, drones, s.motor);
         const selected = s.selected.has(i);
         const ground = map.heightAt(x, z);
         if (selected) {
@@ -510,7 +550,7 @@ export class UnitRenderer {
         }
       } else if (body) {
         this.team.setMatrixAt(n, this.m);
-        const g = GEAR_VARIANT[kind] ?? 0;
+        const g = isCmd && this.shaped ? 6 : (GEAR_VARIANT[kind] ?? 0);
         this.gear[g].setMatrixAt(gearN[g]++, this.m);
         this.team.setColorAt(n, this.col.setHex(isCmd ? COMMANDER_TINT[owner] : TEAM_COLORS[owner] ?? 0xffffff));
         if (kind === UnitKind.Operator) this.col.multiplyScalar(0.45), this.team.setColorAt(n, this.col);
@@ -567,7 +607,7 @@ export class UnitRenderer {
       });
     }
     this.droneBody.forEach((im, v) => {
-      im.count = drones[v];
+      im.count = s.motor ? 0 : drones[v];
       im.instanceMatrix.needsUpdate = true;
       if (im.instanceColor) im.instanceColor.needsUpdate = true;
     });

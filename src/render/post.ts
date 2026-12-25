@@ -34,17 +34,21 @@ uniform float radius;
 ${DEPTH_GLSL}
 const float PI = 3.14159265;
 vec3 viewAt(vec2 uv, float z) { return vec3((uv * 2.0 - 1.0) * tanHalf * z, -z); }
+// (Half-resolution pixels sit on the corners between depth pixels: use real pixel centres, or rounding
+// decides which neighbour is read and leaves faint bands.)
+vec2 snap(vec2 uv) { return (floor(uv / texel) + 0.5) * texel; }
 void main() {
-  float z = zAt(vUv);
+  vec2 at = snap(vUv + texel * 0.25);
+  float z = zAt(at);
   if (z > far * 0.6) { gl_FragColor = vec4(1.0, z, 0.0, 1.0); return; }
-  vec3 P = viewAt(vUv, z);
+  vec3 P = viewAt(at, z);
   // Surface direction from whichever neighbour on each side is closer in depth.
-  float zl = zAt(vUv - vec2(texel.x, 0.0));
-  float zr = zAt(vUv + vec2(texel.x, 0.0));
-  float zd = zAt(vUv - vec2(0.0, texel.y));
-  float zu = zAt(vUv + vec2(0.0, texel.y));
-  vec3 dx = abs(zl - z) < abs(zr - z) ? P - viewAt(vUv - vec2(texel.x, 0.0), zl) : viewAt(vUv + vec2(texel.x, 0.0), zr) - P;
-  vec3 dy = abs(zd - z) < abs(zu - z) ? P - viewAt(vUv - vec2(0.0, texel.y), zd) : viewAt(vUv + vec2(0.0, texel.y), zu) - P;
+  float zl = zAt(at - vec2(texel.x, 0.0));
+  float zr = zAt(at + vec2(texel.x, 0.0));
+  float zd = zAt(at - vec2(0.0, texel.y));
+  float zu = zAt(at + vec2(0.0, texel.y));
+  vec3 dx = abs(zl - z) < abs(zr - z) ? P - viewAt(at - vec2(texel.x, 0.0), zl) : viewAt(at + vec2(texel.x, 0.0), zr) - P;
+  vec3 dy = abs(zd - z) < abs(zu - z) ? P - viewAt(at - vec2(0.0, texel.y), zd) : viewAt(at + vec2(0.0, texel.y), zu) - P;
   vec3 N = normalize(cross(dx, dy));
   vec3 V = normalize(-P);
   // A 4x4 pattern of directions and offsets, which the blur afterwards averages out exactly.
@@ -68,7 +72,7 @@ void main() {
       float t = (float(k) + jitter + 0.25) / float(STEPS);
       vec2 o = w * reach * t * t + w * texel * 1.5;
       for (int side = 0; side < 2; side++) {
-        vec2 uv = vUv + (side == 0 ? -o : o);
+        vec2 uv = snap(at + (side == 0 ? -o : o));
         vec3 d = viewAt(uv, zAt(uv)) - P;
         float l = length(d);
         float c = mix(-1.0, dot(d, V) / l, clamp(1.6 - 1.6 * l / radius, 0.0, 1.0));

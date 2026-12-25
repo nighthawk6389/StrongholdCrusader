@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { FortMat } from './materials';
 import { crease, noise3, sculpt, softBox } from './sdf';
+import { Surface } from './surfaces';
 
 /**
  * Close-up fortifications, in game units. The wall parts are add-ons that cover the exposed faces of the
@@ -10,6 +10,8 @@ import { crease, noise3, sculpt, softBox } from './sdf';
  */
 
 type Geo = THREE.BufferGeometry;
+
+const FortMat = { Concrete: Surface.Cast, Steel: Surface.Paint, Burlap: Surface.Canvas, Wood: Surface.Wood, Sheet: Surface.Sheet, Flag: Surface.Flag } as const;
 
 const CONCRETE = 0xb3a893;
 const CONCRETE_DARK = 0x978c7a;
@@ -154,7 +156,7 @@ export function buildCoping(variant: number): Geo {
 }
 
 /** One filled sandbag lying along x, centred on its underside. */
-export function buildBag(variant: number): Geo {
+export function buildBag(variant: number, cell = 0.029): Geo {
   const s = variant * 5.7 + 1;
   const W = 0.17;
   const H = 0.062;
@@ -172,7 +174,7 @@ export function buildBag(variant: number): Geo {
     },
     [-0.2, -0.02, -0.13],
     [0.2, 0.15, 0.13],
-    0.029,
+    cell,
   );
   return finish(g, FortMat.Burlap, [0xa8946a, 0x9c8a63, 0xb09c74][variant % 3]);
 }
@@ -193,7 +195,7 @@ function bar(a: [number, number, number], b: [number, number, number], r: number
   return g.translate((A.x + B.x) / 2, (A.y + B.y) / 2, (A.z + B.z) / 2);
 }
 
-/** Watchtower (or gun tower) without its sandbags; those are drawn from `towerBags`. */
+/** Watchtower (or gun tower), sandbags and all. */
 export function buildTower(gun: boolean): Geo {
   const P: Geo[] = [];
   const con = (g: Geo, dark = false, wear = 0): void => void P.push(finish(g, FortMat.Concrete, dark ? CONCRETE_DARK : CONCRETE, wear));
@@ -296,6 +298,15 @@ export function buildTower(gun: boolean): Geo {
     for (const [x, z, r] of [[-0.45, 0.4, 0.3], [-0.42, 0.2, -0.1], [0.5, -0.45, 0.7]]) P.push(finish(at(softBox(0.24, 0.17, 0.13, 0.012), x, 2.835, z, 0, r), FortMat.Steel, 0x565c3c));
     flag(P, 0.72, 2.75, -0.72);
   }
+  const bags = Array.from({ length: BAGS }, (_, i) => buildBag(i, 0.047));
+  for (const b of towerBags()) {
+    if (gun && b.y < 1) continue;
+    const g = bags[b.v].clone();
+    const shade = 0.72 + 0.5 * noise3(b.x * 7.1, b.y * 9, b.z * 7.1);
+    const col = g.getAttribute('color').array as Float32Array;
+    for (let i = 0; i < col.length; i++) col[i] *= shade;
+    P.push(at(g, 0, 0, 0, 0, 0, b.rz).rotateY(b.ry).translate(b.x, b.y, b.z));
+  }
   return merged(P);
 }
 
@@ -337,7 +348,7 @@ function course(out: BagSpot[], side: number, half: number, z: number, y: number
 }
 
 /** Where a tower's sandbags lie: the parapet, and a breastwork round part of the foot. */
-export function towerBags(): BagSpot[] {
+function towerBags(): BagSpot[] {
   const out: BagSpot[] = [];
   for (let s = 0; s < 4; s++) course(out, s, 0.98, 0.9, 2.745, 6, 4, 3);
   course(out, 2, 0.95, 0.93, 0.0, 6, 3, 11);

@@ -1,14 +1,35 @@
 import * as THREE from 'three';
+import type { StructureKind } from '../../sim/structures';
+import { BUILDING_KINDS, buildBuilding } from './buildings';
 import { BAGS, buildBag, buildCoping, buildPanel, buildTower, COPINGS, PANELS } from './fortModel';
+import { buildFarTower, buildLine, buildSearchHead, buildTowerGun, LINE_SHAPES, SHAPED } from './lines';
+import { ACACIAS, BOULDERS, buildAcacia, buildBoulder, buildBush, buildGrass, buildPalm, buildReeds, buildRuin, GRASSES, PALMS, RUINS } from './nature';
 import { buildGear, merged, soldierSteps } from './soldierModel';
+import { buildVehiclePart, VEHICLE_PARTS } from './vehicles';
 
-/** Everything the close-up view needs, built from code. The soldiers take longest, so they come last. */
-export const MODEL_NAMES = [
-  ...Array.from({ length: PANELS }, (_, i) => `panel${i}`),
-  ...Array.from({ length: COPINGS }, (_, i) => `coping${i}`),
-  ...Array.from({ length: BAGS }, (_, i) => `bag${i}`),
-  'tower',
-  'guntower',
+const each = (n: number, f: (i: number) => string[]): string[] => Array.from({ length: n }, (_, i) => f(i)).flat();
+const both = (name: string): string[] => [`${name}:0`, `${name}:1`];
+
+/** The detailed world: buildings, defences, vehicles, trees and rocks, each as a full and a light model. */
+export const WORLD_NAMES: string[] = [
+  ...BUILDING_KINDS.flatMap((k) => both(`b:${k}`)),
+  ...SHAPED.flatMap((k) => each(LINE_SHAPES.length, (i) => (k === 'wall' ? [`l:${k}${i}:0`] : both(`l:${k}${i}`)))),
+  ...['tower', 'guntower', 'towergun', 'searchhead'].flatMap(both),
+  ...each(ACACIAS, (i) => both(`acacia${i}`)),
+  ...each(PALMS, (i) => both(`palm${i}`)),
+  ...each(BOULDERS, (i) => both(`rock${i}`)),
+  ...each(RUINS, (i) => both(`ruin${i}`)),
+  ...each(GRASSES, (i) => both(`grass${i}`)),
+  ...both('reeds'),
+  'bush:1',
+  ...VEHICLE_PARTS.flatMap((p) => both(`v:${p}`)),
+];
+
+/** Only needed when you stand among them. The soldiers take longest, so they come last. */
+export const CLOSE_NAMES: string[] = [
+  ...each(PANELS, (i) => [`panel${i}`]),
+  ...each(COPINGS, (i) => [`coping${i}`]),
+  ...each(BAGS, (i) => [`bag${i}`]),
   'gear1',
   'gear2',
   'gear3',
@@ -16,16 +37,30 @@ export const MODEL_NAMES = [
   'gear5',
   'soldierNear',
   'soldierHero',
-] as const;
+];
 
 export function buildModel(name: string): THREE.BufferGeometry {
-  const n = Number(name.slice(-1));
-  if (name.startsWith('panel')) return buildPanel(n);
-  if (name.startsWith('coping')) return buildCoping(n);
-  if (name.startsWith('bag')) return buildBag(n);
-  if (name.startsWith('gear')) return buildGear(n);
-  if (name === 'tower') return buildTower(false);
-  if (name === 'guntower') return buildTower(true);
+  const parts = name.split(':');
+  const lod = Number(parts[parts.length - 1]) as 0 | 1;
+  if (parts[0] === 'b') return buildBuilding(parts[1] as StructureKind, lod);
+  if (parts[0] === 'v') return buildVehiclePart(parts[1], lod);
+  const n = Number(parts[parts[0] === 'l' ? 1 : 0].slice(-1));
+  if (parts[0] === 'l') return buildLine(parts[1].slice(0, -1), n, lod);
+  const is = (s: string): boolean => name.startsWith(s);
+  if (is('towergun')) return buildTowerGun(lod);
+  if (is('tower') || is('guntower')) return lod ? buildFarTower(is('gun')) : buildTower(is('gun'));
+  if (is('searchhead')) return buildSearchHead(lod);
+  if (is('acacia')) return buildAcacia(n, lod);
+  if (is('palm')) return buildPalm(n, lod);
+  if (is('rock')) return buildBoulder(n, lod);
+  if (is('grass')) return buildGrass(n, lod);
+  if (is('reeds')) return buildReeds(lod);
+  if (is('bush')) return buildBush(lod);
+  if (is('ruin')) return buildRuin(n, lod);
+  if (is('panel')) return buildPanel(n);
+  if (is('coping')) return buildCoping(n);
+  if (is('bag')) return buildBag(n);
+  if (is('gear')) return buildGear(n);
   if (name === 'soldierHero') return merged(soldierSteps('hero').map((f) => f()));
   if (name === 'soldierNear') return merged(soldierSteps('near').map((f) => f()));
   throw new Error(`unknown model ${name}`);
@@ -55,37 +90,48 @@ export function unpackModel(d: ModelData): THREE.BufferGeometry {
   return g;
 }
 
+export type Models = Map<string, THREE.BufferGeometry>;
+
 /**
- * Build all models on a worker so the game never stutters; `done` fires once with everything.
- * Without workers (very old browsers) it builds one model per timer tick on the main thread.
+ * Build these models on a worker so the game never stutters, adding them to `out`; `done` fires once
+ * they're all there. Without workers (very old browsers) it builds one per timer tick on the main thread.
+ * Returns a function that gives up.
  */
-export function loadModels(done: (models: Map<string, THREE.BufferGeometry>) => void): void {
-  const out = new Map<string, THREE.BufferGeometry>();
+export function loadModels(names: string[], out: Models, done: () => void): () => void {
+  let left = names.length;
+  let stopped = false;
+  let worker: Worker | null = null;
   const add = (d: ModelData): void => {
+    if (stopped || out.has(d.name)) return;
     out.set(d.name, unpackModel(d));
-    if (out.size === MODEL_NAMES.length) done(out);
+    if (--left > 0) return;
+    worker?.terminate();
+    done();
   };
   const inline = (): void => {
-    const left = MODEL_NAMES.filter((n) => !out.has(n));
+    const todo = names.filter((n) => !out.has(n));
     const next = (): void => {
-      const n = left.shift();
-      if (!n) return;
+      const n = todo.shift();
+      if (!n || stopped) return;
       add(packModel(n));
-      setTimeout(next, 60);
+      setTimeout(next, 30);
     };
     next();
   };
   try {
-    const w = new Worker(new URL('./modelWorker.ts', import.meta.url), { type: 'module' });
-    w.onmessage = (e: MessageEvent<ModelData>) => {
-      add(e.data);
-      if (out.size === MODEL_NAMES.length) w.terminate();
-    };
-    w.onerror = () => {
-      w.terminate();
+    worker = new Worker(new URL('./modelWorker.ts', import.meta.url), { type: 'module' });
+    worker.onmessage = (e: MessageEvent<ModelData>) => add(e.data);
+    worker.onerror = () => {
+      worker?.terminate();
+      worker = null;
       inline();
     };
+    worker.postMessage(names);
   } catch {
     inline();
   }
+  return () => {
+    stopped = true;
+    worker?.terminate();
+  };
 }

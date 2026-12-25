@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { buildBag, buildPanel, buildTower, PANEL_OUT, towerBags, wallBags } from '../src/render/detail/fortModel';
-import { MODEL_NAMES, packModel, unpackModel } from '../src/render/detail/models';
+import { buildBag, buildPanel, buildTower, PANEL_OUT, wallBags } from '../src/render/detail/fortModel';
+import { CLOSE_NAMES, packModel, unpackModel } from '../src/render/detail/models';
 import { sculpt, softBox } from '../src/render/detail/sdf';
 import { BONES, SOLDIER_SCALE } from '../src/render/detail/soldierModel';
 import { SoldierRig, type SoldierPose } from '../src/render/detail/soldierRig';
@@ -79,14 +79,12 @@ describe('close-up models', () => {
       const b = t.boundingBox!;
       expect(Math.max(b.max.x, -b.min.x, b.max.z, -b.min.z)).toBeLessThan(1.45);
     }
-    // Sandbags sit on the deck, leaving room to stand behind them.
-    for (const b of towerBags().filter((s) => s.y > 1)) expect(Math.max(Math.abs(b.x), Math.abs(b.z))).toBeGreaterThan(0.8);
     for (const b of wallBags(5, true)) expect(b.z).toBeGreaterThan(0.35);
     expect(buildBag(0).index!.count / 3).toBeLessThan(700);
   });
 
   it('survives the trip from the worker', () => {
-    for (const name of MODEL_NAMES.filter((n) => !n.startsWith('soldier'))) {
+    for (const name of CLOSE_NAMES.filter((n) => !n.startsWith('soldier'))) {
       const g = unpackModel(packModel(name));
       const p = g.getAttribute('position');
       expect(p.count).toBeGreaterThan(20);
