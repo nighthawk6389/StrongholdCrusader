@@ -56,6 +56,7 @@ export class WaveDirector {
   private spawnWave(sim: Sim): void {
     const wave = this.waves[this.next];
     const map = sim.map;
+    const ids: number[] = [];
     let k = 0;
     for (const g of wave.groups) {
       for (let n = 0; n < g.n; n++, k++) {
@@ -74,10 +75,11 @@ export class WaveDirector {
         const z = Math.floor(t / map.width) + 0.5 + (sim.rng.next() - 0.5) * 0.4;
         const id = sim.spawnUnit(g.kind, this.owner, x, z, -Math.PI / 2);
         if (id < 0) continue;
-        sim.combat.startAssault([id], this.target);
+        ids.push(id);
         this.alive.add(id);
       }
     }
+    sim.combat.startAssault(ids, this.target);
     this.next++;
     sim.emit({ type: 'wave', owner: this.owner, index: this.next, total: this.waves.length, size: k });
   }

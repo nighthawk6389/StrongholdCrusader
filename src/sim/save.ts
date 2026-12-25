@@ -30,6 +30,9 @@ export interface SimSave {
  */
 const SKIP = new Set([
   'sim',
+  // Worked out again from the map.
+  'cover',
+  'whizzed',
   'flow',
   'structById',
   'cellHead',
