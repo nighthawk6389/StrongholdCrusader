@@ -3,6 +3,7 @@ import { Tile, type GameMap } from '../sim/map';
 import { hash2 } from '../sim/rng';
 import { COLORS } from './palette';
 import { NOISE_GLSL } from './detail/materials';
+import { noiseUniform } from './noise';
 import type { GroundSurface } from './ground';
 
 function smooth(e0: number, e1: number, x: number): number {
@@ -252,6 +253,7 @@ export function buildScatter(map: GameMap, close: { value: number } = { value: 0
   // Layered strata and weathering in world space, so neighbouring boulders read as one outcrop.
   rockMat.onBeforeCompile = (shader) => {
     shader.uniforms.uClose = close;
+    shader.uniforms.tNoise = noiseUniform;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vRPos;\nvarying float vRLy;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvRPos = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;\nvRLy = transformed.y;');

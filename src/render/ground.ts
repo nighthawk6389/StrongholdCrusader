@@ -3,6 +3,7 @@ import { Tile, type GameMap } from '../sim/map';
 import type { Structure } from '../sim/structures';
 import { COLORS } from './palette';
 import { SAND_TILE } from './detail/sandTexture';
+import { NOISE_LOOKUP, noiseUniform } from './noise';
 
 /**
  * The ground's look. Each tile's surface (sand, rock, grass, oil, rubble, water bed) goes into a
@@ -17,6 +18,7 @@ import { SAND_TILE } from './detail/sandTexture';
 const WEAR_RES = 2;
 
 const GROUND_PARS = /* glsl */ `
+${NOISE_LOOKUP}
 varying vec3 vGPos;
 uniform sampler2D gSurf;
 uniform sampler2D gWear;
@@ -39,17 +41,7 @@ uniform float gClose;
 uniform sampler2D gGrit;
 vec2 gSlope = vec2(0.0);
 
-float gHash(vec2 p) {
-  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-  p3 += dot(p3, p3.yzx + 33.33);
-  return fract((p3.x + p3.y) * p3.z);
-}
-float gNoise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(mix(gHash(i), gHash(i + vec2(1.0, 0.0)), u.x), mix(gHash(i + vec2(0.0, 1.0)), gHash(i + vec2(1.0, 1.0)), u.x), u.y);
-}
+float gNoise(vec2 p) { return lookNoise(p); }
 float gFbm(vec2 p) {
   float s = 0.0;
   float a = 0.5;
@@ -260,7 +252,7 @@ export class GroundSurface {
     };
     const high = detail === 'high';
     this.material.onBeforeCompile = (shader) => {
-      Object.assign(shader.uniforms, uniforms, { gClose: this.closeUp, gGrit: this.grit });
+      Object.assign(shader.uniforms, uniforms, { gClose: this.closeUp, gGrit: this.grit, tNoise: noiseUniform });
       shader.defines = { ...(shader.defines ?? {}), G_OCT: high ? 4 : 2, SAND_TILE: SAND_TILE.toFixed(1), ...(high ? { G_BUMP: 1 } : {}) };
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vGPos;')

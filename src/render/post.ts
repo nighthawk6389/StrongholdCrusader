@@ -1,128 +1,277 @@
 import * as THREE from 'three';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { FLAG_WAVE, fortTime } from './detail/materials';
-import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 
 /**
- * Final look on high quality: soft ambient occlusion where things meet the ground and each other,
- * glow around lamps, muzzle flashes, fireballs and the sun, then a gentle colour grade and vignette.
- * The scene renders into an HDR, multisampled target; tone mapping happens in the output pass.
+ * Final look on high quality: soft ambient occlusion where things meet the ground and each other, glow
+ * around lamps, muzzle flashes and the sun, then tone mapping, a gentle colour grade and a vignette.
+ *
+ * Built as one small pipeline instead of a chain of generic passes, because full-screen work is what
+ * costs most here:
+ *  - the scene is drawn once, multisampled, keeping its depth; everything else is derived from that
+ *    (occlusion, blur and haze all read the depth, so nothing is ever drawn a second time);
+ *  - occlusion, blur and glow run at half resolution or less;
+ *  - one last pass at full resolution puts it all together, and can also sharpen a picture that was
+ *    drawn at a lower resolution to keep the frame rate up (`scale`).
  */
-const GradeShader = {
-  uniforms: {
-    tDiffuse: { value: null as THREE.Texture | null },
-    vignette: { value: 0.55 },
-    night: { value: 0 },
-  },
-  vertexShader: /* glsl */ `
-    varying vec2 vUv;
-    void main() {
-      vUv = uv;
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-    }`,
-  fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse;
-    uniform float vignette;
-    uniform float night;
-    varying vec2 vUv;
-    void main() {
-      vec3 c = texture2D(tDiffuse, vUv).rgb;
-      // A touch more contrast and colour.
-      c = mix(c, c * c * (3.0 - 2.0 * c), 0.22);
-      float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-      c = mix(vec3(l), c, 1.07 - night * 0.12);
-      // Warm highlights, slightly cool shadows (cooler still at night).
-      c += vec3(0.025, 0.01, -0.02) * smoothstep(0.45, 1.0, l);
-      c += vec3(-0.012, -0.002, 0.018 + night * 0.02) * (1.0 - smoothstep(0.0, 0.35, l));
-      vec2 d = vUv - 0.5;
-      c *= 1.0 - dot(d, d) * vignette;
-      gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
-    }`,
-};
 
-/**
- * Close-up only: a gentle depth of field (distance goes soft; your own shoulder too when you aim) and
- * dusty air that glows toward the sun. Works on the HDR image, so highlights blur into soft discs.
- */
-const LensShader = {
-  uniforms: {
-    tDiffuse: { value: null as THREE.Texture | null },
-    tDepth: { value: null as THREE.Texture | null },
-    near: { value: 0.1 },
-    far: { value: 400 },
-    texel: { value: new THREE.Vector2() },
-    amount: { value: 0 },
-    aim: { value: 0 },
-    haze: { value: 0 },
-    sunDir: { value: new THREE.Vector3(0, 1, 0) },
-    sunColor: { value: new THREE.Color() },
-    invProj: { value: new THREE.Matrix4() },
-    camWorld: { value: new THREE.Matrix4() },
-  },
-  vertexShader: /* glsl */ `
-    varying vec2 vUv;
-    void main() {
-      vUv = uv;
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-    }`,
-  fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse;
-    uniform sampler2D tDepth;
-    uniform float near;
-    uniform float far;
-    uniform vec2 texel;
-    uniform float amount;
-    uniform float aim;
-    uniform float haze;
-    uniform vec3 sunDir;
-    uniform vec3 sunColor;
-    uniform mat4 invProj;
-    uniform mat4 camWorld;
-    varying vec2 vUv;
-    float dist(vec2 uv) {
-      float d = texture2D(tDepth, uv).x;
-      return near * far / (far - d * (far - near));
-    }
-    /** Blur radius 0..1 at a distance. */
-    float soft(float z) {
-      // The sky stays crisp (stars would turn into discs).
-      float bg = smoothstep(16.0, 85.0, z) * 0.75 * step(z, far * 0.97);
-      float fg = (1.0 - smoothstep(0.7, 1.9, z)) * aim;
-      return max(bg, fg);
-    }
-    void main() {
-      vec4 mid = texture2D(tDiffuse, vUv);
-      float z = dist(vUv);
-      float r = soft(z) * amount;
-      vec3 sum = mid.rgb;
-      float w = 1.0;
-      if (r > 0.04) {
-        // Radius in pixels of a 720-line picture.
-        float px = r * 4.2 / (720.0 * texel.y);
-        for (int i = 1; i < 20; i++) {
-          float a = float(i) * 2.39996;
-          vec2 o = vec2(cos(a), sin(a)) * sqrt(float(i) / 19.0) * px * texel;
-          float sz = dist(vUv + o);
-          // Sharp things in front must not smear into the background.
-          float k = sz < z * 0.8 ? soft(sz) * amount : 1.0;
-          sum += min(texture2D(tDiffuse, vUv + o).rgb, vec3(12.0)) * k;
-          w += k;
-        }
+const QUAD_VERTEX = /* glsl */ `
+varying vec2 vUv;
+void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
+
+const DEPTH_GLSL = /* glsl */ `
+uniform sampler2D tDepth;
+uniform float near;
+uniform float far;
+float toZ(float d) { return near * far / (far - d * (far - near)); }
+float zAt(vec2 uv) { return toZ(textureLod(tDepth, uv, 0.0).x); }
+`;
+
+/** Ground-truth style ambient occlusion from the depth alone; r = light left over, g = distance. */
+const AO_FRAGMENT = /* glsl */ `
+varying vec2 vUv;
+uniform vec2 texel;     // one full-resolution pixel
+uniform vec2 tanHalf;   // half the view's width and height at distance 1
+uniform float radius;
+${DEPTH_GLSL}
+const float PI = 3.14159265;
+vec3 viewAt(vec2 uv, float z) { return vec3((uv * 2.0 - 1.0) * tanHalf * z, -z); }
+void main() {
+  float z = zAt(vUv);
+  if (z > far * 0.6) { gl_FragColor = vec4(1.0, z, 0.0, 1.0); return; }
+  vec3 P = viewAt(vUv, z);
+  // Surface direction from whichever neighbour on each side is closer in depth.
+  float zl = zAt(vUv - vec2(texel.x, 0.0));
+  float zr = zAt(vUv + vec2(texel.x, 0.0));
+  float zd = zAt(vUv - vec2(0.0, texel.y));
+  float zu = zAt(vUv + vec2(0.0, texel.y));
+  vec3 dx = abs(zl - z) < abs(zr - z) ? P - viewAt(vUv - vec2(texel.x, 0.0), zl) : viewAt(vUv + vec2(texel.x, 0.0), zr) - P;
+  vec3 dy = abs(zd - z) < abs(zu - z) ? P - viewAt(vUv - vec2(0.0, texel.y), zd) : viewAt(vUv + vec2(0.0, texel.y), zu) - P;
+  vec3 N = normalize(cross(dx, dy));
+  vec3 V = normalize(-P);
+  // A 4x4 pattern of directions and offsets, which the blur afterwards averages out exactly.
+  ivec2 px = ivec2(gl_FragCoord.xy);
+  float spin = float((((px.x + px.y) & 3) << 2) + (px.x & 3)) / 16.0;
+  float jitter = float((px.y - px.x) & 3) / 4.0;
+  vec2 reach = min(vec2(0.22), radius / (z * tanHalf * 2.0));
+  float ao = 0.0;
+  for (int s = 0; s < SLICES; s++) {
+    float phi = (float(s) + spin) * PI / float(SLICES);
+    vec2 w = vec2(cos(phi), sin(phi));
+    vec3 dirV = vec3(w, 0.0);
+    vec3 ortho = dirV - dot(dirV, V) * V;
+    vec3 axis = normalize(cross(ortho, V));
+    vec3 pn = N - axis * dot(N, axis);
+    float len = length(pn) + 1e-5;
+    float cosN = clamp(dot(pn, V) / len, 0.0, 1.0);
+    float n = sign(dot(ortho, pn)) * acos(cosN);
+    vec2 hor = vec2(-1.0);
+    for (int k = 0; k < STEPS; k++) {
+      float t = (float(k) + jitter + 0.25) / float(STEPS);
+      vec2 o = w * reach * t * t + w * texel * 1.5;
+      for (int side = 0; side < 2; side++) {
+        vec2 uv = vUv + (side == 0 ? -o : o);
+        vec3 d = viewAt(uv, zAt(uv)) - P;
+        float l = length(d);
+        float c = mix(-1.0, dot(d, V) / l, clamp(1.6 - 1.6 * l / radius, 0.0, 1.0));
+        if (side == 0) hor.x = max(hor.x, c);
+        else hor.y = max(hor.y, c);
       }
-      vec3 c = sum / w;
-      vec4 v = invProj * vec4(vUv * 2.0 - 1.0, 0.5, 1.0);
-      vec3 dir = normalize(mat3(camWorld) * (v.xyz / v.w));
-      float s = max(dot(dir, sunDir), 0.0);
-      float air = 1.0 - exp(-min(z, 160.0) * 0.011);
-      // (The sky has its own glow round the sun. Keep this subtle: enemies out there must stay visible.)
-      c += sunColor * air * haze * (0.015 + 0.05 * pow(s, 4.0) + 0.06 * pow(s, 24.0)) * step(z, far * 0.97);
-      gl_FragColor = vec4(c, mid.a);
-    }`,
-};
+    }
+    float h0 = n + max(-acos(hor.x) - n, -PI * 0.5);
+    float h1 = n + min(acos(hor.y) - n, PI * 0.5);
+    ao += len * 0.25 * (2.0 * cosN + 2.0 * (h0 + h1) * sin(n) - cos(2.0 * h0 - n) - cos(2.0 * h1 - n));
+  }
+  gl_FragColor = vec4(clamp(ao / float(SLICES), 0.0, 1.0), z, 0.0, 1.0);
+}`;
+
+/** 4x4 average that doesn't cross edges. */
+const AO_BLUR_FRAGMENT = /* glsl */ `
+varying vec2 vUv;
+uniform sampler2D tAO;
+uniform vec2 texel;
+void main() {
+  vec2 mid = textureLod(tAO, vUv, 0.0).xy;
+  float sum = 0.0;
+  float w = 0.0;
+  for (int y = 0; y < 4; y++) {
+    for (int x = 0; x < 4; x++) {
+      vec2 s = textureLod(tAO, vUv + (vec2(float(x), float(y)) - 1.5) * texel, 0.0).xy;
+      float k = max(1e-4, 1.0 - abs(s.y - mid.y) / (0.04 * mid.y + 0.05));
+      sum += s.x * k;
+      w += k;
+    }
+  }
+  gl_FragColor = vec4(sum / w, mid.y, 0.0, 1.0);
+}`;
+
+/** How out of focus a distance is, 0..1 (signed: near things negative). */
+const FOCUS_GLSL = /* glsl */ `
+uniform float amount;
+uniform float aim;
+float focusAt(float z) {
+  // The sky stays crisp (stars would turn into discs).
+  float bg = smoothstep(16.0, 85.0, z) * 0.75 * step(z, far * 0.97);
+  float fg = (1.0 - smoothstep(0.7, 1.9, z)) * aim;
+  return (fg > bg ? -fg : bg) * amount;
+}
+`;
+
+/** Half-resolution lens blur: rgb = blurred picture, a = how much of it to use. */
+const BLUR_FRAGMENT = /* glsl */ `
+varying vec2 vUv;
+uniform sampler2D tScene;
+uniform vec2 texel;
+uniform float lines;
+${DEPTH_GLSL}
+${FOCUS_GLSL}
+void main() {
+  float z = zAt(vUv);
+  float own = focusAt(z);
+  float r = abs(own);
+  vec3 sum = min(textureLod(tScene, vUv, 0.0).rgb, vec3(12.0));
+  float w = 1.0;
+  float cover = r;
+  float reach = 4.2 / 720.0 * lines;
+  float px = max(r, aim * amount * 0.6) * reach;
+  if (px > 0.35) {
+    for (int i = 1; i < 20; i++) {
+      float a = float(i) * 2.39996;
+      vec2 o = vec2(cos(a), sin(a)) * sqrt(float(i) / 19.0) * px * texel;
+      float sz = zAt(vUv + o);
+      float f = focusAt(sz);
+      // Sharp things in front must not smear outward; blurred things in front must.
+      float k = sz < z * 0.8 ? abs(f) : r > 0.02 ? 1.0 : 0.0;
+      if (f < 0.0) cover += abs(f) / 19.0 * 1.4;
+      sum += min(textureLod(tScene, vUv + o, 0.0).rgb, vec3(12.0)) * k;
+      w += k;
+    }
+  }
+  gl_FragColor = vec4(sum / w, clamp(cover * 2.2, 0.0, 1.0));
+}`;
+
+/** First glow step: keep what's brighter than the threshold, at half size. */
+const BRIGHT_FRAGMENT = /* glsl */ `
+varying vec2 vUv;
+uniform sampler2D tScene;
+uniform vec2 texel;
+uniform float threshold;
+vec3 tap(vec2 o) {
+  vec3 c = min(textureLod(tScene, vUv + o * texel, 0.0).rgb, vec3(24.0));
+  float l = max(c.r, max(c.g, c.b));
+  // Tame single bright pixels, which would flicker as you move.
+  return c * max(0.0, l - threshold) / max(l, 1e-4) / (1.0 + l * 0.12);
+}
+void main() {
+  gl_FragColor = vec4((tap(vec2(-1.0, -1.0)) + tap(vec2(1.0, -1.0)) + tap(vec2(-1.0, 1.0)) + tap(vec2(1.0, 1.0))) * 0.25, 1.0);
+}`;
+
+const DOWN_FRAGMENT = /* glsl */ `
+varying vec2 vUv;
+uniform sampler2D tMap;
+uniform vec2 texel;
+void main() {
+  vec3 c = texture2D(tMap, vUv).rgb * 4.0;
+  c += texture2D(tMap, vUv + vec2(-1.0, -1.0) * texel).rgb + texture2D(tMap, vUv + vec2(1.0, -1.0) * texel).rgb;
+  c += texture2D(tMap, vUv + vec2(-1.0, 1.0) * texel).rgb + texture2D(tMap, vUv + vec2(1.0, 1.0) * texel).rgb;
+  gl_FragColor = vec4(c / 8.0, 1.0);
+}`;
+
+const UP_FRAGMENT = /* glsl */ `
+varying vec2 vUv;
+uniform sampler2D tMap;
+uniform vec2 texel;
+uniform float weight;
+void main() {
+  vec3 c = vec3(0.0);
+  c += texture2D(tMap, vUv + vec2(-2.0, 0.0) * texel).rgb + texture2D(tMap, vUv + vec2(2.0, 0.0) * texel).rgb;
+  c += texture2D(tMap, vUv + vec2(0.0, -2.0) * texel).rgb + texture2D(tMap, vUv + vec2(0.0, 2.0) * texel).rgb;
+  c += (texture2D(tMap, vUv + vec2(-1.0, -1.0) * texel).rgb + texture2D(tMap, vUv + vec2(1.0, -1.0) * texel).rgb) * 2.0;
+  c += (texture2D(tMap, vUv + vec2(-1.0, 1.0) * texel).rgb + texture2D(tMap, vUv + vec2(1.0, 1.0) * texel).rgb) * 2.0;
+  gl_FragColor = vec4(c / 12.0 * weight, 1.0);
+}`;
+
+/** Everything together, once per screen pixel. */
+const FINAL_FRAGMENT = /* glsl */ `
+varying vec2 vUv;
+uniform sampler2D tScene;
+uniform sampler2D tAO;
+uniform sampler2D tBlur;
+uniform sampler2D tGlow;
+uniform vec2 texel;
+uniform vec2 aoTexel;
+uniform float aoAmount;
+uniform float glow;
+uniform float vignette;
+uniform float night;
+uniform float sharpen;
+uniform float haze;
+uniform float lens;
+uniform vec3 sunDir;
+uniform vec3 sunColor;
+uniform vec2 tanHalf;
+uniform mat4 camWorld;
+${DEPTH_GLSL}
+/** Compress before mixing neighbours, so bright pixels don't dominate. */
+vec3 squash(vec3 c) { return c / (1.0 + max(c.r, max(c.g, c.b))); }
+vec3 unsquash(vec3 c) { return c / max(1e-3, 1.0 - max(c.r, max(c.g, c.b))); }
+void main() {
+  vec3 c = textureLod(tScene, vUv, 0.0).rgb;
+  if (sharpen > 0.0) {
+    // Contrast-adaptive sharpening: brings back edges after drawing at a lower resolution.
+    vec3 m = squash(c);
+    vec3 n = squash(textureLod(tScene, vUv + vec2(0.0, texel.y), 0.0).rgb);
+    vec3 s = squash(textureLod(tScene, vUv - vec2(0.0, texel.y), 0.0).rgb);
+    vec3 e = squash(textureLod(tScene, vUv + vec2(texel.x, 0.0), 0.0).rgb);
+    vec3 w = squash(textureLod(tScene, vUv - vec2(texel.x, 0.0), 0.0).rgb);
+    vec3 lo = min(m, min(min(n, s), min(e, w)));
+    vec3 hi = max(m, max(max(n, s), max(e, w)));
+    vec3 k = -sqrt(clamp(min(lo, 1.0 - hi) / max(hi, 1e-4), 0.0, 1.0)) * sharpen * 0.2;
+    c = unsquash(clamp((m + (n + s + e + w) * k) / (1.0 + 4.0 * k), 0.0, 0.995));
+  }
+  float z = zAt(vUv);
+  if (lens > 0.0) {
+    vec4 b = textureLod(tBlur, vUv, 0.0);
+    c = mix(c, b.rgb, b.a);
+  }
+  // Occlusion was worked out at half size: take the neighbours that belong to this surface.
+  vec2 g = vUv / aoTexel - 0.5;
+  vec2 f = fract(g);
+  vec2 o = (floor(g) + 0.5) * aoTexel;
+  float ao = 0.0;
+  float aw = 0.0;
+  for (int i = 0; i < 4; i++) {
+    vec2 q = vec2(float(i & 1), float(i >> 1));
+    vec2 a = textureLod(tAO, o + q * aoTexel, 0.0).xy;
+    vec2 l = mix(1.0 - f, f, q);
+    float k = l.x * l.y * max(2e-3, 1.0 - abs(a.y - z) / (0.05 * z + 0.05)) + 1e-5;
+    ao += a.x * k;
+    aw += k;
+  }
+  c *= mix(1.0, ao / aw, aoAmount);
+  if (haze > 0.0 && z < far * 0.97) {
+    // Dusty air that glows toward the sun. Subtle: enemies out there must stay visible.
+    vec3 dir = normalize(mat3(camWorld) * vec3((vUv * 2.0 - 1.0) * tanHalf, -1.0));
+    float s = max(dot(dir, sunDir), 0.0);
+    float air = 1.0 - exp(-min(z, 160.0) * 0.011);
+    c += sunColor * air * haze * (0.015 + 0.05 * pow(s, 4.0) + 0.06 * pow(s, 24.0));
+  }
+  c += textureLod(tGlow, vUv, 0.0).rgb * glow;
+  gl_FragColor = vec4(c, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+  c = gl_FragColor.rgb;
+  // A touch more contrast and colour.
+  c = mix(c, c * c * (3.0 - 2.0 * c), 0.22);
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  c = mix(vec3(l), c, 1.07 - night * 0.12);
+  // Warm highlights, slightly cool shadows (cooler still at night).
+  c += vec3(0.025, 0.01, -0.02) * smoothstep(0.45, 1.0, l);
+  c += vec3(-0.012, -0.002, 0.018 + night * 0.02) * (1.0 - smoothstep(0.0, 0.35, l));
+  vec2 d = vUv - 0.5;
+  c *= 1.0 - dot(d, d) * vignette;
+  // A hair of grain hides banding in the sky.
+  c += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0;
+  gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+}`;
 
 /** How strongly the close-up lens applies, and the light it catches. */
 export interface Lens {
@@ -134,99 +283,187 @@ export interface Lens {
   sunColor: THREE.Color;
 }
 
+const GLOW_LEVELS = 5;
+const MIN_SCALE = 0.55;
+
+type Uniforms = Record<string, THREE.IUniform>;
+
 export class PostFx {
-  private composer: EffectComposer;
-  private ao: GTAOPass;
-  private bloom: UnrealBloomPass;
-  private grade: ShaderPass;
-  private lens: ShaderPass;
-  /** AO resolution relative to the drawing buffer (half on high-DPI screens: it's soft anyway). */
-  private aoScale: number;
-  private size = new THREE.Vector2();
+  /** Resolution the scene is drawn at, relative to the screen (see AdaptiveScale). */
+  scale = 1;
+  /** Leave out the lens blur (the slowest machines). */
+  skipBlur = false;
+  private color: THREE.WebGLRenderTarget;
+  private aoRaw: THREE.WebGLRenderTarget;
+  private ao: THREE.WebGLRenderTarget;
+  private blur: THREE.WebGLRenderTarget;
+  private glow: THREE.WebGLRenderTarget[] = [];
+  private aoMat: THREE.ShaderMaterial;
+  private aoBlurMat: THREE.ShaderMaterial;
+  private blurMat: THREE.ShaderMaterial;
+  private brightMat: THREE.ShaderMaterial;
+  private downMat: THREE.ShaderMaterial;
+  private upMat: THREE.ShaderMaterial;
+  private finalMat: THREE.ShaderMaterial;
+  private quad: THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
+  private quadCam = new THREE.Camera();
+  private w = 1;
+  private h = 1;
+  private depth = { tDepth: { value: null as THREE.Texture | null }, near: { value: 0.1 }, far: { value: 400 } };
+  private tanHalf = { value: new THREE.Vector2(1, 1) };
 
   constructor(
     private renderer: THREE.WebGLRenderer,
-    scene: THREE.Scene,
+    private scene: THREE.Scene,
     private camera: THREE.PerspectiveCamera,
   ) {
-    const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
-    this.composer = new EffectComposer(renderer, target);
-    this.composer.addPass(new RenderPass(scene, camera));
+    const rt = (opts: THREE.RenderTargetOptions = {}): THREE.WebGLRenderTarget =>
+      new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false, ...opts });
+    this.color = rt({ depthBuffer: true, samples: 4, depthTexture: new THREE.DepthTexture(1, 1, THREE.UnsignedIntType) });
+    this.aoRaw = rt({ format: THREE.RGFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+    this.ao = this.aoRaw.clone();
+    this.blur = rt();
+    for (let i = 0; i < GLOW_LEVELS; i++) this.glow.push(rt());
+    this.depth.tDepth.value = this.color.depthTexture;
 
-    this.aoScale = renderer.getPixelRatio() > 1.2 ? 0.5 : 1;
-    this.ao = new GTAOPass(scene, camera, 1, 1);
-    this.ao.blendIntensity = 0.85;
-    this.ao.updateGtaoMaterial({ radius: 1.4, distanceExponent: 1.3, thickness: 1.8, scale: 1.25, samples: 12 });
-    this.ao.updatePdMaterial({ radius: 6, rings: 2, samples: 12 });
-    // Billboards and see-through effects (beams, halos, smoke, water, ghosts) must not cast AO.
-    const pass = this.ao as unknown as { _overrideVisibility: () => void; _visibilityCache: THREE.Object3D[] };
-    pass._overrideVisibility = () => {
-      const cache = pass._visibilityCache;
-      scene.traverseVisible((o) => {
-        const m = (o as THREE.Mesh).material as THREE.Material | undefined;
-        const hide =
-          (o as THREE.Points).isPoints ||
-          (o as THREE.Line).isLine ||
-          (o as THREE.Sprite).isSprite ||
-          (m && !Array.isArray(m) && (m.transparent || m.blending === THREE.AdditiveBlending)) ||
-          o.userData.noAO === true;
-        if (hide) cache.push(o);
-      });
-      for (const o of cache) o.visible = false;
-    };
-    const baseSetSize = this.ao.setSize.bind(this.ao);
-    this.ao.setSize = (w: number, h: number) => baseSetSize(Math.max(1, Math.round(w * this.aoScale)), Math.max(1, Math.round(h * this.aoScale)));
-    // This pass also provides the depth for the close-up blur: draw both sides of thin things (canvas,
-    // sheet metal) and wave the flags exactly like the visible picture does.
-    const normals = (this.ao as unknown as { normalMaterial: THREE.MeshNormalMaterial }).normalMaterial;
-    normals.side = THREE.DoubleSide;
-    normals.onBeforeCompile = (shader) => {
-      shader.uniforms.uTime = fortTime;
-      shader.vertexShader = shader.vertexShader
-        .replace('void main() {', `attribute vec2 aMat;\nuniform float uTime;\nvoid main() {`)
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + FLAG_WAVE);
-    };
-    this.composer.addPass(this.ao);
+    const mat = (fragmentShader: string, uniforms: Uniforms, defines: Record<string, number> = {}): THREE.ShaderMaterial =>
+      new THREE.ShaderMaterial({ vertexShader: QUAD_VERTEX, fragmentShader, uniforms, defines, depthTest: false, depthWrite: false, toneMapped: true });
+    const v2 = (): THREE.IUniform => ({ value: new THREE.Vector2() });
+    const scene2 = { value: this.color.texture };
+    this.aoMat = mat(AO_FRAGMENT, { ...this.depth, texel: v2(), tanHalf: this.tanHalf, radius: { value: 1.2 } }, { SLICES: 2, STEPS: 4 });
+    this.aoBlurMat = mat(AO_BLUR_FRAGMENT, { tAO: { value: this.aoRaw.texture }, texel: v2() });
+    this.blurMat = mat(BLUR_FRAGMENT, { ...this.depth, tScene: scene2, texel: v2(), lines: { value: 720 }, amount: { value: 0 }, aim: { value: 0 } });
+    this.brightMat = mat(BRIGHT_FRAGMENT, { tScene: scene2, texel: v2(), threshold: { value: 1.25 } });
+    this.downMat = mat(DOWN_FRAGMENT, { tMap: { value: null }, texel: v2() });
+    this.upMat = mat(UP_FRAGMENT, { tMap: { value: null }, texel: v2(), weight: { value: 1 } });
+    this.upMat.blending = THREE.AdditiveBlending;
+    this.upMat.transparent = true;
+    this.finalMat = mat(FINAL_FRAGMENT, {
+      ...this.depth,
+      tScene: scene2,
+      tAO: { value: this.ao.texture },
+      tBlur: { value: this.blur.texture },
+      tGlow: { value: this.glow[0].texture },
+      texel: v2(),
+      aoTexel: v2(),
+      aoAmount: { value: 1 },
+      glow: { value: 0.3 },
+      vignette: { value: 0.55 },
+      night: { value: 0 },
+      sharpen: { value: 0 },
+      haze: { value: 0 },
+      lens: { value: 0 },
+      sunDir: { value: new THREE.Vector3(0, 1, 0) },
+      sunColor: { value: new THREE.Color() },
+      tanHalf: this.tanHalf,
+      camWorld: { value: new THREE.Matrix4() },
+    });
+    const tri = new THREE.BufferGeometry();
+    tri.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
+    tri.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 2, 0, 0, 2], 2));
+    this.quad = new THREE.Mesh(tri, this.finalMat as THREE.Material);
+    this.quad.frustumCulled = false;
+  }
 
-    this.lens = new ShaderPass(LensShader);
-    this.lens.enabled = false;
-    this.composer.addPass(this.lens);
-
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.3, 0.45, 1.25);
-    this.composer.addPass(this.bloom);
-    this.composer.addPass(new OutputPass());
-    this.grade = new ShaderPass(GradeShader);
-    this.composer.addPass(this.grade);
+  /** The kind of target the scene is drawn into (for compiling shaders ahead of time). */
+  get target(): THREE.WebGLRenderTarget {
+    return this.color;
   }
 
   setSize(w: number, h: number): void {
-    this.composer.setPixelRatio(this.renderer.getPixelRatio());
-    this.composer.setSize(w, h);
+    const pr = this.renderer.getPixelRatio();
+    this.w = Math.max(1, Math.round(w * pr));
+    this.h = Math.max(1, Math.round(h * pr));
+    this.allocate();
+  }
+
+  /** Change the drawing resolution; cheap to call with the same value. */
+  setScale(s: number): void {
+    const v = Math.min(1, Math.max(MIN_SCALE, s));
+    if (Math.abs(v - this.scale) < 0.005) return;
+    this.scale = v;
+    this.allocate();
+  }
+
+  private allocate(): void {
+    const w = Math.max(2, Math.round(this.w * this.scale));
+    const h = Math.max(2, Math.round(this.h * this.scale));
+    this.color.setSize(w, h);
+    const hw = Math.ceil(w / 2);
+    const hh = Math.ceil(h / 2);
+    this.aoRaw.setSize(hw, hh);
+    this.ao.setSize(hw, hh);
+    this.blur.setSize(hw, hh);
+    for (let i = 0; i < GLOW_LEVELS; i++) this.glow[i].setSize(Math.max(1, hw >> i), Math.max(1, hh >> i));
+    const full = (m: THREE.ShaderMaterial, tw = w, th = h): void => void (m.uniforms.texel.value as THREE.Vector2).set(1 / tw, 1 / th);
+    full(this.aoMat);
+    full(this.aoBlurMat, hw, hh);
+    full(this.blurMat);
+    full(this.brightMat);
+    full(this.finalMat);
+    this.blurMat.uniforms.lines.value = h;
+    (this.finalMat.uniforms.aoTexel.value as THREE.Vector2).set(1 / hw, 1 / hh);
+  }
+
+  private draw(mat: THREE.ShaderMaterial, to: THREE.WebGLRenderTarget | null): void {
+    this.quad.material = mat;
+    this.renderer.setRenderTarget(to);
+    this.renderer.render(this.quad, this.quadCam);
   }
 
   /** `night` 0..1: lights glow more after dark, when they're the brightest things around. */
-  render(dt: number, night: number, lens?: Lens): void {
-    this.lens.enabled = !!lens && lens.amount > 0;
-    if (lens && this.lens.enabled) {
-      const u = this.lens.uniforms;
-      const cam = this.camera;
-      u.tDepth.value = (this.ao as unknown as { depthTexture: THREE.Texture }).depthTexture;
-      u.near.value = cam.near;
-      u.far.value = cam.far;
-      const size = this.renderer.getDrawingBufferSize(this.size);
-      (u.texel.value as THREE.Vector2).set(1 / size.x, 1 / size.y);
-      u.amount.value = lens.amount;
-      u.aim.value = lens.aim;
-      u.haze.value = lens.haze * lens.amount;
-      (u.sunDir.value as THREE.Vector3).copy(lens.sunDir);
-      (u.sunColor.value as THREE.Color).copy(lens.sunColor);
-      (u.invProj.value as THREE.Matrix4).copy(cam.projectionMatrixInverse);
-      (u.camWorld.value as THREE.Matrix4).copy(cam.matrixWorld);
+  render(night: number, lens?: Lens): void {
+    const r = this.renderer;
+    const cam = this.camera;
+    this.depth.near.value = cam.near;
+    this.depth.far.value = cam.far;
+    this.tanHalf.value.set(1 / cam.projectionMatrix.elements[0], 1 / cam.projectionMatrix.elements[5]);
+
+    r.setRenderTarget(this.color);
+    r.render(this.scene, cam);
+
+    const autoClear = r.autoClear;
+    r.autoClear = false;
+    this.draw(this.aoMat, this.aoRaw);
+    this.draw(this.aoBlurMat, this.ao);
+
+    const amount = lens?.amount ?? 0;
+    const f = this.finalMat.uniforms;
+    const blur = amount > 0 && !this.skipBlur;
+    if (blur) {
+      this.blurMat.uniforms.amount.value = amount;
+      this.blurMat.uniforms.aim.value = lens!.aim;
+      this.draw(this.blurMat, this.blur);
     }
-    this.bloom.threshold = 1.25 - 0.45 * night;
-    this.bloom.strength = 0.3 + 0.22 * night;
-    this.ao.blendIntensity = 1 - 0.4 * night;
-    this.grade.uniforms.night.value = night;
-    this.composer.render(dt);
+    f.lens.value = blur ? 1 : 0;
+    f.haze.value = (lens?.haze ?? 0) * amount;
+    if (lens) {
+      (f.sunDir.value as THREE.Vector3).copy(lens.sunDir);
+      (f.sunColor.value as THREE.Color).copy(lens.sunColor);
+    }
+    (f.camWorld.value as THREE.Matrix4).copy(cam.matrixWorld);
+
+    this.brightMat.uniforms.threshold.value = 1.25 - 0.45 * night;
+    this.draw(this.brightMat, this.glow[0]);
+    for (let i = 1; i < GLOW_LEVELS; i++) {
+      const from = this.glow[i - 1];
+      this.downMat.uniforms.tMap.value = from.texture;
+      (this.downMat.uniforms.texel.value as THREE.Vector2).set(1 / from.width, 1 / from.height);
+      this.draw(this.downMat, this.glow[i]);
+    }
+    for (let i = GLOW_LEVELS - 1; i > 0; i--) {
+      const from = this.glow[i];
+      this.upMat.uniforms.tMap.value = from.texture;
+      (this.upMat.uniforms.texel.value as THREE.Vector2).set(0.5 / from.width, 0.5 / from.height);
+      this.upMat.uniforms.weight.value = 0.85;
+      this.draw(this.upMat, this.glow[i - 1]);
+    }
+
+    f.glow.value = 0.34 + 0.24 * night;
+    f.aoAmount.value = 1 - 0.4 * night;
+    f.night.value = night;
+    f.sharpen.value = 0.25 + 0.75 * Math.min(1, (1 - this.scale) * 3);
+    this.draw(this.finalMat, null);
+    r.autoClear = autoClear;
   }
 }

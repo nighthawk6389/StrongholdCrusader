@@ -1,21 +1,15 @@
 import * as THREE from 'three';
+import { NOISE_LOOKUP, noiseUniform } from '../noise';
 
 /** Noise shared by the close-up shaders. */
 export const NOISE_GLSL = /* glsl */ `
+${NOISE_LOOKUP}
 float dHash(vec3 p) {
   p = fract(p * vec3(0.1031, 0.1030, 0.0973));
   p += dot(p, p.yxz + 33.33);
   return fract((p.x + p.y) * p.z);
 }
-float dNoise(vec3 p) {
-  vec3 i = floor(p);
-  vec3 f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(mix(dHash(i), dHash(i + vec3(1, 0, 0)), f.x), mix(dHash(i + vec3(0, 1, 0)), dHash(i + vec3(1, 1, 0)), f.x), f.y),
-    mix(mix(dHash(i + vec3(0, 0, 1)), dHash(i + vec3(1, 0, 1)), f.x), mix(dHash(i + vec3(0, 1, 1)), dHash(i + vec3(1, 1, 1)), f.x), f.y),
-    f.z);
-}
+float dNoise(vec3 p) { return lookNoise(p); }
 float dFbm(vec3 p) {
   return dNoise(p) * 0.53 + dNoise(p * 2.07 + 5.1) * 0.27 + dNoise(p * 4.13 + 1.7) * 0.2;
 }
@@ -41,6 +35,7 @@ export function soldierMaterial(team: number, shade = 1): THREE.MeshStandardMate
   const uShade = { value: shade };
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTeam = uTeam;
+    shader.uniforms.tNoise = noiseUniform;
     shader.uniforms.uShade = uShade;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec2 aMat;\nvarying vec2 vMat;\nvarying vec3 vRest;')
@@ -180,6 +175,7 @@ export function fortMaterial(team: number): THREE.MeshStandardMaterial {
   const uTeam = { value: new THREE.Color(team) };
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTeam = uTeam;
+    shader.uniforms.tNoise = noiseUniform;
     shader.uniforms.uTime = fortTime;
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -269,6 +265,7 @@ float fRough = 0.95;
 export function weatherBuildings(mat: THREE.MeshLambertMaterial, close: { value: number }): void {
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uClose = close;
+    shader.uniforms.tNoise = noiseUniform;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vFP;\nvarying vec3 vFN;\nvarying float vFoot;')
       .replace(

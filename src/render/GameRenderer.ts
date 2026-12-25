@@ -99,7 +99,8 @@ export class GameRenderer {
   ) {
     this.renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: quality.antialias,
+      // (With post-processing the scene has its own multisampled target; the screen itself needs none.)
+      antialias: quality.antialias && !quality.post,
       powerPreference: 'high-performance',
     });
     this.renderer.setPixelRatio(quality.pixelRatio);
@@ -246,7 +247,7 @@ export class GameRenderer {
     });
     this.renderer.toneMappingExposure = this.nvg ? 1 + 0.8 * this.dayNight.night : 1;
     if (this.post) {
-      this.post.render(f.dt, this.nvg ? 0 : this.dayNight.night, {
+      this.post.render(this.nvg ? 0 : this.dayNight.night, {
         amount: close,
         aim: this.aimBlur,
         haze: 1 - this.dayNight.night,
