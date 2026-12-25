@@ -223,6 +223,8 @@ export interface UnitDrawState {
   cameraQuat: THREE.Quaternion;
   /** False for enemy units your side can't currently see. */
   visible: (id: number) => boolean;
+  /** Units whose body is drawn elsewhere (the detailed close-up model); rings and health bars stay. */
+  skipBody?: (id: number) => boolean;
 }
 
 export class UnitRenderer {
@@ -490,6 +492,7 @@ export class UnitRenderer {
       this.m.compose(this.pos, this.quat, this.scl);
 
       const owner = u.owner[i];
+      const body = !s.skipBody?.(i);
       if (isCiv) {
         this.civShirt.setMatrixAt(c, this.m);
         this.civHead.setMatrixAt(c, this.m);
@@ -505,7 +508,7 @@ export class UnitRenderer {
           this.cargo.setColorAt(cargo, this.col.setHex(CARGO_COLORS[carry] ?? 0xffffff));
           cargo++;
         }
-      } else {
+      } else if (body) {
         this.team.setMatrixAt(n, this.m);
         const g = GEAR_VARIANT[kind] ?? 0;
         this.gear[g].setMatrixAt(gearN[g]++, this.m);
@@ -514,13 +517,15 @@ export class UnitRenderer {
         n++;
       }
 
-      this.local.makeRotationX(swing).setPosition(-HIP_X, HIP_Y, 0);
-      this.tmp.multiplyMatrices(this.m, this.local);
-      this.legL.setMatrixAt(legs, this.tmp);
-      this.local.makeRotationX(-swing).setPosition(HIP_X, HIP_Y, 0);
-      this.tmp.multiplyMatrices(this.m, this.local);
-      this.legR.setMatrixAt(legs, this.tmp);
-      legs++;
+      if (body) {
+        this.local.makeRotationX(swing).setPosition(-HIP_X, HIP_Y, 0);
+        this.tmp.multiplyMatrices(this.m, this.local);
+        this.legL.setMatrixAt(legs, this.tmp);
+        this.local.makeRotationX(-swing).setPosition(HIP_X, HIP_Y, 0);
+        this.tmp.multiplyMatrices(this.m, this.local);
+        this.legR.setMatrixAt(legs, this.tmp);
+        legs++;
+      }
 
       const selected = s.selected.has(i);
       if (selected) {

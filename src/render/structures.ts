@@ -579,7 +579,7 @@ export class StructureRenderer {
     return g;
   })();
 
-  private bodyMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  readonly bodyMat = new THREE.MeshLambertMaterial({ vertexColors: true });
   private objects = new Map<number, THREE.Object3D>();
   private lineMeshes = new Map<StructureKind, THREE.InstancedMesh>();
   private wallsDirty = true;
@@ -768,6 +768,18 @@ export class StructureRenderer {
       g.gun.rotation.y += d * 0.5;
     }
   }
+
+  /** Hide the plain towers that a detailed model stands in for (null: show them all). */
+  standIn(replaced: ((id: number) => boolean) | null): void {
+    if (!replaced && !this.standingIn) return;
+    this.standingIn = replaced !== null;
+    for (const s of this.sim.structures) {
+      if (s.kind !== 'tower' && s.kind !== 'guntower') continue;
+      const body = this.objects.get(s.id)?.children[0];
+      if (body) body.visible = !replaced?.(s.id);
+    }
+  }
+  private standingIn = false;
 
   /** World position of a gun tower's gun (for cameras). */
   gunPosition(id: number, out: THREE.Vector3): THREE.Vector3 | null {

@@ -9,6 +9,7 @@ import { PlacementGhost, SelectionFrame, StructureRenderer, WallLineGhost } from
 import { buildScatter, buildSkirt, buildTerrain, TreeRenderer, WaterRenderer } from './terrain';
 import { GroundSurface } from './ground';
 import { PostFx } from './post';
+import { CloseUp } from './detail/closeup';
 import { UNIT_TYPES } from '../sim/unitTypes';
 import { UnitRenderer } from './units';
 
@@ -20,6 +21,8 @@ export interface Quality {
   maxFloodlights: number;
   /** Post-processing: ambient occlusion, bloom, colour grade (high quality only, can be switched off). */
   post: boolean;
+  /** Detailed soldiers, walls and ground while controlling someone (high quality only, can be switched off). */
+  closeUp: boolean;
 }
 
 export function detectQuality(): Quality {
@@ -29,9 +32,10 @@ export function detectQuality(): Quality {
   const coarse = matchMedia('(pointer: coarse)').matches;
   const low = forced ? forced === 'low' : coarse || (navigator.hardwareConcurrency ?? 8) <= 4;
   const post = params.get('post') ? params.get('post') === '1' : getSettings().effects;
+  const closeUp = params.get('closeup') ? params.get('closeup') === '1' : getSettings().closeUp;
   return low
-    ? { name: 'low', pixelRatio: Math.min(devicePixelRatio, 1.5), antialias: false, shadows: false, maxFloodlights: 4, post: false }
-    : { name: 'high', pixelRatio: Math.min(devicePixelRatio, 2), antialias: true, shadows: true, maxFloodlights: 8, post };
+    ? { name: 'low', pixelRatio: Math.min(devicePixelRatio, 1.5), antialias: false, shadows: false, maxFloodlights: 4, post: false, closeUp: false }
+    : { name: 'high', pixelRatio: Math.min(devicePixelRatio, 2), antialias: true, shadows: true, maxFloodlights: 8, post, closeUp };
 }
 
 export interface FrameState {
@@ -62,6 +66,8 @@ export class GameRenderer {
   readonly water: WaterRenderer;
   /** High-quality post-processing, or null (plain render). */
   readonly post: PostFx | null;
+  /** The detailed direct-control look, or null when it's off. */
+  readonly closeUp: CloseUp | null;
   readonly structures: StructureRenderer;
   readonly trees: TreeRenderer;
   readonly ghost: PlacementGhost;
@@ -84,6 +90,7 @@ export class GameRenderer {
   /** Sim tick of the last ground-wear pass. */
   private wearTick = 0;
   private clock = 0;
+  private aimBlur = 0;
 
   constructor(
     readonly canvas: HTMLCanvasElement,
@@ -107,7 +114,8 @@ export class GameRenderer {
     this.ground = new GroundSurface(sim.map, quality.name);
     this.terrain = buildTerrain(sim.map, this.ground);
     this.water = new WaterRenderer(sim.map);
-    this.scene.add(this.terrain, buildSkirt(sim.map, this.ground), this.water.group, buildScatter(sim.map));
+    const scatter = buildScatter(sim.map, this.ground.closeUp);
+    this.scene.add(this.terrain, buildSkirt(sim.map, this.ground), this.water.group, scatter);
     this.trees = new TreeRenderer(sim.map);
     this.scene.add(this.trees.group);
     this.structures = new StructureRenderer(sim, quality.maxFloodlights);
@@ -126,6 +134,8 @@ export class GameRenderer {
     this.rts = new RtsCameraRig(sim.map);
     this.ots = new OtsCameraRig(sim.map);
     this.director = new CameraDirector(this.camera);
+    this.closeUp = quality.closeUp ? new CloseUp(sim, this.scene, this.renderer, this.structures, this.ground, scatter.getObjectByName('scrub') as THREE.InstancedMesh, this.camera, quality.post) : null;
+    if (this.closeUp) this.scene.add(this.closeUp.group);
     this.post = quality.post ? new PostFx(this.renderer, this.scene, this.camera) : null;
     this.resize();
   }
@@ -143,19 +153,22 @@ export class GameRenderer {
     this.structures.handle(f.events);
     for (const e of f.events) if (e.type === 'treeFelled') this.trees.fell(e.index);
     const cs = f.controlledStruct >= 0 ? this.sim.structureById(f.controlledStruct) : undefined;
-    this.fx.handle(f.events, f.controlled, cs ? { x: cs.tx + cs.w / 2, z: cs.tz + cs.h / 2 } : null);
+    this.fx.handle(this.closeUp?.adjust(f.events) ?? f.events, f.controlled, cs ? { x: cs.tx + cs.w / 2, z: cs.tz + cs.h / 2 } : null);
     const gdt = f.gameDt ?? f.dt;
     this.fx.update(f.dt, gdt, this.camera);
     this.ambientFx(gdt);
     this.updateGround(f.events);
 
     let fov = 40;
+    // Someone (or something) on the ground is in your hands: use the detailed look.
+    let onGround = false;
     if (f.controlled >= 0 && this.sim.units.isAlive(f.controlled)) {
       const t = UNIT_TYPES[this.sim.units.kind[f.controlled]];
       const p = this.units.unitPosition(f.controlled, f.alpha, this.tmp);
       this.ots.mode = t.fly ? 'drone' : t.vehicle ? 'vehicle' : 'soldier';
       this.ots.update(p, this.eye, this.look);
       fov = this.ots.aiming ? 62 / t.zoom : 62;
+      onGround = !t.fly;
       if (!t.fly && !t.vehicle) {
         // Flashlight from just above the shoulder along the aim direction.
         this.tmp2.copy(p).add(this.ots.forward(this.look.clone()).multiplyScalar(14));
@@ -173,6 +186,7 @@ export class GameRenderer {
       this.ots.mode = 'turret';
       this.ots.update(p, this.eye, this.look);
       fov = this.ots.aiming ? 62 / 2.2 : 62;
+      onGround = true;
       this.dayNight.setFlashlight(false, this.eye, this.look);
     } else {
       this.rts.update(f.dt, this.eye, this.look);
@@ -186,6 +200,10 @@ export class GameRenderer {
       this.nvgEnabled && c >= 0 && this.sim.units.isAlive(c) && UNIT_TYPES[this.sim.units.kind[c]].nightVision >= 0.8 && this.dayNight.night > 0.3;
     this.dayNight.nvg = this.nvg;
     const focus = f.controlled >= 0 ? this.tmp.copy(this.director.look) : this.rts.target;
+    const close = this.closeUp?.k ?? 0;
+    this.dayNight.close = close;
+    // Up close the finer shadow map sits right in front of the camera.
+    if (close > 0) focus.lerp(this.tmp2.copy(this.director.look).sub(this.camera.position).setY(0).normalize().multiplyScalar(12).add(this.camera.position), close);
     this.dayNight.update(this.sim.cycle, focus);
     this.dayNight.followCamera(this.camera.position);
     this.clock += f.dt;
@@ -206,15 +224,36 @@ export class GameRenderer {
     // Aiming a tower's gun yourself: the crew up there would be in your face, so hide them.
     const crewed = (i: number): boolean =>
       !!cs && u.layer[i] === 1 && u.x[i] >= cs.tx && u.x[i] < cs.tx + cs.w && u.z[i] >= cs.tz && u.z[i] < cs.tz + cs.h;
+    const visible = (i: number): boolean => (owner[i] === team || seen[i] === 1) && !crewed(i);
+    this.closeUp?.update(onGround, 1 - this.dayNight.night, {
+      alpha: f.alpha,
+      dt: f.dt,
+      gameDt: gdt,
+      camera: this.camera.position,
+      controlled: f.controlled,
+      aiming: this.ots.aiming,
+      pitch: this.ots.pitch,
+      visible,
+    });
+    this.aimBlur += ((onGround && this.ots.aiming ? 1 : 0) - this.aimBlur) * (1 - Math.exp(-10 * f.dt));
     this.units.update({
       alpha: f.alpha,
       dt: f.dt,
       selected: f.selected,
       cameraQuat: this.camera.quaternion,
-      visible: (i) => (owner[i] === team || seen[i] === 1) && !crewed(i),
+      visible,
+      skipBody: this.closeUp?.drawsUnit,
     });
     this.renderer.toneMappingExposure = this.nvg ? 1 + 0.8 * this.dayNight.night : 1;
-    if (this.post) this.post.render(f.dt, this.nvg ? 0 : this.dayNight.night);
+    if (this.post) {
+      this.post.render(f.dt, this.nvg ? 0 : this.dayNight.night, {
+        amount: close,
+        aim: this.aimBlur,
+        haze: 1 - this.dayNight.night,
+        sunDir: this.dayNight.sunDir,
+        sunColor: this.dayNight.sun.color,
+      });
+    }
     else this.renderer.render(this.scene, this.camera);
   }
 

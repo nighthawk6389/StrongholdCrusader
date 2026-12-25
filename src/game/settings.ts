@@ -8,6 +8,8 @@ export interface Settings {
   quality: 'auto' | 'low' | 'high';
   /** High quality only: ambient occlusion, glow and colour grading. */
   effects: boolean;
+  /** High quality only: detailed soldiers, walls and ground while controlling someone. Applies on the next start. */
+  closeUp: boolean;
   /** Camera pan and rotate speed multipliers. */
   panSpeed: number;
   rotateSpeed: number;
@@ -26,6 +28,7 @@ export const DEFAULT_SETTINGS: Settings = {
   music: 0.5,
   quality: 'auto',
   effects: true,
+  closeUp: true,
   panSpeed: 1,
   rotateSpeed: 1,
   edgePan: true,
@@ -48,6 +51,7 @@ export function sanitize(raw: unknown): Settings {
     music: clamp(r.music, 0, 1, d.music),
     quality: r.quality === 'low' || r.quality === 'high' ? r.quality : 'auto',
     effects: typeof r.effects === 'boolean' ? r.effects : d.effects,
+    closeUp: typeof r.closeUp === 'boolean' ? r.closeUp : d.closeUp,
     panSpeed: clamp(r.panSpeed, 0.4, 2.5, d.panSpeed),
     rotateSpeed: clamp(r.rotateSpeed, 0.4, 2.5, d.rotateSpeed),
     edgePan: typeof r.edgePan === 'boolean' ? r.edgePan : d.edgePan,

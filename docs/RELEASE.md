@@ -57,6 +57,7 @@ and Duchess Varga break through on most maps; Nightshade, The Broker and The Qua
 
 - Single player only (by design).
 - Models are code-built low-poly; no hand-made models yet (asset budget, plan §4.1, is still open). The
-  ground, water, smoke, fire and lighting effects are procedural (Art Phase 1).
+  ground, water, smoke, fire and lighting effects are procedural (Art Phase 1). Detailed close-up models cover
+  only infantry, walls and towers, in direct control on high quality.
 - Occasional short hitches when many units re-path at once (see Performance).
 - One save slot per browser; saves don't sync between devices.

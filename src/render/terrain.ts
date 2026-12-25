@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Tile, type GameMap } from '../sim/map';
 import { hash2 } from '../sim/rng';
 import { COLORS } from './palette';
+import { NOISE_GLSL } from './detail/materials';
 import type { GroundSurface } from './ground';
 
 function smooth(e0: number, e1: number, x: number): number {
@@ -220,7 +221,7 @@ outgoingLight = mix(outgoingLight, wSky, wFr * 0.55);
 }
 
 /** Rocks on rock tiles and sparse scrub on sand. All instanced. (Trees are sim objects: see TreeRenderer.) */
-export function buildScatter(map: GameMap): THREE.Group {
+export function buildScatter(map: GameMap, close: { value: number } = { value: 0 }): THREE.Group {
   const g = new THREE.Group();
   const m4 = new THREE.Matrix4();
   const q = new THREE.Quaternion();
@@ -250,6 +251,7 @@ export function buildScatter(map: GameMap): THREE.Group {
   const rockMat = new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true });
   // Layered strata and weathering in world space, so neighbouring boulders read as one outcrop.
   rockMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uClose = close;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vRPos;\nvarying float vRLy;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvRPos = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;\nvRLy = transformed.y;');
@@ -259,15 +261,29 @@ export function buildScatter(map: GameMap): THREE.Group {
         `#include <common>
 varying vec3 vRPos;
 varying float vRLy;
-float rHash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }`,
+uniform float uClose;
+float rRelief = 0.0;
+float rHash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
+${NOISE_GLSL}`,
       )
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
 float band = sin(vRPos.y * 7.0 + sin(vRPos.x * 0.7) * 1.4 + cos(vRPos.z * 0.6) * 1.2);
 diffuseColor.rgb *= 0.9 + 0.1 * band + 0.06 * (rHash(floor(vRPos * 3.0)) - 0.5);
-diffuseColor.rgb *= mix(0.72, 1.06, smoothstep(-0.25, 0.6, vRLy));`,
-      );
+diffuseColor.rgb *= mix(0.72, 1.06, smoothstep(-0.25, 0.6, vRLy));
+if (uClose > 0.01) {
+  // Up close: rough, layered stone with dark seams, bleached on top, sand caught at the foot.
+  float r1 = dFbm(vRPos * 2.3);
+  float r2 = dFbm(vRPos * vec3(7.0, 13.0, 7.0) + 4.0);
+  float seam = 1.0 - smoothstep(0.0, 0.05, abs(dFbm(vRPos * vec3(1.6, 3.4, 1.6) + 11.0) - 0.5));
+  vec3 rc = diffuseColor.rgb * (0.62 + 0.75 * r1) * (0.75 + 0.5 * r2) * (1.0 - 0.4 * seam);
+  rc = mix(rc, vec3(0.5, 0.37, 0.24), 0.28 + 0.4 * smoothstep(0.1, -0.2, vRLy + (r2 - 0.5) * 0.3));
+  diffuseColor.rgb = mix(diffuseColor.rgb, rc, uClose);
+  rRelief = (r1 * 0.13 + r2 * 0.035 - seam * 0.02) * uClose * (1.0 - smoothstep(0.012, 0.045, length(fwidth(vRPos))));
+}`,
+      )
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nif (uClose > 0.01) normal = dBump(-vViewPosition, normal, rRelief);');
   };
   rockMat.customProgramCacheKey = () => 'boulders';
   const shapes = [0, 1, 2].map((variant) => {
@@ -340,6 +356,7 @@ diffuseColor.rgb *= mix(0.72, 1.06, smoothstep(-0.25, 0.6, vRLy));`,
     m4.compose(v, q, s);
     scrubMesh.setMatrixAt(i, m4);
   });
+  scrubMesh.name = 'scrub';
   g.add(scrubMesh);
   return g;
 }

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Tile, type GameMap } from '../sim/map';
 import type { Structure } from '../sim/structures';
 import { COLORS } from './palette';
+import { SAND_TILE } from './detail/sandTexture';
 
 /**
  * The ground's look. Each tile's surface (sand, rock, grass, oil, rubble, water bed) goes into a
@@ -34,6 +35,9 @@ uniform vec3 gDirt;
 uniform vec3 gScorch;
 uniform sampler2D gLight;
 uniform float gLightK;
+uniform float gClose;
+uniform sampler2D gGrit;
+vec2 gSlope = vec2(0.0);
 
 float gHash(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -87,6 +91,27 @@ vec3 groundColor(vec2 p, float y, out float h) {
   col *= 0.965 + 0.07 * fine;
   h = rip * 0.02 * ripFade;
 
+#ifdef G_BUMP
+  // Standing on it: grit, clods and wind ripples from the baked sand texture, laid twice at different
+  // angles and sizes so no repeat shows, plus broad darker and lighter patches.
+  if (gClose > 0.01) {
+    vec2 u1 = p / SAND_TILE;
+    vec2 u2 = mat2(0.8, 0.6, -0.6, 0.8) * p / (SAND_TILE * 2.7) + 0.37;
+    vec4 t1 = texture2D(gGrit, u1);
+    vec4 t2 = texture2D(gGrit, u2);
+    vec2 s2 = (t2.rg - 0.5) * mat2(0.8, 0.6, -0.6, 0.8);
+    gSlope = ((t1.rg - 0.5) * 2.5 + s2 * 1.6) * gClose;
+    float tone = (t1.a - 0.42) * 1.15 + (t2.a - 0.42) * 0.7;
+    vec3 rough = col * (1.0 + tone) * (0.86 + 0.3 * t1.b);
+    float broad = gFbm(p * 0.8 + 40.0);
+    rough = mix(rough, rough * vec3(0.8, 0.76, 0.72), smoothstep(0.5, 0.68, broad) * 0.7);
+    // Less yellow than from above: the low sun already warms it.
+    rough *= vec3(1.03, 0.945, 0.9);
+    col = mix(col, rough, gClose);
+    h *= 1.0 - gClose;
+  }
+#endif
+
   // Damp sand around the water, then the muddy bed itself.
   col = mix(col, gWet, smoothstep(0.0, 0.7, w.r) * 0.55);
   col = mix(col, gBed, gEdge(w.r, mid, 0.2));
@@ -129,6 +154,7 @@ vec3 groundColor(vec2 p, float y, out float h) {
   vec3 dirtC = gDirt * (0.9 + 0.18 * gNoise(p * 2.3 + 5.0));
   col = mix(col, dirtC, dirt * 0.75);
   h *= 1.0 - dirt * 0.7;
+  gSlope *= (1.0 - 0.45 * dirt) * (1.0 - rock) * (1.0 - oil) * (1.0 - smoothstep(0.0, 0.6, w.r));
 
   // Scorch marks.
   float sc = smoothstep(0.12, 0.8, w.b + (mid - 0.5) * 0.55);
@@ -172,6 +198,10 @@ export class GroundSurface {
   private lightVersion = -1;
   private lightK = { value: 0 };
   private lightSize: { width: number; height: number };
+  /** 0..1 while someone is being controlled up close: shared with everything that gets extra detail then. */
+  readonly closeUp = { value: 0 };
+  /** Close-up sand texture (baked by the close-up view; unused without it). */
+  readonly grit: { value: THREE.Texture | null } = { value: null };
 
   constructor(
     map: GameMap,
@@ -230,8 +260,8 @@ export class GroundSurface {
     };
     const high = detail === 'high';
     this.material.onBeforeCompile = (shader) => {
-      Object.assign(shader.uniforms, uniforms);
-      shader.defines = { ...(shader.defines ?? {}), G_OCT: high ? 4 : 2, ...(high ? { G_BUMP: 1 } : {}) };
+      Object.assign(shader.uniforms, uniforms, { gClose: this.closeUp, gGrit: this.grit });
+      shader.defines = { ...(shader.defines ?? {}), G_OCT: high ? 4 : 2, SAND_TILE: SAND_TILE.toFixed(1), ...(high ? { G_BUMP: 1 } : {}) };
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vGPos;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
@@ -243,7 +273,8 @@ export class GroundSurface {
         )
         .replace(
           '#include <normal_fragment_begin>',
-          '#include <normal_fragment_begin>\n#ifdef G_BUMP\nnormal = gPerturb(-vViewPosition, normal, gH * 0.7);\n#endif',
+          '#include <normal_fragment_begin>\n#ifdef G_BUMP\nnormal = gPerturb(-vViewPosition, normal, gH * 0.7);\n' +
+            'if (gClose > 0.01) normal = normalize(normal - (viewMatrix * vec4(gSlope.x, 0.0, gSlope.y, 0.0)).xyz);\n#endif',
         )
         .replace(
           '#include <opaque_fragment>',

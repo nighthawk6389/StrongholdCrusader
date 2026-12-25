@@ -27,6 +27,7 @@ function makeSky(): THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial> {
       moonDir: { value: new THREE.Vector3(-0.38, 0.85, -0.32).normalize() },
       day: { value: 1 },
       night: { value: 0 },
+      close: { value: 0 },
     },
     vertexShader: `
       varying vec3 vDir;
@@ -43,7 +44,13 @@ function makeSky(): THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial> {
       uniform vec3 moonDir;
       uniform float day;
       uniform float night;
+      uniform float close;
       varying vec3 vDir;
+      float n2(vec2 p) {
+        vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        #define H2(q) fract(sin(dot(q, vec2(127.1, 311.7))) * 43758.5453)
+        return mix(mix(H2(i), H2(i + vec2(1.0, 0.0)), f.x), mix(H2(i + vec2(0.0, 1.0)), H2(i + vec2(1.0, 1.0)), f.x), f.y);
+      }
       float hash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
       void main() {
         vec3 d = normalize(vDir);
@@ -51,6 +58,15 @@ function makeSky(): THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial> {
         vec3 col = mix(horizon, zenith, smoothstep(0.0, 0.55, h));
         float s = max(dot(d, normalize(sunDir)), 0.0);
         col += sunColor * (pow(s, 900.0) * 2.5 + pow(s, 12.0) * 0.22) * day;
+        if (close > 0.01 && d.y > 0.0) {
+          // Thin, wind-drawn high cloud, lit from the sun's side.
+          vec2 q = d.xz / (d.y + 0.16);
+          q = vec2(q.x * 0.8 + q.y * 0.6, q.y * 0.8 - q.x * 0.6) * vec2(0.55, 1.5);
+          vec2 w = q + vec2(n2(q * 1.3), n2(q * 1.3 + 7.0)) * 0.7;
+          float cl = n2(w * 1.1) * 0.5 + n2(w * 2.4 + 3.0) * 0.27 + n2(w * 5.3) * 0.14 + n2(w * 11.0) * 0.09;
+          cl = smoothstep(0.46, 0.82, cl) * smoothstep(0.02, 0.22, d.y) * close * day;
+          col = mix(col, mix(horizon, vec3(1.0), 0.45) + sunColor * pow(s, 5.0) * 0.5, cl * 0.6);
+        }
         float m = max(dot(d, normalize(moonDir)), 0.0);
         col += vec3(0.92, 0.94, 1.0) * (smoothstep(0.9993, 0.9996, m) * 1.4 + pow(m, 60.0) * 0.08) * night;
         vec3 cell = floor(d * 380.0);
@@ -72,6 +88,7 @@ const HEMI_SKY_NIGHT = new THREE.Color(0x24325a);
 const HEMI_GROUND_NIGHT = new THREE.Color(0x0b0907);
 const SUN_LOW = new THREE.Color(0xffa25e);
 const SUN_HIGH = new THREE.Color(0xfff4e2);
+const SUN_CLOSE = new THREE.Color(0xffddb2);
 
 /** Drives sun/moon/ambient/fog/background and artificial lights from the sim clock. */
 export class DayNight {
@@ -84,11 +101,18 @@ export class DayNight {
   nvg = false;
   /** 0 = full day, 1 = full night (smoothed). */
   night = 0;
+  /** 0..1: direct control up close: the sun sits lower and warmer, and shadows get much finer. */
+  close = 0;
   /** 0..1: artificial lights fade in as daylight fades. */
   lightsOn = 0;
   private sky = new THREE.Color();
   private zenith = new THREE.Color();
   private dome = makeSky();
+  /** Direction to the sun, for effects that need it. */
+  readonly sunDir = new THREE.Vector3(0, 1, 0);
+  private shadowHalf = 40;
+  private right = new THREE.Vector3();
+  private over = new THREE.Vector3();
 
   constructor(
     private scene: THREE.Scene,
@@ -129,13 +153,16 @@ export class DayNight {
 
     // Sun arc: rises ~06:00 in the east (+x), sets ~20:00 in the west.
     const t = (info.hour - 6) / 14;
-    const elev = Math.sin(Math.PI * Math.min(Math.max(t, 0), 1)) * 1.15 + 0.08;
+    const high = Math.sin(Math.PI * Math.min(Math.max(t, 0), 1)) * 1.15 + 0.08;
+    const c = this.close;
+    const elev = high + (Math.min(high, 0.2 + 0.24 * high) - high) * c;
     const az = Math.PI * t;
     const dir = new THREE.Vector3(Math.cos(az) * Math.cos(elev), Math.sin(elev), 0.45);
-    this.sun.position.copy(focus).addScaledVector(dir.normalize(), 90);
-    this.sun.target.position.copy(focus);
-    this.sun.color.copy(SUN_LOW).lerp(SUN_HIGH, Math.min(1, elev / 0.8));
-    this.sun.intensity = 2.7 * d;
+    this.sunDir.copy(dir.normalize());
+    this.aimShadows(focus);
+    this.sun.position.copy(this.sun.target.position).addScaledVector(dir, 90);
+    this.sun.color.copy(SUN_LOW).lerp(SUN_HIGH, Math.min(1, high / 0.8)).lerp(SUN_CLOSE, c * 0.85);
+    this.sun.intensity = (2.7 + 1.3 * c) * d;
 
     this.moon.target.position.copy(focus);
     this.moon.position.copy(focus).add(new THREE.Vector3(-30, 70, -25));
@@ -144,7 +171,7 @@ export class DayNight {
     this.hemi.color.copy(HEMI_SKY_DAY).lerp(HEMI_SKY_NIGHT, this.night);
     this.hemi.groundColor.copy(HEMI_GROUND_DAY).lerp(HEMI_GROUND_NIGHT, this.night);
     // Unlit ground at night should be properly dark: that's what makes lights and surprise attacks matter.
-    this.hemi.intensity = 1.25 - this.night * 1.13;
+    this.hemi.intensity = (1.25 - this.night * 1.13) * (1 - 0.3 * c * d);
     if (this.nvg) {
       // Image intensifier: amplify the starlight into a flat, bright (green-tinted in CSS) picture.
       this.hemi.intensity = Math.max(this.hemi.intensity, 1.1);
@@ -163,6 +190,7 @@ export class DayNight {
     (u.sunDir.value as THREE.Vector3).copy(dir);
     (u.sunColor.value as THREE.Color).copy(this.sun.color);
     u.day.value = d;
+    u.close.value = this.close;
     u.night.value = this.nvg ? 0 : this.night;
     (this.scene.background as THREE.Color | null)?.copy(this.sky);
     if (!this.scene.background) this.scene.background = this.sky.clone();
@@ -174,6 +202,32 @@ export class DayNight {
     this.lightsOn = lightsOn;
     this.structures.lampMaterial.emissiveIntensity = 2.2 * lightsOn;
     this.structures.windowMaterial.emissiveIntensity = 0.9 * lightsOn;
+  }
+
+  /** Centre the shadow map on `focus`; up close it covers less ground, so shadows come out finer. */
+  private aimShadows(focus: THREE.Vector3): void {
+    const target = this.sun.target.position.copy(focus);
+    if (!this.sun.castShadow) return;
+    const shadow = this.sun.shadow;
+    const half = 40 - 21 * this.close;
+    if (half !== this.shadowHalf) {
+      this.shadowHalf = half;
+      const cam = shadow.camera;
+      cam.left = cam.bottom = -half;
+      cam.right = cam.top = half;
+      cam.updateProjectionMatrix();
+      shadow.radius = 1 + 1.2 * this.close;
+      shadow.normalBias = 0.03 - 0.018 * this.close;
+      shadow.bias = -0.0008 + 0.0005 * this.close;
+    }
+    if (this.close <= 0) return;
+    // Move in whole shadow-map texels, or edges crawl as you walk.
+    const texel = (half * 2) / shadow.mapSize.x;
+    this.right.set(0, 1, 0).cross(this.sunDir).normalize();
+    this.over.copy(this.sunDir).cross(this.right);
+    const a = target.dot(this.right);
+    const b = target.dot(this.over);
+    target.addScaledVector(this.right, Math.round(a / texel) * texel - a).addScaledVector(this.over, Math.round(b / texel) * texel - b);
   }
 
   setFlashlight(on: boolean, pos: THREE.Vector3, target: THREE.Vector3): void {

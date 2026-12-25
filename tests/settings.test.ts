@@ -15,6 +15,12 @@ describe('settings', () => {
     expect(s.invertLook).toBe(true);
   });
 
+  it('keeps the close-up detail switch (on by default, older saves get the default)', () => {
+    expect(DEFAULT_SETTINGS.closeUp).toBe(true);
+    expect(sanitize({ closeUp: false }).closeUp).toBe(false);
+    expect(sanitize({ master: 0.5 }).closeUp).toBe(true);
+  });
+
   it('keeps the lighting-effects switch (on by default, older saves get the default)', () => {
     expect(DEFAULT_SETTINGS.effects).toBe(true);
     expect(sanitize({ effects: false }).effects).toBe(false);

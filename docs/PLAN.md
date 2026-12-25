@@ -365,7 +365,15 @@ vision cheats.
   - Particles: smoke, dust, fire, sparks and bouncing debris (instanced
     billboards with painted-in-code textures); burning wrecks, smoking damaged
     buildings, factory chimneys, vehicle dust trails, muzzle flashes.
-- **Next art phases (open, need the asset decision Q-A):** Phase 2 swaps in a
+- **Close-up test (built, waiting for a verdict):** a realistic look in the direct-control view only, on high
+  quality only, still with no asset files (`src/render/detail/`, settings toggle, `?closeup=0` to compare).
+  - Soldiers: sculpted from distance fields and meshed in a web worker at start-up, 17-bone rig with planted
+    feet, aiming, recoil and reloading; different gear for each infantry type.
+  - Walls and towers: worn concrete panels with streaks, chips and joints, sandbags, canvas and flags.
+  - Ground: baked sand texture, pebbles, dry grass, shrubs, footprints and tyre tracks.
+  - Light: lower, warmer sun, tighter soft shadows, sky reflections, light haze and background blur.
+  - Not covered: civilians, vehicles, trees, gatehouses and other buildings keep the plain models.
+- **Next art phases (open, need the asset decision Q-A and the close-up verdict):** Phase 2 swaps in a
   consistent low-poly asset pack for units, vehicles and buildings, with
   animation. Phase 3 (optional) would be a realistic PBR look, a much bigger
   download and budget.
