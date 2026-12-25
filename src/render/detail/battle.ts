@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Sim, SimEvent } from '../../sim/sim';
 import { UNIT_TYPES, UnitKind } from '../../sim/unitTypes';
+import { Posture } from '../../sim/units';
 import { TEAM_COLORS } from '../palette';
 import { IDLE_COLOR } from '../units';
 import { detailMaterial } from './detailMaterial';
@@ -113,10 +114,10 @@ export class BattleDetail {
   private nextCasing = 0;
 
   private fallen: { team: THREE.InstancedMesh; rest: THREE.InstancedMesh; gear: THREE.InstancedMesh; next: number }[] = [];
-  /** Everyone lying about. `acted`: a detailed soldier plays the fall; `state`: which matrix is in place. */
-  private down: (Fallen & { slot: number; t: number; acted: boolean; state: 'falling' | 'still' | 'hidden'; d: number })[] = [];
-  /** Plays the fall with the sculpted soldier, if he is drawn that way. */
-  act: ((unit: number, variant: number) => boolean) | null = null;
+  /** Everyone lying about. `acted`: seconds a detailed soldier plays the fall for (0 = not); `state`: which matrix is in place. */
+  private down: (Fallen & { slot: number; t: number; acted: number; state: 'falling' | 'still' | 'hidden'; d: number })[] = [];
+  /** Plays the fall with the sculpted soldier, if he is drawn that way: seconds until he lies still, or 0. */
+  act: ((unit: number, f: Fallen) => number) | null = null;
 
   private heaps: THREE.InstancedMesh[][];
   private rubble: { variant: number; m: THREE.Matrix4; age: number }[] = [];
@@ -191,15 +192,20 @@ export class BattleDetail {
 
   /** A soldier goes down where he stood: on his face, on his back or on his side. */
   fall(e: Death): void {
-    const variant = Math.abs(Math.floor(e.x * 7 + e.z * 13 + e.unit)) % LYING;
+    const u = this.sim.units;
+    const h = Math.abs(Math.floor(e.x * 7 + e.z * 13 + e.unit));
+    // Someone lying down stays on his face, and nobody running forward lands on his back.
+    const run = Math.hypot(u.x[e.unit] - u.px[e.unit], u.z[e.unit] - u.pz[e.unit]) * 20 > 1.2;
+    const variant = u.posture[e.unit] === Posture.Prone ? 0 : run ? [0, 0, 2][h % 3] : h % LYING;
     const f = this.fallen[variant];
     const slot = f.next++ % (FALLEN / LYING);
     f.team.setColorAt(slot, this.col.setHex(e.kind === UnitKind.Civilian ? IDLE_COLOR : (TEAM_COLORS[e.owner] ?? 0xffffff)).multiplyScalar(0.8));
     if (f.team.instanceColor) f.team.instanceColor.needsUpdate = true;
     this.down = this.down.filter((o) => o.variant !== variant || o.slot !== slot);
-    const acted = this.act?.(e.unit, variant) ?? false;
-    this.down.push({ variant, slot, x: e.x, y: e.y, z: e.z, yaw: this.sim.units.heading[e.unit] ?? 0, owner: e.owner, kind: e.kind, t: 0, acted, state: 'falling', d: 0 });
-    if (acted) this.put(variant, slot, ZERO, false);
+    const d = { variant, slot, x: e.x, y: e.y, z: e.z, yaw: u.heading[e.unit] ?? 0, owner: e.owner, kind: e.kind, pick: Math.floor(h / LYING), t: 0, acted: 0, state: 'falling' as const, d: 0 };
+    d.acted = this.act?.(e.unit, d) ?? 0;
+    this.down.push(d);
+    if (d.acted) this.put(variant, slot, ZERO, false);
   }
 
   private put(variant: number, slot: number, m: THREE.Matrix4, armed: boolean): void {
@@ -216,7 +222,7 @@ export class BattleDetail {
     if (laid) this.down.sort((a, b) => a.d - b.d);
     for (const f of this.down) {
       f.t += gameDt;
-      const u = Math.min(1, f.t / FALL_SEC);
+      const u = Math.min(1, f.t / (f.acted || FALL_SEC));
       if (f.acted && u < 1) continue;
       if (u >= 1 && laid?.(f, f.state === 'hidden')) {
         if (f.state !== 'hidden') this.put(f.variant, f.slot, ZERO, false);

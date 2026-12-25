@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import type { Sim } from '../../sim/sim';
 import { UNIT_TYPES, UnitKind } from '../../sim/unitTypes';
+import { Task } from '../../sim/units';
 import { COMMANDER_TINT, TEAM_COLORS } from '../palette';
 import { IDLE_COLOR, JOB_COLORS } from '../units';
+import type { MoveSet } from './animator';
 import { Crowd } from './crowd';
-import { Crumple, lyingPose, LYING, poseMatrices, type Pose } from './fallen';
+import { Crumple, groundTilt, lyingPose, LYING, poseMatrices, restingPose, type Pose } from './fallen';
 import type { LodView } from './lod';
 import { PEOPLE } from './models';
 import { BONES, SOLDIER_SCALE } from './soldierModel';
@@ -18,6 +20,8 @@ const MAX_HERO = 3;
 const MAX_NEAR = 14;
 /** The living and the falling; the rest of the crowd's places are for the fallen. */
 const MAX_UP = 120;
+/** Below this many pixels per unit people move at half the frame rate (they only slide along in between). */
+const HALF_RATE = 48;
 
 /** What each kind wears over the common model. */
 const GEAR: Record<number, string | null> = {
@@ -39,6 +43,14 @@ interface Actor {
   shot: number;
   kind: number;
   owner: number;
+  /** Hasn't been posed yet. */
+  fresh: boolean;
+  /** Where the last pose was placed, and the time gone by since. */
+  x: number;
+  y: number;
+  z: number;
+  dt: number;
+  gameDt: number;
 }
 
 export interface CloseView {
@@ -62,6 +74,11 @@ export interface Fallen {
   yaw: number;
   owner: number;
   kind: number;
+  /** Which of the recorded ways to fall like this. */
+  pick: number;
+  /** How exactly he came to lie, once that has been worked out, and how the ground leans there. */
+  pose?: Pose;
+  tilt?: THREE.Quaternion;
 }
 
 /**
@@ -78,8 +95,13 @@ export class CloseSoldiers {
   private order: { id: number; px: number }[] = [];
   private lying: Pose[] = Array.from({ length: LYING }, (_, i) => lyingPose(i));
   private still = new Float32Array(BONES * 16);
+  private resting = new Map<number, Pose>();
+  /** Recorded movement, once it's there. */
+  private set: MoveSet | null = null;
+  private frame = 0;
   private pose: SoldierPose = {
     x: 0, y: 0, z: 0, heading: 0, scale: 1, vx: 0, vz: 0, aim: 0, pitch: 0, sinceShot: 9, reload: -1, crouch: 0, hands: 'rifle', ground: null,
+    posture: 0, act: 0, actAge: 0, low: false, work: null,
   };
   private col = new THREE.Color();
   private m = new THREE.Matrix4();
@@ -98,6 +120,15 @@ export class CloseSoldiers {
     this.crowd = new Crowd(models, [...PEOPLE, 'gear1', 'gear2', 'gear3', 'gear4', 'gear5']);
   }
 
+  /** The recordings have arrived: everyone moves by them from now on. */
+  animate(set: MoveSet): void {
+    this.set = set;
+    for (const [id, a] of this.actors) {
+      a.rig = new SoldierRig(id, set);
+      a.fresh = true;
+    }
+  }
+
   /** True while this unit is drawn here (so the plain model should be skipped). */
   has(id: number): boolean {
     return this.actors.has(id);
@@ -113,16 +144,39 @@ export class CloseSoldiers {
     if (a) a.shot = 0;
   }
 
-  /** Someone was killed: let him crumple from the pose he's in. False if he isn't drawn here. */
-  drop(id: number, variant: number): boolean {
+  /**
+   * Someone was killed: let him go down from the pose he's in, and note in `f` where and how he ends up.
+   * Returns the seconds that takes, or 0 if he isn't drawn here.
+   */
+  drop(id: number, f: Fallen): number {
     const a = this.actors.get(id);
-    if (!a) return false;
+    if (!a) return 0;
     this.actors.delete(id);
     const u = this.sim.units;
+    const { map } = this.sim;
     const [x, z] = [u.x[id], u.z[id]];
-    const y = this.sim.map.heightAt(x, z) + u.elev[id];
-    this.crumples.push({ fall: new Crumple(a.rig, variant, x, y, z, u.heading[id], scaleOf(a.kind)), x, y, z, owner: a.owner, kind: a.kind });
-    return true;
+    const y = map.heightAt(x, z) + u.elev[id];
+    const { set } = this;
+    let how = null;
+    if (set) {
+      // Whoever was running is carried on a little, unless that takes him off a wall.
+      const k = u.elev[id] > 0.05 ? 0 : 20 * 0.16;
+      const [dx, dz] = [(x - u.px[id]) * k, (z - u.pz[id]) * k];
+      f.x = x + dx;
+      f.z = z + dz;
+      f.y = map.heightAt(f.x, f.z) + u.elev[id];
+      f.tilt = this.lean(f);
+      how = { set, pick: f.pick, dx, dz, toY: f.y, tilt: f.tilt };
+    }
+    const fall = new Crumple(a.rig, f.variant, x, y, z, u.heading[id], scaleOf(a.kind), how);
+    if (set) f.pose = fall.rest;
+    this.crumples.push({ fall, x: f.x, y, z: f.z, owner: a.owner, kind: a.kind });
+    return fall.sec;
+  }
+
+  /** How the ground leans where someone lies (level on a wall). */
+  private lean(f: Fallen): THREE.Quaternion {
+    return f.y > this.sim.map.heightAt(f.x, f.z) + 0.05 ? new THREE.Quaternion() : groundTilt(this.ground, f.x, f.z);
   }
 
   /** Put someone in the picture with the model that suits their size on screen. */
@@ -143,6 +197,7 @@ export class CloseSoldiers {
     const u = this.sim.units;
     const map = this.sim.map;
     const list = this.order;
+    this.frame++;
     this.crowd.begin();
     this.hero = this.near = 0;
     list.length = 0;
@@ -165,9 +220,8 @@ export class CloseSoldiers {
     for (const { id, px } of list) {
       const kind = u.kind[id];
       let a = this.actors.get(id);
-      const fresh = !a || a.kind !== kind || a.owner !== u.owner[id];
-      if (!a || fresh) {
-        a = { rig: new SoldierRig(id), shot: 9, kind, owner: u.owner[id] };
+      if (!a || a.kind !== kind || a.owner !== u.owner[id]) {
+        a = { rig: new SoldierRig(id, this.set), shot: 9, kind, owner: u.owner[id], fresh: true, x: 0, y: 0, z: 0, dt: 0, gameDt: 0 };
         this.actors.set(id, a);
       }
       const p = this.pose;
@@ -176,6 +230,25 @@ export class CloseSoldiers {
       p.z = u.pz[id] + (u.z[id] - u.pz[id]) * v.alpha;
       const elev = u.pelev[id] + (u.elev[id] - u.pelev[id]) * v.alpha;
       p.y = map.heightAt(p.x, p.z) + elev;
+      a.shot += v.gameDt;
+      a.dt += v.dt;
+      a.gameDt += v.gameDt;
+      if (!a.fresh && px < HALF_RATE && ((this.frame + id) & 1) && v.dt < 0.03) {
+        const m = a.rig.matrices;
+        const [dx, dy, dz] = [p.x - a.x, p.y - a.y, p.z - a.z];
+        for (let o = 12; o < m.length; o += 16) {
+          m[o] += dx;
+          m[o + 1] += dy;
+          m[o + 2] += dz;
+        }
+        a.rig.muzzle.x += dx;
+        a.rig.muzzle.y += dy;
+        a.rig.muzzle.z += dz;
+        [a.x, a.y, a.z] = [p.x, p.y, p.z];
+        this.draw(m, u.owner[id], kind, px, kind === UnitKind.Civilian ? u.job[id] : -1);
+        continue;
+      }
+      [a.x, a.y, a.z] = [p.x, p.y, p.z];
       let dh = u.heading[id] - u.pheading[id];
       dh = Math.atan2(Math.sin(dh), Math.cos(dh));
       p.heading = u.pheading[id] + dh * v.alpha;
@@ -183,10 +256,16 @@ export class CloseSoldiers {
       p.hands = kind !== UnitKind.Civilian ? 'rifle' : u.carry[id] >= 0 ? 'load' : 'free';
       p.vx = (u.x[id] - u.px[id]) * 20;
       p.vz = (u.z[id] - u.pz[id]) * 20;
-      a.shot += v.gameDt;
       p.sinceShot = a.shot;
       p.reload = p.hands === 'rifle' && u.reload[id] > 0 ? 1 - u.reload[id] / t.reloadSec : -1;
-      p.crouch = u.plantTimer[id] > 0 ? 1 : 0;
+      const planting = u.plantTimer[id] > 0;
+      p.crouch = planting ? 1 : 0;
+      p.posture = u.posture[id];
+      p.act = u.act[id];
+      p.actAge = (this.sim.tick - 1 + v.alpha - u.actTick[id]) / 20;
+      p.low = u.suppressed[id] > 0;
+      const busy = kind === UnitKind.Civilian && (u.task[id] === Task.Working || u.task[id] === Task.Chopping);
+      p.work = planting ? 'fix' : busy && p.hands === 'free' ? 'dig' : null;
       p.ground = elev < 0.05 ? this.ground : null;
       p.pitch = 0;
       if (p.hands !== 'rifle') p.aim = 0;
@@ -204,8 +283,10 @@ export class CloseSoldiers {
       }
       if (p.reload >= 0) p.aim = 0;
       // Someone who just came into range starts settled in his pose rather than easing into it.
-      if (fresh) a.rig.update(p, 100, 0);
-      a.rig.update(p, v.dt, v.gameDt);
+      if (a.fresh) a.rig.update(p, 100, 0);
+      a.rig.update(p, a.dt, a.gameDt);
+      a.fresh = false;
+      a.dt = a.gameDt = 0;
       if (this.onStep && p.ground) for (const s of a.rig.steps) this.onStep(s.x, s.z, s.heading, s.left);
       this.draw(a.rig.matrices, u.owner[id], kind, px, kind === UnitKind.Civilian ? u.job[id] : -1);
     }
@@ -221,11 +302,21 @@ export class CloseSoldiers {
     const px = this.view.scale(f.x, f.y, f.z);
     if (this.crowd.full || px < (was ? SCULPTED * 0.9 : SCULPTED)) return false;
     if (!this.view.sees(f.x, f.y, f.z, 0)) return true;
-    this.m.compose(this.a.set(f.x, f.y, f.z), this.q.setFromAxisAngle(this.up, f.yaw), this.s.setScalar(SOLDIER_SCALE * scaleOf(f.kind)));
-    poseMatrices(this.lying[f.variant], this.m, this.still);
+    this.q.setFromAxisAngle(this.up, f.yaw);
+    if (this.set) this.q.premultiply((f.tilt ??= this.lean(f)));
+    this.m.compose(this.a.set(f.x, f.y, f.z), this.q, this.s.setScalar(SOLDIER_SCALE * scaleOf(f.kind)));
+    poseMatrices(f.pose ?? (this.set ? this.rest(this.set, f) : this.lying[f.variant]), this.m, this.still);
     this.draw(this.still, f.owner, f.kind, px);
     return true;
   };
+
+  /** How someone lies whose fall wasn't seen up close. */
+  private rest(set: MoveSet, f: Fallen): Pose {
+    const key = f.variant * 100 + (f.pick % 2);
+    let p = this.resting.get(key);
+    if (!p) this.resting.set(key, (p = restingPose(set, f.variant, f.pick % 2)));
+    return p;
+  }
 
   end(): void {
     this.crowd.end();

@@ -17,6 +17,7 @@ import { DetailVehicles } from './motor';
 import { OasisDetail } from './oasis';
 import { bakeSand } from './sandTexture';
 import { setSky } from './sky';
+import { loadMoves } from './moves';
 import { CloseSoldiers, type CloseView } from './soldiers';
 import { bakeSteps } from './surfaces';
 
@@ -99,6 +100,8 @@ export class CloseUp {
         this.soldiers = soldiers;
         this.fort = fort;
       });
+      // Until the recorded movement is there (or if it never comes) they move by sums.
+      void loadMoves().then((set) => set && soldiers.animate(set));
     });
   }
   private onBaked: () => void;
@@ -135,7 +138,7 @@ export class CloseUp {
     ground.dress();
     const motor = new DetailVehicles(this.sim, this.models);
     this.motor = motor;
-    this.battle!.act = (id, variant) => this.soldiers?.drop(id, variant) ?? false;
+    this.battle!.act = (id, f) => this.soldiers?.drop(id, f) ?? 0;
     fx.dress(this.battle!, (id) => motor.wreck(id));
     this.group.add(motor.group, this.oasis!.group, this.battle!.group);
     this.dressed = true;
