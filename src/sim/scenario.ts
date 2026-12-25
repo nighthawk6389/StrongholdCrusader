@@ -6,12 +6,13 @@ import { UnitKind } from './unitTypes';
 import { AiCommander, DIFFICULTY, PERSONALITIES, isOpponentKey, type Difficulty, type OpponentKey } from './ai';
 import { MAPS, isMapKey, type MapKey } from './maps';
 import { ringBlueprint, type Side } from './blueprint';
+import { createMission, isMissionKey, type MissionKey } from './missions';
 import { WaveDirector, type Wave } from './waves';
 
 export const PLAYER = 1;
 export const ENEMY = 2;
 
-export type GameMode = 'sandbox' | 'hold' | 'skirmish' | 'tutorial';
+export type GameMode = 'sandbox' | 'hold' | 'skirmish' | 'tutorial' | 'mission';
 
 /** Skirmish choices beyond the difficulty. */
 export interface MatchOptions {
@@ -19,6 +20,7 @@ export interface MatchOptions {
   map?: MapKey;
   /** Soldiers who come along from the last Commander's Trail battle: they take the place of the starting riflemen. */
   veterans?: Veteran[];
+  mission?: MissionKey;
 }
 
 export interface Scenario {
@@ -194,6 +196,10 @@ function createTutorial(seed: number): Scenario {
 export function createScenario(mode: GameMode, seed = 1337, difficulty: Difficulty = 'normal', opts: MatchOptions = {}): Scenario {
   if (mode === 'skirmish') return createSkirmish(seed, difficulty, opts);
   if (mode === 'tutorial') return createTutorial(seed);
+  if (mode === 'mission') {
+    const { sim, base, foe } = createMission(isMissionKey(opts.mission) ? opts.mission : 'blackout', difficulty);
+    return { sim, mode, ai: null, player: PLAYER, playerBase: base, enemyBase: foe };
+  }
   const playerBase = { x: 28, z: 64 };
   const enemyBase = { x: 100, z: 70 };
   const map = generateDesertMap({

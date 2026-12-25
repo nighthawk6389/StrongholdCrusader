@@ -2473,3 +2473,209 @@ kbd {
     color: var(--muted);
   }
 }
+
+/* ---------- missions */
+
+.mission-card {
+  position: absolute;
+  top: calc(64px + var(--safe-top));
+  right: calc(8px + 184px + var(--safe-right, 0px));
+  width: 290px;
+  padding: 10px 12px;
+  pointer-events: auto;
+  border: 1px solid var(--accent-strong);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  z-index: 6;
+}
+/* No minimap to make room for while you're in control. */
+.mission-card.in-control {
+  right: calc(8px + var(--safe-right, 0px));
+}
+.time-dropdown[hidden] {
+  display: none;
+}
+.mission-card .tut-head {
+  gap: 8px;
+}
+.mission-card .tut-step {
+  flex: 1;
+}
+.mission-card.tucked {
+  width: auto;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text);
+  cursor: pointer;
+}
+.mission-way,
+.mission-timer {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: #ffc65c;
+}
+.mission-seen {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.mission-seen .tut-bar > div {
+  background: #ffc65c;
+  transition: width 0.15s;
+}
+.mission-seen.warm {
+  color: #ffc65c;
+}
+.mission-seen.alarm {
+  color: #ff8a75;
+}
+.mission-seen.alarm .tut-bar > div {
+  background: #ff5a45;
+}
+.mission-ready {
+  align-self: flex-start;
+}
+.briefing .mission-plan {
+  margin: 0 0 12px;
+  padding-left: 20px;
+  display: grid;
+  gap: 6px;
+  line-height: 1.4;
+}
+.mission-goals {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  font-size: 14px;
+}
+.mission-goals li {
+  color: var(--muted);
+}
+.mission-goals li.won {
+  color: #ffd98a;
+}
+.mission-goals li.lost {
+  opacity: 0.65;
+}
+.missions-card {
+  grid-column: 1 / -1;
+  cursor: default;
+}
+.mission-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 8px;
+}
+.mission-entry {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 10px 12px;
+  text-align: left;
+  font: inherit;
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.mission-entry:hover,
+.mission-entry:focus-visible {
+  border-color: var(--accent);
+}
+.mission-entry.done {
+  border-color: #7dc878;
+}
+.mission-entry-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.mission-entry-brief {
+  flex: 1;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.stars {
+  letter-spacing: 1px;
+  color: rgba(255, 255, 255, 0.2);
+}
+.stars .on {
+  color: #ffc65c;
+}
+
+@media (max-width: 900px), (max-height: 500px) {
+  .mission-card {
+    width: 220px;
+    padding: 7px 10px;
+    gap: 3px;
+    top: calc(50px + var(--safe-top));
+    right: calc(8px + 118px + var(--safe-right, 0px));
+  }
+  .mission-card.in-control {
+    right: calc(8px + var(--safe-right, 0px));
+  }
+}
+.mission-title {
+  appearance: none;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.briefing-cols {
+  display: grid;
+  grid-template-columns: 2fr 3fr;
+  gap: 16px;
+}
+.briefing-cols h3 {
+  margin-top: 0;
+}
+@media (max-width: 560px) {
+  .briefing-cols {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-height: 500px) {
+  .mission-card.in-control {
+    width: 168px;
+  }
+  .mission-card.in-control .tut-text {
+    font-size: 11.5px;
+    line-height: 1.3;
+  }
+  /* Radio calls sit below the "Controlling" bar, not on it. */
+  .taunt.in-control {
+    top: calc(104px + var(--safe-top));
+    max-width: 260px;
+  }
+  .briefing h2,
+  .briefing h3 {
+    margin: 0 0 4px;
+  }
+  .briefing p,
+  .briefing .mission-plan,
+  .briefing .mission-goals {
+    margin-bottom: 6px;
+    font-size: 13px;
+    gap: 2px;
+  }
+}

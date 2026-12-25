@@ -30,6 +30,8 @@ export interface SimSave {
  */
 const SKIP = new Set([
   'sim',
+  // (Restored through `controllers`, where the same object sits.)
+  'mission',
   'flow',
   'structById',
   'cellHead',

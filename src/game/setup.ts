@@ -1,5 +1,6 @@
 import { isOpponentKey, type Difficulty, type OpponentKey } from '../sim/ai';
 import { isMapKey, type MapKey } from '../sim/maps';
+import { isMissionKey, type MissionKey } from '../sim/missions';
 import type { GameMode } from '../sim/scenario';
 
 /** Everything that picks a match: carried in the page URL so a reload (or a saved game) finds it again. */
@@ -11,6 +12,8 @@ export interface MatchSetup {
   map: MapKey;
   /** Commander's Trail stage (0-based), or null outside the trail. */
   trail: number | null;
+  /** Which mission (mission mode only). */
+  mission?: MissionKey | null;
 }
 
 export const DEFAULT_SEED = 1337;
@@ -94,6 +97,9 @@ export const TRAIL: TrailStage[] = [
   },
 ];
 
+/** URL parameters that pick a match (everything else in the address is kept when switching). */
+export const MATCH_PARAMS = ['mode', 'difficulty', 'seed', 'ai', 'map', 'trail', 'mission'];
+
 const TRAIL_KEY = 'siege-trail';
 
 /** How many trail stages you've cleared (the next one is unlocked). */
@@ -126,7 +132,9 @@ const asDifficulty = (d: string | null): Difficulty => (d === 'easy' || d === 'h
 
 export function setupFromParams(params: URLSearchParams): MatchSetup | null {
   const mode = params.get('mode');
-  if (mode !== 'hold' && mode !== 'sandbox' && mode !== 'skirmish' && mode !== 'tutorial') return null;
+  if (mode !== 'hold' && mode !== 'sandbox' && mode !== 'skirmish' && mode !== 'tutorial' && mode !== 'mission') return null;
+  const mission = params.get('mission');
+  if (mode === 'mission' && !isMissionKey(mission)) return null;
   const trail = Number(params.get('trail'));
   if (mode === 'skirmish' && params.has('trail') && Number.isInteger(trail) && TRAIL[trail]) return trailSetup(trail);
   const ai = params.get('ai');
@@ -138,6 +146,7 @@ export function setupFromParams(params: URLSearchParams): MatchSetup | null {
     opponent: isOpponentKey(ai) ? ai : 'sarge',
     map: isMapKey(map) ? map : 'basin',
     trail: null,
+    ...(mode === 'mission' && isMissionKey(mission) ? { mission } : {}),
   };
 }
 
@@ -148,6 +157,10 @@ export function setupQuery(s: MatchSetup): string {
   if (s.trail !== null) {
     p.set('trail', String(s.trail));
     return p.toString();
+  }
+  if (s.mode === 'mission') {
+    p.set('mission', s.mission ?? 'blackout');
+    p.set('difficulty', s.difficulty);
   }
   if (s.mode === 'skirmish') {
     p.set('difficulty', s.difficulty);
@@ -161,6 +174,7 @@ export function setupQuery(s: MatchSetup): string {
 /** Same match? (Used to decide whether the autosave belongs to the game this link opens.) */
 export function sameMatch(a: MatchSetup, b: MatchSetup): boolean {
   if (a.mode !== b.mode || a.seed !== b.seed) return false;
+  if (a.mode === 'mission') return a.mission === b.mission && a.difficulty === b.difficulty;
   if (a.mode !== 'skirmish') return true;
   return a.difficulty === b.difficulty && a.opponent === b.opponent && a.map === b.map && a.trail === b.trail;
 }

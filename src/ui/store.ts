@@ -1,3 +1,4 @@
+import type { MissionKey, MissionStatus } from '../sim/missions';
 import { create } from 'zustand';
 import type { PhaseName } from '../sim/clock';
 import type { MoraleFactor } from '../sim/economy';
@@ -152,6 +153,18 @@ export interface ControlInfo {
 }
 
 /** One selected soldier: who they are and how they're doing. */
+/** The mission card. */
+export interface MissionHud extends MissionStatus {
+  key: MissionKey;
+  name: string;
+  /** Not started yet: show the plan. */
+  briefing: boolean;
+  plan: string[];
+  /** From the soldier you control to the marker: tiles, and radians clockwise from where you're looking. */
+  distance: number | null;
+  bearing: number | null;
+}
+
 export interface SoldierInfo {
   name: string;
   rank: number;
@@ -213,6 +226,7 @@ export interface HudState {
   /** Skirmish opponent (and the map you're on). */
   opponent: { name: string; difficulty: string; title: string; blurb: string; map: string } | null;
   /** Tutorial card: the current step (null outside the tutorial). */
+  mission: MissionHud | null;
   tutorial: { index: number; total: number; title: string; text: string; done: boolean; finished: boolean } | null;
   /** Commander's Trail stage being played; `next` is set after a win that unlocks another stage. */
   trail: { stage: number; title: string; next: { stage: number; title: string } | null } | null;
@@ -279,6 +293,7 @@ export const useHud = create<HudState>(() => ({
   result: null,
   opponent: null,
   trail: null,
+  mission: null,
   tutorial: null,
   taunt: null,
   power: { supply: 0, demand: 0 },

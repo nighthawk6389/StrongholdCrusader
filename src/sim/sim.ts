@@ -9,6 +9,7 @@ import { Block, type GameMap } from './map';
 import { Rng } from './rng';
 import { STRUCTURE_DEFS, footprint, type ResId, type Structure, type StructureKind } from './structures';
 import { UNIT_TYPES } from './unitTypes';
+import type { Mission, MissionViewKind } from './missions';
 import { ServiceRecords } from './service';
 import { Order, UnitStore, STANCE_HOLD_FIRE } from './units';
 import type { WaveDirector } from './waves';
@@ -92,7 +93,9 @@ export type Command =
   | { type: 'rally'; owner: number; id: number; x: number; z: number }
   | { type: 'stance'; owner: number; ids: number[]; holdFire: boolean }
   | { type: 'attackMove'; owner: number; ids: number[]; x: number; z: number }
-  | { type: 'patrol'; owner: number; ids: number[]; x: number; z: number };
+  | { type: 'patrol'; owner: number; ids: number[]; x: number; z: number }
+  /** Missions: don't wait for the clock, start the next part. */
+  | { type: 'missionReady'; owner: number };
 
 export type SimEvent =
   | {
@@ -138,6 +141,8 @@ export type SimEvent =
   | { type: 'hired'; owner: number; name: string; ids: number[] }
   /** A Breacher pushed a ramp against `target`'s wall. */
   | { type: 'ramp'; owner: number; target: number; x: number; z: number }
+  /** A mission stage begins: how to look at it, who with, and where. */
+  | { type: 'mission'; stage: number; view: MissionViewKind; units: number[]; groups: number[][]; x: number; z: number }
   /** Feedback for a player action that didn't happen (shown as a toast). */
   | { type: 'notice'; owner: number; text: string };
 
@@ -193,6 +198,10 @@ export class Sim {
   result: { result: 'victory' | 'defeat'; reason: string } | null = null;
   tick = 0;
   startSec: number;
+  /** Missions can stop the sun: seconds into the day/night cycle, or null for a clock that runs. */
+  holdClock: number | null = null;
+  /** The mission being played (also in `controllers`), or null. */
+  mission: Mission | null = null;
   /** Structure id a breach-mode navigation step ran into. */
   navObstacle = -1;
 
@@ -228,7 +237,7 @@ export class Sim {
   }
 
   get cycle(): CycleInfo {
-    return cycleInfo(this.timeSec);
+    return cycleInfo(this.holdClock ?? this.timeSec);
   }
 
   enqueue(cmd: Command): void {
@@ -686,6 +695,9 @@ export class Sim {
       }
       case 'stance':
         for (const id of c.ids) if (owned(id)) u.stance[id] = c.holdFire ? STANCE_HOLD_FIRE : 0;
+        break;
+      case 'missionReady':
+        this.mission?.skip();
         break;
       case 'attackMove':
       case 'patrol': {
@@ -1251,10 +1263,14 @@ export class Sim {
     else if (this.opponent && this.commanderOf(this.opponent) < 0) {
       res = { result: 'victory', reason: 'The enemy Commander is dead.' };
     }
-    if (res) {
-      this.result = res;
-      this.emit({ type: 'result', ...res });
-    }
+    if (res) this.finish(res.result, res.reason);
+  }
+
+  /** The battle is decided. */
+  finish(result: 'victory' | 'defeat', reason: string): void {
+    if (this.result) return;
+    this.result = { result, reason };
+    this.emit({ type: 'result', result, reason });
   }
 
   // ---------------------------------------------------------------- utilities

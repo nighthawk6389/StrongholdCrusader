@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { audio } from './audio/AudioEngine';
 import { Game } from './game/Game';
 import { clearGame, metaSetup, readGame, readMeta } from './game/saveSlot';
-import { sameMatch, setupFromParams, setupQuery, trailCleared, type MatchSetup } from './game/setup';
+import { MATCH_PARAMS, sameMatch, setupFromParams, setupQuery, trailCleared, type MatchSetup } from './game/setup';
 import { Hud } from './ui/Hud';
 import { MainMenu } from './ui/MainMenu';
 import './ui/hud.css';
@@ -72,7 +72,7 @@ const root = createRoot(hudRoot);
 /** Keep unrelated URL flags (debug, quality, …) when switching matches. */
 function go(query: string): void {
   const keep = new URLSearchParams(location.search);
-  for (const k of ['mode', 'difficulty', 'seed', 'ai', 'map', 'trail']) keep.delete(k);
+  for (const k of MATCH_PARAMS) keep.delete(k);
   const next = new URLSearchParams(query);
   keep.forEach((v, k) => next.set(k, v));
   location.search = next.toString();

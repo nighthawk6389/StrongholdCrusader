@@ -1,7 +1,7 @@
 /** Version, credits, privacy, and a way to wipe local progress. */
 export function AboutPanel({ onClose }: { onClose: () => void }) {
   const reset = (): void => {
-    if (!confirm('Delete your saved game, Commander\'s Trail progress, tutorial progress and settings on this device?')) return;
+    if (!confirm('Delete your saved game, Commander\'s Trail and mission progress, tutorial progress and settings on this device?')) return;
     try {
       for (const k of Object.keys(localStorage)) if (k.startsWith('siege-')) localStorage.removeItem(k);
     } catch {

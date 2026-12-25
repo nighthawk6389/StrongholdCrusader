@@ -107,6 +107,8 @@ export class PlayerEconomy {
   contractAt = 0;
   powerSupply = 0;
   powerDemand = 0;
+  /** Missions: a fixed supply that needs no workers (null = whatever the generators make). */
+  mains: number | null = null;
 
   constructor(readonly owner: number) {}
 
@@ -717,7 +719,10 @@ export class Economy {
       if (running) p.powerSupply += pw;
     }
     const left = new Map<number, number>();
-    for (const p of this.players.values()) left.set(p.owner, p.powerSupply);
+    for (const p of this.players.values()) {
+      if (p.mains !== null) p.powerSupply = p.mains;
+      left.set(p.owner, p.powerSupply);
+    }
     for (const s of this.sim.structures) {
       const pw = STRUCTURE_DEFS[s.kind].power ?? 0;
       if (pw >= 0) continue;

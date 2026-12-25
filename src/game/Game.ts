@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { TICK_SEC, formatHour, type PhaseName } from '../sim/clock';
+import type { MissionKey } from '../sim/missions';
 import { TAX_LEVELS } from '../sim/economy';
 import { createScenario, ENEMY, type GameMode, type Scenario } from '../sim/scenario';
 import { loadSim, saveSim } from '../sim/save';
@@ -15,7 +16,8 @@ import { getSettings, onSettings } from './settings';
 import { TUTORIAL_STEPS, Tutorial } from './tutorial';
 import { useHud } from '../ui/store';
 import { MAPS } from '../sim/maps';
-import { TRAIL, clearTrailStage, setupQuery, trailSetup, type MatchSetup } from './setup';
+import { clearMission, missionSetup } from './missionProgress';
+import { MATCH_PARAMS, TRAIL, clearTrailStage, setupQuery, trailSetup, type MatchSetup } from './setup';
 import { keepVeterans, veteranRank, veteransFor } from './veterans';
 import { RANKS, rankedName, serves, type Veteran } from '../sim/service';
 import { DOZER_FILL_SEC } from '../sim/combat';
@@ -76,6 +78,10 @@ export interface GameActions {
   /** Start a Commander's Trail stage. */
   playTrail(stage: number): void;
   skipTutorialStep(): void;
+  /** Missions: close the briefing and start; skip the time left to prepare; play one. */
+  beginMission(): void;
+  missionReady(): void;
+  playMission(key: MissionKey): void;
   reload(): void;
   plantCharge(): void;
   toggleNvg(): void;
@@ -186,6 +192,9 @@ export class Game implements GameActions {
   private wallEnd: { tx: number; tz: number } | null = null;
   selectedStructure = -1;
   private lastVeteranToast = -1e9;
+  /** Missions: the briefing is open; time until the card is refreshed. */
+  private briefing = false;
+  private missionTimer = 0;
   private lastDepartToast = -1e9;
 
   private speed = 1;
@@ -220,7 +229,7 @@ export class Game implements GameActions {
         loadFailed = true;
       }
     }
-    if (!scenario) scenario = createScenario(mode, seed, difficulty, { opponent: setup.opponent, map: setup.map, veterans: veteransFor(setup.trail) });
+    if (!scenario) scenario = createScenario(mode, seed, difficulty, { opponent: setup.opponent, map: setup.map, veterans: veteransFor(setup.trail), mission: setup.mission ?? undefined });
     this.setup = { ...setup, difficulty, seed };
     this.seed = seed;
     this.difficulty = difficulty;
@@ -257,7 +266,7 @@ export class Game implements GameActions {
       trail: setup.trail !== null ? { stage: setup.trail, title: TRAIL[setup.trail].title, next: null } : null,
       quality: quality.name,
       debug: params.has('debug'),
-      showHelp: !seenHelp && getSettings().showHints && mode !== 'tutorial',
+      showHelp: !seenHelp && getSettings().showHints && mode !== 'tutorial' && mode !== 'mission',
       slowMo: this.slowMo,
     });
     window.addEventListener('resize', () => this.renderer.resize());
@@ -265,6 +274,14 @@ export class Game implements GameActions {
       this.tutorial = new Tutorial();
       const r = this.renderer.rts;
       this.tut.camStart = { x: r.target.x, z: r.target.z, yaw: r.yaw, dist: r.dist };
+    }
+    if (this.sim.mission) {
+      this.briefing = !resume || loadFailed;
+      if (this.briefing) {
+        this.paused = true;
+        setHud({ paused: true });
+      }
+      this.pushMission();
     }
     if (resume && !loadFailed) this.resumeFrom(resume);
     // Starting on an empty slot or resuming the saved game makes this the game to save. An old link or tab
@@ -340,10 +357,11 @@ export class Game implements GameActions {
         opponent: this.setup.opponent,
         map: this.setup.map,
         trail: this.setup.trail,
+        mission: this.setup.mission ?? null,
         label: `Day ${info.day + 1} · ${formatHour(info.hour)}`,
         savedAt: Date.now(),
       },
-      save: saveSim(this.sim, this.mode, this.seed, this.difficulty, { opponent: this.setup.opponent, map: this.setup.map }),
+      save: saveSim(this.sim, this.mode, this.seed, this.difficulty, { opponent: this.setup.opponent, map: this.setup.map, mission: this.setup.mission ?? undefined }),
       view: { x: rts.target.x, z: rts.target.z, yaw: rts.yaw, dist: rts.dist, speed: this.speed },
     });
     if (!ok && !this.warnedStorage) {
@@ -420,6 +438,10 @@ export class Game implements GameActions {
     this.handleEvents(events);
     this.playSounds(events);
     if (this.tutorial) this.updateTutorial(dt, events);
+    if (this.sim.mission && (this.missionTimer -= dt) <= 0) {
+      this.missionTimer = 0.15;
+      this.pushMission();
+    }
     audio.update(dt, this.sim.cycle.daylight, this.paused || !!this.sim.result);
     if (this.selectedStructure >= 0 && !this.sim.structureById(this.selectedStructure)) this.deselectStructure();
     const rs = this.selectedStructure >= 0 ? this.sim.structureById(this.selectedStructure) : undefined;
@@ -692,6 +714,70 @@ export class Game implements GameActions {
     });
   }
 
+  // ------------------------------------------------------------------ missions
+
+  private pushMission(): void {
+    const m = this.sim.mission;
+    if (!m) return;
+    const status = m.status(this.sim);
+    const u = this.sim.units;
+    const id = this.controlled;
+    let distance: number | null = null;
+    let bearing: number | null = null;
+    if (status.marker) {
+      const from = id >= 0 && u.isAlive(id) ? { x: u.x[id], z: u.z[id] } : this.renderer.rts.target;
+      const dx = status.marker.x - from.x;
+      const dz = status.marker.z - from.z;
+      distance = Math.hypot(dx, dz);
+      // Yaw grows anticlockwise seen from above, a screen angle clockwise.
+      bearing = this.renderer.ots.yaw - Math.atan2(dx, dz);
+    }
+    setHud({ mission: { ...status, key: m.key, name: m.info.title, briefing: this.briefing, plan: m.plan, distance, bearing } });
+  }
+
+  beginMission(): void {
+    this.briefing = false;
+    this.paused = false;
+    setHud({ paused: false });
+    this.pushMission();
+  }
+
+  missionReady(): void {
+    this.sim.enqueue({ type: 'missionReady', owner: this.player });
+  }
+
+  playMission(key: MissionKey): void {
+    this.leaving = true;
+    clearGame();
+    const params = new URLSearchParams(location.search);
+    for (const k of MATCH_PARAMS) params.delete(k);
+    new URLSearchParams(setupQuery(missionSetup(key, this.difficulty))).forEach((v, k) => params.set(k, v));
+    location.search = params.toString();
+  }
+
+  /** A stage begins: put the player where it's played, in the boots, at the stick or above the map. */
+  private beginStage(e: Extract<SimEvent, { type: 'mission' }>): void {
+    e.groups.forEach((g, k) => this.groups.set(k + 1, [...g]));
+    if (e.view === 'command' && !e.units.length) {
+      if (e.stage === 0) this.renderer.rts.jumpTo(e.x, e.z);
+    } else {
+      this.exitControl();
+      if (this.placing) this.cancelPlacing();
+      this.deselectStructure();
+      this.selected.clear();
+      for (const id of e.units) this.selected.add(id);
+      this.renderer.rts.jumpTo(e.x, e.z);
+      if (e.view !== 'command') this.takeControl();
+      // Start out facing the job.
+      const goal = this.sim.mission?.status(this.sim).marker;
+      const u = this.sim.units;
+      const c = this.controlled;
+      if (goal && c >= 0) this.renderer.ots.yaw = Math.atan2(goal.x - u.x[c], goal.z - u.z[c]);
+    }
+    this.pushMission();
+    this.pushHud();
+  }
+
   skipTutorialStep(): void {
     this.tutorial?.skip();
     this.pushTutorial();
@@ -812,11 +898,19 @@ export class Game implements GameActions {
           if (e.owner === this.player && home) this.raiseAlert(e.x, e.z, UNIT_TYPES[e.kind]?.key === 'civilian' ? 'Civilians under attack!' : 'Troops under fire!');
           break;
         }
+        case 'mission':
+          this.beginStage(e);
+          break;
         case 'result': {
           if (ownsSlot(this.instanceId)) clearGame(); // a finished match isn't worth resuming (but don't wipe another game's save)
           const stage = this.setup.trail;
           const going = stage !== null && e.result === 'victory' && TRAIL[stage + 1] ? this.sim.service.veterans(this.player) : [];
           setHud({ result: { result: e.result, reason: e.reason, roll: this.rollCall(going) } });
+          const m = this.sim.mission;
+          if (m) {
+            if (e.result === 'victory') clearMission(m.key, m.stars);
+            this.pushMission();
+          }
           if (stage !== null) {
             if (e.result === 'victory') {
               clearTrailStage(stage);
@@ -1447,6 +1541,21 @@ export class Game implements GameActions {
       ctx.fillStyle = mine ? (this.selected.has(i) ? '#7dff8a' : '#9cc0ff') : '#ff3b30';
       ctx.fillRect(u.x[i] * sx - r / 2, u.z[i] * sz - r / 2, r, r);
     }
+    const goal = sim.mission?.status(sim).marker;
+    if (goal) {
+      const [gx, gz] = [goal.x * sx, goal.z * sz];
+      ctx.fillStyle = '#ffc65c';
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.7)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(gx, gz - 5);
+      ctx.lineTo(gx + 5, gz);
+      ctx.lineTo(gx, gz + 5);
+      ctx.lineTo(gx - 5, gz);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
     // What the camera sees.
     const q = this.renderer.viewQuad();
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
@@ -1499,6 +1608,7 @@ export class Game implements GameActions {
   }
 
   setBuildOpen(open: boolean): void {
+    if (open && useHud.getState().mission?.builds === false) return;
     if (open) this.cancelPlacing();
     setHud({ buildOpen: open, moraleOpen: false });
   }
@@ -1707,7 +1817,7 @@ export class Game implements GameActions {
     clearGame();
     const params = new URLSearchParams(location.search);
     if (mode) params.set('mode', mode);
-    else for (const k of ['mode', 'difficulty', 'seed', 'ai', 'map', 'trail']) params.delete(k);
+    else for (const k of MATCH_PARAMS) params.delete(k);
     location.search = params.toString();
   }
 
@@ -1716,7 +1826,7 @@ export class Game implements GameActions {
     this.leaving = true;
     clearGame();
     const params = new URLSearchParams(location.search);
-    for (const k of ['mode', 'difficulty', 'seed', 'ai', 'map', 'trail']) params.delete(k);
+    for (const k of MATCH_PARAMS) params.delete(k);
     new URLSearchParams(setupQuery(trailSetup(stage))).forEach((v, k) => params.set(k, v));
     location.search = params.toString();
   }

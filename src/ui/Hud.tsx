@@ -1,3 +1,5 @@
+import { missionTitle, nextMission } from '../game/missionProgress';
+import { Briefing, MissionCard, MissionOutcome } from './MissionUi';
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import type { GameActions } from '../game/Game';
 import { audio } from '../audio/AudioEngine';
@@ -152,7 +154,7 @@ function TopBar({ game }: { game: GameActions }) {
           </Btn>
         ))}
       </div>
-      <ResourceBar game={game} />
+      {s.mission?.builds !== false && <ResourceBar game={game} />}
       <WavePill />
       <div className="spacer" />
       <div className="panel forces" title={s.opponent ? `Your soldiers vs ${s.opponent.name} (${s.opponent.difficulty})` : 'Your soldiers vs hostile soldiers'}>
@@ -162,7 +164,7 @@ function TopBar({ game }: { game: GameActions }) {
         {s.opponent && <span className="opp-name">{s.opponent.name}</span>}
       </div>
       <div className="panel menu">
-        <div className="dropdown time-dropdown">
+        <div className="dropdown time-dropdown" hidden={!!s.mission}>
           <Btn onClick={() => setTimeOpen(!timeOpen)} active={timeOpen} title="Jump the day/night clock (test)">
             Time
           </Btn>
@@ -1137,9 +1139,10 @@ function NvgOverlay() {
 
 function TauntRadio() {
   const taunt = useHud((s) => s.taunt);
+  const control = useHud((s) => s.view === 'control');
   if (!taunt) return null;
   return (
-    <div className="panel taunt" role="status">
+    <div className={`panel taunt ${control ? 'in-control' : ''}`} role="status">
       <span className="taunt-name">📻 {taunt.name}</span>
       <span className="taunt-text">“{taunt.text}”</span>
     </div>
@@ -1190,12 +1193,15 @@ function ResultOverlay({ game }: { game: GameActions }) {
   const mode = useHud((s) => s.gameMode);
   const trail = useHud((s) => s.trail);
   const win = result.result === 'victory';
+  const mission = useHud((s) => s.mission?.key ?? null);
+  const after = mission && win ? nextMission(mission) : null;
   return (
     <div className="modal-backdrop">
       <div className={`panel modal result ${win ? 'win' : 'lose'}`}>
         <h2>{win ? (mode === 'tutorial' ? 'Tutorial complete' : 'Victory') : 'Defeat'}</h2>
         <p>{result.reason}</p>
         <RollCallList roll={result.roll} />
+        <MissionOutcome win={win} />
         {mode === 'tutorial' && win && (
           <p className="small">You know the basics. The Commander's Trail is next: eight commanders, each tougher than the last.</p>
         )}
@@ -1214,6 +1220,13 @@ function ResultOverlay({ game }: { game: GameActions }) {
             <Btn className="primary" onClick={() => game.playTrail(trail.next!.stage)}>
               Next stage
             </Btn>
+          ) : after ? (
+            <>
+              <Btn onClick={() => game.restart(mode)}>Play again</Btn>
+              <Btn className="primary" onClick={() => game.playMission(after)}>
+                Next: {missionTitle(after)}
+              </Btn>
+            </>
           ) : (
             <Btn className="primary" onClick={() => game.restart(mode)}>
               {trail && win ? 'Play again' : trail ? 'Try again' : 'Play again'}
@@ -1235,7 +1248,9 @@ function Help({ game }: { game: GameActions }) {
         <h2>
           {s.gameMode === 'hold'
             ? 'Hold the Line'
-            : s.gameMode === 'tutorial'
+            : s.mission
+              ? s.mission.name
+              : s.gameMode === 'tutorial'
               ? 'Tutorial'
               : s.trail
               ? `Commander's Trail ${s.trail.stage + 1}: ${s.trail.title}`
@@ -1253,7 +1268,9 @@ function Help({ game }: { game: GameActions }) {
             ? 'Six waves will attack from the east, two of them at night. Keep your HQ and Commander alive. '
             : s.gameMode === 'skirmish'
               ? `${s.opponent?.name} is building a fortress in the east and will attack once their army is ready. Destroy their HQ or kill their Commander, and protect yours. A Trade Post lets you sell surplus for funds; a Contracts Office hires ready-made teams. `
-              : 'No waves: build at your own pace. '}
+              : s.mission
+                ? `${s.mission.text} `
+                : 'No waves: build at your own pace. '}
           Put troops <b>on the walls</b>: they get range and cover. Engineers can blow holes in walls and gates.
           To train more soldiers, idle civilians, weapons from the <b>Armory</b> and funds are needed. Weapons are made at an{' '}
           <b>Arms Factory</b> from steel (<b>Scrap Yard</b>).
@@ -1357,6 +1374,7 @@ export function Hud({ game }: { game: GameActions }) {
   const showSettings = useHud((s) => s.showSettings);
   const buildOpen = useHud((s) => s.buildOpen);
   const placing = useHud((s) => s.placing);
+  const canBuild = useHud((s) => s.mission?.builds !== false);
   const result = useHud((s) => s.result);
   const isTouch = useHud((s) => s.isTouch);
   return (
@@ -1365,7 +1383,7 @@ export function Hud({ game }: { game: GameActions }) {
       {view === 'rts' ? (
         <>
           {buildOpen && <BuildMenu game={game} />}
-          {!placing && (
+          {!placing && canBuild && (
             <button
               type="button"
               className={`btn build-fab ${buildOpen ? 'active' : ''}`}
@@ -1386,6 +1404,8 @@ export function Hud({ game }: { game: GameActions }) {
       <NvgOverlay />
       <TauntRadio />
       <TutorialCard game={game} />
+      <MissionCard game={game} />
+      <Briefing game={game} />
       {showHelp && <Help game={game} />}
       {showSettings && <SettingsPanel onClose={() => setHud({ showSettings: false })} />}
       {result && <ResultOverlay game={game} />}

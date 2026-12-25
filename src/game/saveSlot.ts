@@ -1,5 +1,6 @@
 import type { Difficulty, OpponentKey } from '../sim/ai';
 import type { MapKey } from '../sim/maps';
+import type { MissionKey } from '../sim/missions';
 import type { GameMode } from '../sim/scenario';
 import type { SimSave } from '../sim/save';
 import type { MatchSetup } from './setup';
@@ -18,6 +19,7 @@ export interface SaveMeta {
   opponent?: OpponentKey;
   map?: MapKey;
   trail?: number | null;
+  mission?: MissionKey | null;
   /** In-game time when saved, e.g. "Day 2 · 21:40". */
   label: string;
   /** Wall-clock time of the save (ms since epoch). */
@@ -39,6 +41,7 @@ export function metaSetup(m: SaveMeta): MatchSetup {
     opponent: m.opponent ?? 'sarge',
     map: m.map ?? 'basin',
     trail: m.trail ?? null,
+    mission: m.mission ?? null,
   };
 }
 

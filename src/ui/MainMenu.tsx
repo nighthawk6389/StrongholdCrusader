@@ -8,7 +8,9 @@ import { OPPONENTS, PERSONALITIES, type Difficulty, type OpponentKey } from '../
 import { MAPS, MAP_KEYS, type MapKey } from '../sim/maps';
 import { SettingsPanel } from './SettingsPanel';
 import { AboutPanel } from './AboutPanel';
+import { missionProgress, missionSetup, missionTitle } from '../game/missionProgress';
 import { tutorialDone } from '../game/tutorial';
+import { MissionsMenu } from './MissionUi';
 
 const DIFFS: { key: Difficulty; name: string }[] = [
   { key: 'easy', name: 'Easy' },
@@ -22,6 +24,7 @@ const DIFF_NAME: Record<Difficulty, string> = { easy: 'Easy', normal: 'Normal', 
 function savedText(m: SaveMeta): string {
   if (m.mode === 'hold') return 'Hold the Line';
   if (m.mode === 'tutorial') return 'Tutorial';
+  if (m.mode === 'mission') return `Mission: ${missionTitle(m.mission)}`;
   if (m.mode === 'sandbox') return 'Sandbox';
   if (m.trail !== undefined && m.trail !== null && TRAIL[m.trail]) return `Commander's Trail ${m.trail + 1}: ${TRAIL[m.trail].title}`;
   const who = PERSONALITIES[m.opponent ?? 'sarge']?.name ?? 'AI';
@@ -139,6 +142,7 @@ export function MainMenu({
               {finished ? 'Replay the last stage' : trailDone === 0 ? 'Start the trail' : `Play stage ${next + 1}: ${TRAIL[next].title}`}
             </button>
           </div>
+          <MissionsMenu progress={missionProgress()} onPlay={(k) => onStart(missionSetup(k, diff))} />
           <div className="mode-card skirmish-card">
             <span className="mode-title">Skirmish</span>
             <span className="menu-label">Opponent</span>
