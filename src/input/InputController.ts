@@ -632,6 +632,22 @@ export class InputController {
         case 'KeyT':
           this.game.toggleSlowMo();
           break;
+        case 'KeyE':
+          this.game.switchSoldier();
+          break;
+        case 'Digit1':
+          this.game.orderSquad('attack');
+          break;
+        case 'Digit2':
+          this.game.orderSquad('hold');
+          break;
+        case 'Digit3':
+          this.game.orderSquad('cover');
+          break;
+        case 'Enter':
+          e.preventDefault();
+          this.game.answerCall();
+          break;
       }
       return;
     }
@@ -639,6 +655,10 @@ export class InputController {
     switch (e.code) {
       case 'KeyF':
         this.game.takeControl();
+        break;
+      case 'Enter':
+        if (e.target instanceof HTMLButtonElement) break; // that presses the button
+        this.game.answerCall();
         break;
       case 'KeyV':
         this.game.startFlare();

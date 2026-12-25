@@ -2795,3 +2795,80 @@ kbd {
     bottom: calc(60px + var(--safe-bottom));
   }
 }
+
+/* ---------- leading from the ground */
+
+.radio-row {
+  display: flex;
+  align-items: stretch;
+  gap: 3px;
+  max-width: 100%;
+}
+.radio-row.low {
+  opacity: 0.9;
+}
+.radio-take {
+  appearance: none;
+  flex: none;
+  border: 0;
+  border-radius: 6px;
+  padding: 3px 9px;
+  background: var(--accent);
+  color: #1d1608;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.radio-take:hover {
+  background: var(--accent-strong);
+}
+.radio-take kbd {
+  margin-left: 5px;
+  color: inherit;
+  border-color: rgba(0, 0, 0, 0.35);
+}
+.squad-orders {
+  position: absolute;
+  left: 50%;
+  bottom: calc(58px + var(--safe-bottom));
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  white-space: nowrap;
+  pointer-events: auto;
+}
+.squad-who {
+  padding: 0 4px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.squad-who b {
+  color: #a9c6ff;
+}
+/* Phones: a row between the thumbs, clear of the fire buttons. */
+.squad-orders.touch {
+  left: auto;
+  right: calc(20px + 252px + var(--safe-right));
+  bottom: calc(8px + var(--safe-bottom));
+  transform: none;
+  gap: 4px;
+  padding: 4px;
+}
+.squad-orders.touch .btn {
+  min-height: 38px;
+  padding: 4px 9px;
+  font-size: 12px;
+}
+.squad-orders.touch .squad-who {
+  display: none;
+}
+@media (max-height: 500px) {
+  .ctl-word {
+    display: none;
+  }
+}

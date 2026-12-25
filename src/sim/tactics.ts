@@ -250,8 +250,7 @@ export class Tactics {
 
   /** A team's soldiers in the order they take over: the leader first, then by rank. */
   succession(t: Team): number[] {
-    const u = this.sim.units;
-    const rank = (i: number): number => (i === t.leader ? -1 : (RANK[u.kind[i]] ?? 5));
+    const rank = (i: number): number => (i === t.leader ? -1000 : this.seniority(i));
     return [...t.members].sort((a, b) => rank(a) - rank(b) || a - b);
   }
 
@@ -449,6 +448,12 @@ export class Tactics {
     const t = this.teams.get(id);
     if (!t) return;
     t.intent = intent;
+    // Led from the ground: the player's soldier points the way (or puts a hand up).
+    const u = this.sim.units;
+    if (u.order[t.leader] === Order.Control) {
+      u.act[t.leader] = intent.kind === 'hold' ? Act.SignalHalt : Act.SignalGo;
+      u.actTick[t.leader] = this.sim.tick;
+    }
     if (intent.kind === 'hold') for (const i of t.members) this.hold[i] = 1;
   }
 
@@ -497,12 +502,18 @@ export class Tactics {
 
   // ------------------------------------------------------------------ organising
 
-  private pickLeader(members: number[]): number {
+  /** Who should lead: the Commander, then whoever has the higher rank, then by trade. Lowest number first. */
+  private seniority(i: number): number {
     const u = this.sim.units;
+    const trade = RANK[u.kind[i]] ?? 5;
+    return trade === 0 ? -100 : trade - u.rank[i] * 10;
+  }
+
+  private pickLeader(members: number[]): number {
     let best = members[0];
     for (const i of members) {
-      const a = RANK[u.kind[i]] ?? 5;
-      const b = RANK[u.kind[best]] ?? 5;
+      const a = this.seniority(i);
+      const b = this.seniority(best);
       if (a < b || (a === b && i < best)) best = i;
     }
     return best;

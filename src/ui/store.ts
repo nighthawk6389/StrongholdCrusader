@@ -1,3 +1,4 @@
+import type { GroundOrder } from '../game/squad';
 import type { MissionKey, MissionStatus } from '../sim/missions';
 import { create } from 'zustand';
 import type { PhaseName } from '../sim/clock';
@@ -151,6 +152,10 @@ export interface ControlInfo {
   scope: boolean;
   /** Soldiers following you. */
   squad: number;
+  /** Fireteam id of whoever you control (-1 = none). */
+  team: number;
+  /** Soldiers who take your orders while you're on foot (0 = none), their callsigns, and what you last told them. */
+  orders: { count: number; teams: string; last: GroundOrder | null } | null;
 }
 
 /** One selected soldier: who they are and how they're doing. */

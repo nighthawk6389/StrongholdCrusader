@@ -1,3 +1,5 @@
+import { openCalls } from '../game/radioLog';
+import type { GroundOrder } from '../game/squad';
 import { missionTitle, nextMission } from '../game/missionProgress';
 import { Briefing, MissionCard, MissionOutcome } from './MissionUi';
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
@@ -970,6 +972,13 @@ function RtsPanel({ game }: { game: GameActions }) {
 
 // ------------------------------------------------------------------ control mode
 
+/** What you can tell your squad from the ground. */
+const SQUAD_ORDERS: { key: GroundOrder; name: string; short: string; title: string }[] = [
+  { key: 'attack', name: 'Attack that', short: 'Attack', title: 'Attack the enemy, building or place the crosshair is on' },
+  { key: 'hold', name: 'Hold there', short: 'Hold', title: 'Hold the place the crosshair is on' },
+  { key: 'cover', name: 'On me', short: 'On me', title: 'Stay with me and cover me' },
+];
+
 function ControlOverlay({ game }: { game: GameActions }) {
   const s = useHud();
   const c = s.control;
@@ -1011,8 +1020,8 @@ function ControlOverlay({ game }: { game: GameActions }) {
       {c && c.hp < 0.35 && c.kind !== 'light' && <div className="hurt-vignette" style={{ opacity: 0.35 + (0.35 - c.hp) * 1.5 }} />}
       <div className="control-top">
         <div className="panel control-status">
-          <span className="muted">Controlling</span> <strong>{c?.name ?? s.controlledName}</strong>
-          {c && c.squad > 0 && <span className="muted small"> · squad {c.squad}</span>}
+          <span className="muted ctl-word">Controlling</span> <strong>{c?.name ?? s.controlledName}</strong>
+          {c && c.squad > 0 && <span className="muted small ctl-word"> · squad {c.squad}</span>}
           <div className="hpbar">
             <div className="hpfill" style={{ width: `${Math.max(0, c?.hp ?? s.controlledHp) * 100}%` }} />
           </div>
@@ -1057,6 +1066,23 @@ function ControlOverlay({ game }: { game: GameActions }) {
           <div className="reload-bar">
             <div style={{ width: `${c.plant * 100}%` }} />
           </div>
+        </div>
+      )}
+      {c?.orders && (
+        <div className={`panel squad-orders ${s.isTouch ? 'touch' : ''}`} role="group" aria-label="Orders to your squad">
+          <span className="squad-who">
+            {c.orders.teams && <b>{c.orders.teams}</b>} {c.orders.count}
+          </span>
+          {SQUAD_ORDERS.map((o, k) => (
+            <Btn key={o.key} onClick={() => game.orderSquad(o.key)} active={c.orders!.last === o.key} title={o.title}>
+              {s.isTouch ? o.short : o.name}
+              {!s.isTouch && <kbd>{k + 1}</kbd>}
+            </Btn>
+          ))}
+          <Btn onClick={() => game.switchSoldier()} title="Become the next soldier of your squad">
+            {s.isTouch ? 'Swap' : 'Switch soldier'}
+            {!s.isTouch && <kbd>E</kbd>}
+          </Btn>
         </div>
       )}
       {c?.diving && <div className="panel plant-progress">Diving…</div>}
@@ -1173,21 +1199,31 @@ function TauntRadio() {
 function RadioFeed({ game }: { game: GameActions }) {
   const radio = useHud((s) => s.radio);
   const view = useHud((s) => s.view);
+  const isTouch = useHud((s) => s.isTouch);
+  const own = useHud((s) => s.control?.team ?? -1);
   if (radio.length === 0) return null;
+  const calls = openCalls(radio, own);
+  const latest = calls.at(-1)?.id;
   return (
     <div className="radio-feed" role="log" aria-label="Radio">
       {radio.map((m) => (
-        <button
-          key={m.id}
-          type="button"
-          className={`radio-msg ${m.msg.prio >= 3 ? 'urgent' : m.msg.prio === 1 ? 'low' : ''}`}
-          disabled={view === 'control'}
-          onClick={() => game.lookAtMessage(m.msg.x, m.msg.z)}
-          title="Look there"
-        >
-          <span className="radio-call">{m.msg.call}</span> {m.text}
-          {m.times > 1 && <span className="muted"> ×{m.times}</span>}
-        </button>
+        <div key={m.id} className={`radio-row ${m.msg.prio >= 3 ? 'urgent' : m.msg.prio === 1 ? 'low' : ''}`}>
+          <button
+            type="button"
+            className={`radio-msg ${m.msg.prio >= 3 ? 'urgent' : m.msg.prio === 1 ? 'low' : ''}`}
+            disabled={view === 'control'}
+            onClick={() => game.lookAtMessage(m.msg.x, m.msg.z)}
+            title="Look there"
+          >
+            <span className="radio-call">{m.msg.call}</span> {m.text}
+            {m.times > 1 && <span className="muted"> ×{m.times}</span>}
+          </button>
+          {calls.includes(m) && !(view === 'control' && !isTouch && m.id !== latest) && (
+            <button type="button" className="radio-take" onClick={() => game.answerCall(m.id)} title="Step in as the leader of this fireteam (Enter: the latest call)">
+              Take over{!isTouch && m.id === latest && <kbd>⏎</kbd>}
+            </button>
+          )}
+        </div>
       ))}
     </div>
   );
@@ -1355,7 +1391,8 @@ function Help({ game }: { game: GameActions }) {
               Tap the <b>map</b> (top right) to look somewhere; <b>⚠</b> jumps to where you're being attacked.
             </li>
             <li>
-              <b>Take control</b> of a soldier, drone, gun tower or searchlight: left thumb moves, right thumb aims, hold{' '}
+              <b>Take over</b> on a radio call puts you in charge of that fireteam. On foot, <b>Attack</b>, <b>Hold</b> and <b>On me</b>{' '}
+              order your squad about, and <b>Swap</b> makes you the next soldier. <b>Take control</b> of a soldier, drone, gun tower or searchlight: left thumb moves, right thumb aims, hold{' '}
               <b>Fire</b>. Side buttons reload, plant charges and switch night vision.
             </li>
           </ul>
@@ -1376,7 +1413,8 @@ function Help({ game }: { game: GameActions }) {
               jumps there. With a Barracks or Motor Pool selected, right-click (or <b>Y</b>) sets its rally point.
             </li>
             <li>
-              <b>F</b> takes direct control of a soldier, drone, gun tower or searchlight: WASD + mouse, <b>LMB</b> fire,{' '}
+              <b>Enter</b> takes over the fireteam that called for help last. On foot, <b>1</b> sends your squad to attack what you aim
+              at, <b>2</b> has them hold it, <b>3</b> calls them back to you, and <b>E</b> switches soldier. <b>F</b> takes direct control of a soldier, drone, gun tower or searchlight: WASD + mouse, <b>LMB</b> fire,{' '}
               <b>RMB</b> aim, <b>R</b> reload, <b>G</b> plant a charge, <b>V</b> flare, <b>N</b> night vision, <b>T</b>{' '}
               slow motion, <b>Esc</b> exit. <b>P</b> pauses.
             </li>

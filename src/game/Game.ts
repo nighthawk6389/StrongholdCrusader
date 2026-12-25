@@ -13,7 +13,8 @@ import { DRONE_COST } from '../sim/drones';
 import { CONTRACTS } from '../sim/contracts';
 import { audio, type Listener } from '../audio/AudioEngine';
 import { LeaderTags } from './leaderTags';
-import { RadioLog } from './radioLog';
+import { RadioLog, openCalls } from './radioLog';
+import { aimedAt, nextInSquad, orderSquad, squadOf, successor, type GroundOrder } from './squad';
 import { getSettings, onSettings } from './settings';
 import { TUTORIAL_STEPS, Tutorial } from './tutorial';
 import { useHud } from '../ui/store';
@@ -50,6 +51,12 @@ export interface GameActions {
   togglePause(): void;
   takeControl(): void;
   exitControl(): void;
+  /** On foot: tell your squad to attack or hold what the crosshair is on, or to stay with you. */
+  orderSquad(order: GroundOrder): void;
+  /** On foot: become the next soldier of your squad. */
+  switchSoldier(): void;
+  /** Take over the fireteam that sent this radio message (default: the latest call for help). */
+  answerCall(entry?: number): void;
   selectAll(): void;
   deselect(): void;
   setSelectMode(on: boolean): void;
@@ -165,6 +172,10 @@ export class Game implements GameActions {
   private controlledKind = -1;
   /** Squad members told to follow the possessed unit. */
   private followers: number[] = [];
+  /** Who has been taking orders on the ground, what they were last told, and the possessed soldier's fireteam. */
+  private squad: number[] = [];
+  private squadOrder: GroundOrder | null = null;
+  private controlledTeam = -1;
   private slowMo = false;
   private lastHit = { unit: -1, at: 0 };
   /** Tutorial mode: the step tracker and what it watches. */
@@ -445,8 +456,9 @@ export class Game implements GameActions {
     const u = this.sim.units;
     for (const id of this.selected) if (!u.isAlive(id) || u.owner[id] !== this.player) this.selected.delete(id);
     if (this.controlled >= 0 && !u.isAlive(this.controlled)) {
-      this.toast(this.controlledKind === UnitKind.StrikeDrone ? 'Strike drone hit' : 'Your unit was killed');
-      this.exitControl();
+      this.onControlledLost();
+    } else if (this.controlled >= 0) {
+      this.controlledTeam = this.sim.tactics.team(this.controlled)?.id ?? this.controlledTeam;
     }
     if (this.controlledStruct >= 0 && !this.sim.structureById(this.controlledStruct)) this.exitControl();
 
@@ -643,6 +655,13 @@ export class Game implements GameActions {
     return { canRun, running: canRun && running };
   }
 
+  private squadInfo(c: number): HudControl['orders'] {
+    const squad = squadOf(this.sim, c, [...this.followers, ...this.squad]);
+    if (!squad.length) return null;
+    const teams = [...new Set(squad.map((i) => this.sim.tactics.callsign(i)).filter(Boolean))];
+    return { count: squad.length, teams: teams.slice(0, 2).join(', ') + (teams.length > 2 ? ` +${teams.length - 2}` : ''), last: this.squadOrder };
+  }
+
   private controlInfo(): HudControl | null {
     const u = this.sim.units;
     const c = this.controlled;
@@ -664,6 +683,8 @@ export class Game implements GameActions {
       nvgOn: this.renderer.nvgEnabled,
       scope: false,
       squad: 0,
+      team: -1,
+      orders: null,
     };
     if (c >= 0 && u.isAlive(c)) {
       const t = UNIT_TYPES[u.kind[c]];
@@ -690,6 +711,8 @@ export class Game implements GameActions {
         nvgAvailable: t.nightVision >= 0.8,
         scope: t.zoom >= 3,
         squad: this.followers.filter((id) => u.isAlive(id) && u.order[id] === Order.Follow).length,
+        team: this.controlledTeam,
+        orders: t.fly ? null : this.squadInfo(c),
       };
     }
     const s = this.controlledStruct >= 0 ? this.sim.structureById(this.controlledStruct) : undefined;
@@ -1716,21 +1739,121 @@ export class Game implements GameActions {
       this.toast('Select a soldier first');
       return;
     }
+    // The rest of the selection follows you as a squad. Face "up the screen" from the RTS view to keep your bearings.
+    this.possess(pick, [...this.selected], true, this.renderer.rts.yaw + Math.PI);
+  }
+
+  /** Step into a soldier (or vehicle, or drone), from above or from somebody else's boots. */
+  private possess(pick: number, squad: number[], follow: boolean, yaw: number): void {
+    const u = this.sim.units;
+    const from = this.controlled;
+    if (from >= 0 && u.isAlive(from)) this.sim.enqueue({ type: 'release', owner: this.player, id: from });
+    const fresh = from < 0 && this.controlledStruct < 0;
+    this.controlledStruct = -1;
     this.controlled = pick;
     this.controlledKind = u.kind[pick];
-    // The rest of the selection follows you as a squad.
-    this.followers = [...this.selected].filter((id) => id !== pick && u.isAlive(id));
+    this.controlledTeam = this.sim.tactics.team(pick)?.id ?? -1;
+    this.squad = squad.filter((id) => id !== pick && u.isAlive(id));
+    this.followers = follow ? [...this.squad] : [];
+    this.squadOrder = follow ? 'cover' : null;
     if (this.followers.length) this.sim.enqueue({ type: 'follow', owner: this.player, ids: this.followers, leader: pick });
     this.selected.clear();
     this.selected.add(pick);
-    // Face "up the screen" from the RTS view so the player keeps their bearings.
-    this.renderer.ots.yaw = this.renderer.rts.yaw + Math.PI;
+    this.renderer.ots.yaw = yaw;
     this.renderer.ots.pitch = -0.08;
     this.renderer.ots.aiming = false;
     this.renderer.director.startSwoop();
-    this.input.enterControl();
-    setHud({ view: 'control' });
+    if (fresh) this.input.enterControl();
+    setHud({ view: 'control', aiming: false, hitMarker: null, damage: null });
     this.pushHud();
+  }
+
+  /** The one you were is gone: carry on as the next in line, or go back above the map if there's nobody. */
+  private onControlledLost(): void {
+    const u = this.sim.units;
+    const old = this.controlled;
+    if (this.controlledKind === UnitKind.StrikeDrone) this.toast('Strike drone hit');
+    else {
+      const next = UNIT_TYPES[this.controlledKind].fly
+        ? -1
+        : successor(this.sim, this.player, this.controlledTeam, [...this.followers, ...this.squad], { x: u.x[old], z: u.z[old] });
+      if (next >= 0 && !this.sim.result) {
+        const mates = this.sim.tactics.team(next)?.members ?? [];
+        const order = this.squadOrder;
+        this.possess(next, [...new Set([...this.squad, ...mates])], order === 'cover', this.renderer.ots.yaw);
+        this.squadOrder = order;
+        this.toast(`${this.nameOf(old, true)} is down. You're ${this.nameOf(next)} now.`, 3.5);
+        return;
+      }
+      this.toast('Your unit was killed');
+    }
+    this.exitControl();
+  }
+
+  private nameOf(i: number, dead = false): string {
+    const u = this.sim.units;
+    if (dead) {
+      const f = this.sim.service.fallen.filter((v) => v.owner === this.player && v.who === u.who[i]).at(-1);
+      if (f) return rankedName(f.who, f.rank);
+    }
+    return u.who[i] ? rankedName(u.who[i], u.rank[i]) : `the ${UNIT_TYPES[u.kind[i]].name.toLowerCase()}`;
+  }
+
+  switchSoldier(): void {
+    const c = this.controlled;
+    if (c < 0 || UNIT_TYPES[this.sim.units.kind[c]].fly) return;
+    const squad = squadOf(this.sim, c, [...this.followers, ...this.squad]);
+    const next = nextInSquad(this.sim, c, squad);
+    if (next < 0) {
+      this.toast('Nobody else in your squad');
+      return;
+    }
+    const order = this.squadOrder;
+    this.possess(next, [...squad, c], order === 'cover', this.renderer.ots.yaw);
+    this.squadOrder = order;
+  }
+
+  orderSquad(order: GroundOrder): void {
+    const c = this.controlled;
+    if (c < 0 || UNIT_TYPES[this.sim.units.kind[c]].fly) return;
+    const squad = squadOf(this.sim, c, [...this.followers, ...this.squad]);
+    if (!squad.length) {
+      this.toast('Nobody near enough to hear you');
+      return;
+    }
+    const at = order === 'cover' ? null : aimedAt(this.sim, this.player, this.renderer.aimRay());
+    if (order !== 'cover' && !at) {
+      this.toast(order === 'attack' ? 'Aim at an enemy, a building or the ground' : 'Aim at the ground they should hold');
+      return;
+    }
+    const orders = orderSquad(this.sim, c, squad, order, at);
+    if (!orders.length) return;
+    for (const o of orders) this.sim.enqueue(o);
+    this.squad = squad;
+    this.followers = order === 'cover' ? [...squad] : [];
+    this.squadOrder = order;
+    if (at) this.renderer.fx.moveMarker(at.x, at.z);
+    this.pushHud();
+  }
+
+  answerCall(entry?: number): void {
+    const calls = openCalls(this.radio.entries, this.controlled >= 0 ? this.controlledTeam : -1);
+    const call = entry === undefined ? calls.at(-1) : calls.find((m) => m.id === entry);
+    if (!call || this.sim.result) return;
+    const team = this.sim.tactics.teams.get(call.msg.team);
+    const pick = team ? successor(this.sim, this.player, team.id, [], call.msg) : -1;
+    if (pick < 0) {
+      this.toast(`No answer from ${call.msg.call}`);
+      return;
+    }
+    if (this.placing) this.cancelPlacing();
+    this.deselectStructure();
+    // They carry on with what they're doing; you look at what they called about.
+    const u = this.sim.units;
+    const [dx, dz] = [call.msg.x - u.x[pick], call.msg.z - u.z[pick]];
+    const yaw = Math.hypot(dx, dz) > 1.5 ? Math.atan2(dx, dz) : u.heading[pick];
+    this.possess(pick, team!.members, false, yaw);
+    this.toast(`${this.nameOf(pick)}, ${call.msg.call}`);
   }
 
   /** Aim a gun tower or searchlight yourself. */
@@ -1758,8 +1881,13 @@ export class Game implements GameActions {
       this.sim.enqueue({ type: 'release', owner: this.player, id });
       this.controlled = -1;
       const u = this.sim.units;
-      if (this.followers.length) this.sim.enqueue({ type: 'stop', owner: this.player, ids: this.followers });
+      // Those with an order of their own carry on with it.
+      const idle = this.followers.filter((i) => u.isAlive(i) && u.order[i] === Order.Follow);
+      if (idle.length) this.sim.enqueue({ type: 'stop', owner: this.player, ids: idle });
       this.followers = [];
+      this.squad = [];
+      this.squadOrder = null;
+      this.controlledTeam = -1;
       if (u.isAlive(id)) this.renderer.rts.lookAtSoft(u.x[id], u.z[id]);
     } else {
       return;

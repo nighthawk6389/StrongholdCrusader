@@ -13,6 +13,28 @@ export interface RadioEntry {
   times: number;
 }
 
+/** Messages worth stepping in for: the team is in a fight, or in trouble. */
+const CALLS = new Set<RadioMessage['key']>([
+  'contact',
+  'takingFire',
+  'needAntiTank',
+  'needPeople',
+  'needMortar',
+  'needRelief',
+  'losses',
+  'heavyLosses',
+  'leaderDown',
+  'fallBack',
+]);
+
+/** Can the player answer this by taking over the team? */
+export const isCall = (m: RadioMessage): boolean => CALLS.has(m.key);
+
+/** The calls still open: the latest from each team, leaving out the team you already lead. Newest last. */
+export function openCalls(entries: readonly RadioEntry[], own: number): RadioEntry[] {
+  return entries.filter((m, k) => isCall(m.msg) && m.msg.team !== own && !entries.slice(k + 1).some((n) => isCall(n.msg) && n.msg.team === m.msg.team));
+}
+
 /** Messages kept on screen, and for how long (seconds): important ones stay longer. */
 const MAX = 4;
 const STAY = 8;
