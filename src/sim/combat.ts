@@ -120,7 +120,7 @@ export class Combat {
     const u = this.sim.units;
     for (let i = 0; i < u.count; i++) {
       if (!u.alive[i]) continue;
-      if (u.suppressed[i] > 0) u.suppressed[i] = Math.max(0, u.suppressed[i] - TICK_SEC);
+      if (u.suppressed[i] > 0) u.suppressed[i] = Math.max(0, u.suppressed[i] - TICK_SEC / this.sim.service.cool(i));
       const type = UNIT_TYPES[u.kind[i]];
       if (u.bloom[i] > 0) u.bloom[i] = Math.max(0, u.bloom[i] - 0.09 * TICK_SEC);
       if (u.reload[i] > 0) {
@@ -297,7 +297,7 @@ export class Combat {
     const range = this.rangeOf(i);
     const sup = u.suppressed[i] > 0;
     const upAtDeck = u.layer[t] === 1 && u.layer[i] === 0 ? DECK_SPREAD : 1;
-    const spread = (type.spread * (0.6 + (0.8 * dist) / range) + (moving ? 0.08 : 0)) * (sup ? 2 : 1) * upAtDeck;
+    const spread = (type.spread * (0.6 + (0.8 * dist) / range) + (moving ? 0.08 : 0)) * (sup ? 2 : 1) * upAtDeck * this.sim.service.steady(i);
     const yaw = Math.atan2(u.x[t] - u.x[i], u.z[t] - u.z[i]) + (this.sim.rng.next() - 0.5) * 2 * spread;
     const hit = this.fire(i, yaw, range + 2, type.autoDamage, false, 0);
     // Suppressive fire pins the intended target even on a near miss.
@@ -306,7 +306,7 @@ export class Combat {
       u.suppressed[t] = Math.max(u.suppressed[t], type.suppress * (hit === t ? 1 : 0.6) * cover);
     }
     const cd = type.autoCooldown + this.sim.rng.int(type.autoJitter + 1);
-    u.cooldown[i] = Math.min(255, Math.round(cd * (sup ? 1.5 : 1)));
+    u.cooldown[i] = Math.min(255, Math.round(cd * (sup ? 1.5 : 1) * this.sim.service.quick(i)));
   }
 
   private doAttack(i: number): void {
@@ -904,10 +904,10 @@ export class Combat {
       return;
     }
     if (u.ammo[i] === 0) {
-      u.reload[i] = t.reloadSec;
+      u.reload[i] = t.reloadSec * this.sim.service.quick(i);
       return;
     }
-    const sigma = t.spread * (c.aim ? 0.12 : 0.6) + (moving ? 0.015 : 0) + u.bloom[i] + (u.suppressed[i] > 0 ? 0.02 : 0);
+    const sigma = (t.spread * (c.aim ? 0.12 : 0.6) + (moving ? 0.015 : 0) + u.bloom[i] + (u.suppressed[i] > 0 ? 0.02 : 0)) * sim.service.steady(i);
     const yaw = c.yaw + (sim.rng.next() - 0.5) * 2 * sigma;
     const pitch = (c.pitch ?? 0) + (sim.rng.next() - 0.5) * 2 * sigma;
     const base = sim.map.heightAt(u.x[i], u.z[i]) + u.elev[i];
@@ -939,14 +939,14 @@ export class Combat {
     u.ammo[i]--;
     u.cooldown[i] = t.cooldown;
     u.bloom[i] = Math.min(0.05, u.bloom[i] + (t.mag >= 100 ? 0.004 : 0.008));
-    if (u.ammo[i] === 0) u.reload[i] = t.reloadSec;
+    if (u.ammo[i] === 0) u.reload[i] = t.reloadSec * this.sim.service.quick(i);
   }
 
   /** Start a reload if the magazine isn't full. */
   startReload(i: number): void {
     const u = this.sim.units;
     const t = UNIT_TYPES[u.kind[i]];
-    if (t.mag > 0 && u.reload[i] === 0 && u.ammo[i] < t.mag) u.reload[i] = t.reloadSec;
+    if (t.mag > 0 && u.reload[i] === 0 && u.ammo[i] < t.mag) u.reload[i] = t.reloadSec * this.sim.service.quick(i);
   }
 
   /** Can a Breacher of `owner` push a ramp against this (a walkable top with no ramp of ours already on it)? */
@@ -1476,6 +1476,7 @@ export class Combat {
     const u = sim.units;
     if (!u.alive[j]) return;
     if (!ap) dmg *= UNIT_TYPES[u.kind[j]].armor;
+    sim.service.credit(attacker, j, dmg);
     u.hp[j] -= dmg;
     if (u.hp[j] <= 0) {
       sim.emit({
@@ -1486,7 +1487,11 @@ export class Combat {
         z: u.z[j],
         y: sim.map.heightAt(u.x[j], u.z[j]) + u.elev[j],
         kind: u.kind[j],
+        who: u.who[j],
+        rank: u.rank[j],
+        kills: u.kills[j],
       });
+      sim.service.lost(j);
       sim.economy.onUnitRemoved(j);
       this.assault[j] = 0;
       u.kill(j);

@@ -1,6 +1,9 @@
 import { useState } from 'react';
 import { agoText, type SaveMeta } from '../game/saveSlot';
 import { DEFAULT_SEED, TRAIL, trailSetup, type MatchSetup } from '../game/setup';
+import { veteranRank, veteransFor } from '../game/veterans';
+import { rankedName } from '../sim/service';
+import { UNIT_TYPES } from '../sim/unitTypes';
 import { OPPONENTS, PERSONALITIES, type Difficulty, type OpponentKey } from '../sim/ai';
 import { MAPS, MAP_KEYS, type MapKey } from '../sim/maps';
 import { SettingsPanel } from './SettingsPanel';
@@ -45,6 +48,7 @@ export function MainMenu({
   const [about, setAbout] = useState(false);
   const next = Math.min(trailDone, TRAIL.length - 1);
   const finished = trailDone >= TRAIL.length;
+  const veterans = veteransFor(next);
   const foe = PERSONALITIES[opponent];
   // Every new skirmish gets a fresh layout of the chosen map (Play again keeps it).
   const skirmish = (): void =>
@@ -126,6 +130,11 @@ export function MainMenu({
               })}
             </div>
             {!finished && <span className="mode-desc trail-brief">{TRAIL[next].brief}</span>}
+            {veterans.length > 0 && (
+              <span className="mode-desc trail-veterans">
+                <b>With you:</b> {veterans.map((v) => `${rankedName(v.who, veteranRank(v))} (${UNIT_TYPES[v.kind].name})`).join(', ')}
+              </span>
+            )}
             <button type="button" className="btn primary start-btn" onClick={() => onStart(trailSetup(next))}>
               {finished ? 'Replay the last stage' : trailDone === 0 ? 'Start the trail' : `Play stage ${next + 1}: ${TRAIL[next].title}`}
             </button>

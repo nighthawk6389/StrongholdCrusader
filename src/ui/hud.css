@@ -2377,3 +2377,99 @@ kbd {
     padding: 0 3px;
   }
 }
+
+/* ------------------------------------------------------------------ soldiers with names */
+
+.soldier-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.soldier-name {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.stripes {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 1px;
+  vertical-align: middle;
+  margin-right: 3px;
+}
+
+.stripes i {
+  width: 11px;
+  height: 2px;
+  border-radius: 1px;
+  background: #e2b65a;
+}
+
+.rank-bar {
+  width: 54px;
+  height: 4px;
+  border-radius: 2px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.rank-bar i {
+  display: block;
+  height: 100%;
+  background: #e2b65a;
+}
+
+.rollcall {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 28px;
+  margin: 4px 0 12px;
+  font-size: 13px;
+}
+
+.rollcall h3 {
+  margin: 6px 0 2px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.rollcall ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Short screens (phones held sideways): the names run on in a line instead of a tall list. */
+@media (max-height: 480px) {
+  .rollcall {
+    gap: 2px 20px;
+    margin: 0 0 6px;
+    font-size: 12px;
+  }
+
+  .rollcall section {
+    flex: 1 1 40%;
+  }
+
+  .rollcall li {
+    display: inline;
+  }
+
+  .rollcall li b {
+    white-space: nowrap;
+  }
+
+  .rollcall li span {
+    display: none;
+  }
+
+  .rollcall li:not(:last-child)::after {
+    content: ' · ';
+    color: var(--muted);
+  }
+}

@@ -9,6 +9,7 @@ import { Block, type GameMap } from './map';
 import { Rng } from './rng';
 import { STRUCTURE_DEFS, footprint, type ResId, type Structure, type StructureKind } from './structures';
 import { UNIT_TYPES } from './unitTypes';
+import { ServiceRecords } from './service';
 import { Order, UnitStore, STANCE_HOLD_FIRE } from './units';
 import type { WaveDirector } from './waves';
 
@@ -110,7 +111,9 @@ export type SimEvent =
       target?: number;
       head?: boolean;
     }
-  | { type: 'death'; unit: number; owner: number; x: number; z: number; y: number; kind: number }
+  | { type: 'death'; unit: number; owner: number; x: number; z: number; y: number; kind: number; who: number; rank: number; kills: number }
+  /** A soldier earned a higher rank (index into RANKS). */
+  | { type: 'promoted'; unit: number; owner: number; rank: number }
   | { type: 'structureAdded'; id: number }
   | { type: 'structureRemoved'; id: number }
   | { type: 'structureDamaged'; id: number; x: number; z: number }
@@ -180,6 +183,7 @@ export class Sim {
   readonly vision: Vision;
   readonly drones: Drones;
   readonly traps: Traps;
+  readonly service: ServiceRecords;
   director: WaveDirector | null = null;
   /** Player whose victory/defeat is tracked. */
   defender = 1;
@@ -209,6 +213,7 @@ export class Sim {
     this.vision = new Vision(this);
     this.drones = new Drones(this);
     this.traps = new Traps(this);
+    this.service = new ServiceRecords(this, init.seed);
     this.cellHead = new Int32Array(this.map.width * this.map.height).fill(-1);
     this.cellNext = new Int32Array(this.units.alive.length).fill(-1);
   }
@@ -550,6 +555,7 @@ export class Sim {
     this.drones.update();
     this.combat.update();
     this.traps.update();
+    this.service.update();
     this.resolveOverlaps();
     this.updateElevation();
     this.economy.update();
@@ -1292,6 +1298,7 @@ export class Sim {
       mix(u.layer[i]);
       mix(u.ammo[i]);
       mix(Math.round(u.battery[i] * 10));
+      mix(u.who[i] * 8 + u.rank[i]);
     }
     for (const s of this.structures) if (STRUCTURE_DEFS[s.kind].turret) mix(s.ammo * 1000 + Math.round(s.aim * 100));
     return h >>> 0;

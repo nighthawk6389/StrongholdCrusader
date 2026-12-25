@@ -10,7 +10,7 @@ import {
   type BuildCategory,
   type StructureStatus,
 } from '../sim/structures';
-import { setHud, useHud, type EcoSnapshot } from './store';
+import { setHud, useHud, type EcoSnapshot, type RollCall, type RollEntry, type SoldierInfo } from './store';
 import { SettingsPanel } from './SettingsPanel';
 
 // ------------------------------------------------------------------ icons
@@ -747,6 +747,86 @@ function GroupButtons({ game }: { game: GameActions }) {
   );
 }
 
+/** Rank stripes: one bar per rank above Private. */
+function Stripes({ rank }: { rank: number }) {
+  if (!rank) return null;
+  return (
+    <span className="stripes" aria-hidden>
+      {Array.from({ length: rank }, (_, i) => (
+        <i key={i} />
+      ))}
+    </span>
+  );
+}
+
+function SoldierCard({ who }: { who: SoldierInfo }) {
+  return (
+    <div className="soldier-card" title="Soldiers earn rank in combat: steadier aim, quicker reloads, cooler under fire">
+      <span className="soldier-name">
+        <Stripes rank={who.rank} /> {who.name}
+      </span>
+      <span className="muted small">
+        {who.kills} {who.kills === 1 ? 'kill' : 'kills'}
+        {who.battles > 0 && ` · ${who.battles} ${who.battles === 1 ? 'battle' : 'battles'} won`}
+      </span>
+      {who.next && (
+        <span className="rank-bar" title={`Next: ${who.next.name}`}>
+          <i style={{ width: `${who.next.progress * 100}%` }} />
+        </span>
+      )}
+    </div>
+  );
+}
+
+function RollLine({ e }: { e: RollEntry }) {
+  return (
+    <li>
+      <b>{e.name}</b>{' '}
+      <span className="muted">
+        {e.role}
+        {e.kills > 0 && `, ${e.kills} ${e.kills === 1 ? 'kill' : 'kills'}`}
+      </span>
+    </li>
+  );
+}
+
+function RollCallList({ roll }: { roll: RollCall }) {
+  if (!roll.best && !roll.going.length && !roll.fallen.length) return null;
+  return (
+    <div className="rollcall">
+      {roll.best && !roll.going.length && (
+        <section>
+          <h3>Best soldier</h3>
+          <ul>
+            <RollLine e={roll.best} />
+          </ul>
+        </section>
+      )}
+      {roll.going.length > 0 && (
+        <section>
+          <h3>Coming with you</h3>
+          <ul>
+            {roll.going.map((e) => (
+              <RollLine key={e.name} e={e} />
+            ))}
+          </ul>
+        </section>
+      )}
+      {roll.fallen.length > 0 && (
+        <section>
+          <h3>Fallen</h3>
+          <ul>
+            {roll.fallen.map((e) => (
+              <RollLine key={e.name} e={e} />
+            ))}
+            {roll.fallenMore > 0 && <li className="muted">and {roll.fallenMore} more</li>}
+          </ul>
+        </section>
+      )}
+    </div>
+  );
+}
+
 function RtsPanel({ game }: { game: GameActions }) {
   const s = useHud();
   if (s.targeting) {
@@ -779,6 +859,7 @@ function RtsPanel({ game }: { game: GameActions }) {
               <strong>{s.selectionCount}</strong> selected
               {s.selectionGroups.length <= 1 && <span className="muted"> · {s.selectionLabel}</span>}
             </div>
+            {s.soldier && <SoldierCard who={s.soldier} />}
             {s.selectionGroups.length > 1 && (
               <div className="sel-chips" title="Tap a type to keep only those; × drops them from the selection">
                 {s.selectionGroups.map((g) => (
@@ -1114,6 +1195,7 @@ function ResultOverlay({ game }: { game: GameActions }) {
       <div className={`panel modal result ${win ? 'win' : 'lose'}`}>
         <h2>{win ? (mode === 'tutorial' ? 'Tutorial complete' : 'Victory') : 'Defeat'}</h2>
         <p>{result.reason}</p>
+        <RollCallList roll={result.roll} />
         {mode === 'tutorial' && win && (
           <p className="small">You know the basics. The Commander's Trail is next: eight commanders, each tougher than the last.</p>
         )}

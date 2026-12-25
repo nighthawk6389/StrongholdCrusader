@@ -151,6 +151,30 @@ export interface ControlInfo {
   squad: number;
 }
 
+/** One selected soldier: who they are and how they're doing. */
+export interface SoldierInfo {
+  name: string;
+  rank: number;
+  kills: number;
+  battles: number;
+  /** The next rank and the progress towards it (null at the top). */
+  next: { name: string; progress: number } | null;
+}
+
+export interface RollEntry {
+  name: string;
+  role: string;
+  kills: number;
+}
+
+/** End of the battle: the people behind it. */
+export interface RollCall {
+  best: RollEntry | null;
+  going: RollEntry[];
+  fallen: RollEntry[];
+  fallenMore: number;
+}
+
 export interface TradeRow {
   res: number;
   name: string;
@@ -178,12 +202,14 @@ export interface HudState {
   selectionLabel: string;
   /** The selection broken down by unit type (for splitting it). */
   selectionGroups: { kind: number; name: string; count: number }[];
+  /** Exactly one soldier selected (null otherwise). */
+  soldier: SoldierInfo | null;
   canControl: boolean;
   /** Camera/control view. */
   view: 'rts' | 'control';
   gameMode: GameMode;
   wave: WaveInfo | null;
-  result: { result: 'victory' | 'defeat'; reason: string } | null;
+  result: { result: 'victory' | 'defeat'; reason: string; roll: RollCall } | null;
   /** Skirmish opponent (and the map you're on). */
   opponent: { name: string; difficulty: string; title: string; blurb: string; map: string } | null;
   /** Tutorial card: the current step (null outside the tutorial). */
@@ -245,6 +271,7 @@ export const useHud = create<HudState>(() => ({
   selectionCount: 0,
   selectionLabel: '',
   selectionGroups: [],
+  soldier: null,
   canControl: false,
   view: 'rts',
   gameMode: 'sandbox',

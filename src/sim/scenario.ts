@@ -1,6 +1,7 @@
 import { generateDesertMap } from './map';
 import { Sim } from './sim';
 import { Res } from './structures';
+import { serves, type Veteran } from './service';
 import { UnitKind } from './unitTypes';
 import { AiCommander, DIFFICULTY, PERSONALITIES, isOpponentKey, type Difficulty, type OpponentKey } from './ai';
 import { MAPS, isMapKey, type MapKey } from './maps';
@@ -16,6 +17,8 @@ export type GameMode = 'sandbox' | 'hold' | 'skirmish' | 'tutorial';
 export interface MatchOptions {
   opponent?: OpponentKey;
   map?: MapKey;
+  /** Soldiers who come along from the last Commander's Trail battle: they take the place of the starting riflemen. */
+  veterans?: Veteran[];
 }
 
 export interface Scenario {
@@ -137,8 +140,11 @@ function createSkirmish(seed: number, difficulty: Difficulty, opts: MatchOptions
     sim.economy.spawnArrivals(owner, 8);
     const dir = mirror ? -1 : 1;
     sim.spawnUnit(UnitKind.Commander, owner, base.x - 3.5 * dir, base.z + 0.5, (dir * Math.PI) / 2);
-    for (let i = 0; i < 4; i++) {
-      sim.spawnUnit(UnitKind.Rifleman, owner, base.x + dir * (2.6 + Math.floor(i / 2) * 0.8), base.z - 1 + (i % 2) * 0.8, (dir * Math.PI) / 2);
+    const veterans = owner === PLAYER ? (opts.veterans ?? []).filter((v) => serves(v.kind)) : [];
+    for (let i = 0; i < Math.max(4, veterans.length); i++) {
+      const v = veterans[i];
+      const id = sim.spawnUnit(v?.kind ?? UnitKind.Rifleman, owner, base.x + dir * (2.6 + Math.floor(i / 2) * 0.8), base.z - 1 + (i % 2) * 0.8, (dir * Math.PI) / 2);
+      if (v) sim.service.enlist(id, v);
     }
   }
 

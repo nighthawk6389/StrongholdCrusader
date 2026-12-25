@@ -148,6 +148,14 @@ export class UnitStore {
   /** `Act` last started, and the tick it started on. */
   readonly act = new Uint8Array(MAX_UNITS);
   readonly actTick = new Int32Array(MAX_UNITS).fill(-1000);
+  // Service record (see service.ts)
+  /** Who this is (0 = no name). */
+  readonly who = new Uint16Array(MAX_UNITS);
+  readonly xp = new Float32Array(MAX_UNITS);
+  readonly kills = new Uint16Array(MAX_UNITS);
+  readonly rank = new Uint8Array(MAX_UNITS);
+  /** Battles come through before this one. */
+  readonly battles = new Uint8Array(MAX_UNITS);
   /** Patrol: the other end of the beat. */
   readonly patrolX = new Float32Array(MAX_UNITS);
   readonly patrolZ = new Float32Array(MAX_UNITS);
@@ -210,6 +218,7 @@ export class UnitStore {
     this.posture[id] = Posture.Stand;
     this.act[id] = Act.None;
     this.actTick[id] = -1000;
+    this.who[id] = this.xp[id] = this.kills[id] = this.rank[id] = this.battles[id] = 0;
     if (UNIT_TYPES[kind].fly) this.elev[id] = this.pelev[id] = UNIT_TYPES[kind].fly;
     return id;
   }

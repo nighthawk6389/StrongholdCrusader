@@ -16,13 +16,15 @@ import { TUTORIAL_STEPS, Tutorial } from './tutorial';
 import { useHud } from '../ui/store';
 import { MAPS } from '../sim/maps';
 import { TRAIL, clearTrailStage, setupQuery, trailSetup, type MatchSetup } from './setup';
+import { keepVeterans, veteranRank, veteransFor } from './veterans';
+import { RANKS, rankedName, serves, type Veteran } from '../sim/service';
 import { DOZER_FILL_SEC } from '../sim/combat';
 import { Order, STANCE_HOLD_FIRE } from '../sim/units';
 import { RALLY_KINDS } from '../sim/sim';
 import { minimapTerrain } from '../render/minimap';
 import { GameRenderer, detectQuality } from '../render/GameRenderer';
 import { InputController } from '../input/InputController';
-import { setHud, type BuildingInfo, type ControlInfo as HudControl, type PlacingInfo } from '../ui/store';
+import { setHud, type BuildingInfo, type ControlInfo as HudControl, type PlacingInfo, type RollCall, type RollEntry, type SoldierInfo } from '../ui/store';
 
 const MAX_STEPS_PER_FRAME = 8;
 const NO_SELECTION: ReadonlySet<number> = new Set();
@@ -183,6 +185,7 @@ export class Game implements GameActions {
   wallAnchor: { tx: number; tz: number } | null = null;
   private wallEnd: { tx: number; tz: number } | null = null;
   selectedStructure = -1;
+  private lastVeteranToast = -1e9;
   private lastDepartToast = -1e9;
 
   private speed = 1;
@@ -217,7 +220,7 @@ export class Game implements GameActions {
         loadFailed = true;
       }
     }
-    if (!scenario) scenario = createScenario(mode, seed, difficulty, { opponent: setup.opponent, map: setup.map });
+    if (!scenario) scenario = createScenario(mode, seed, difficulty, { opponent: setup.opponent, map: setup.map, veterans: veteransFor(setup.trail) });
     this.setup = { ...setup, difficulty, seed };
     this.seed = seed;
     this.difficulty = difficulty;
@@ -524,6 +527,7 @@ export class Game implements GameActions {
       selectionCount: this.selected.size,
       selectionLabel: label,
       selectionGroups,
+      soldier: this.soldierInfo(),
       canControl,
       playerUnits: mine,
       enemyUnits: theirs,
@@ -535,6 +539,41 @@ export class Game implements GameActions {
       groups: [1, 2, 3, 4].map((n) => (this.groups.get(n) ?? []).filter((id) => u.isAlive(id) && u.owner[id] === this.player).length),
       simTime: this.sim.timeSec,
     });
+  }
+
+  /** Name, rank and record when exactly one soldier is selected. */
+  private soldierInfo(): SoldierInfo | null {
+    if (this.selected.size !== 1) return null;
+    const [i] = this.selected;
+    const u = this.sim.units;
+    if (!u.isAlive(i) || !u.who[i] || !serves(u.kind[i])) return null;
+    const next = RANKS[u.rank[i] + 1];
+    const from = RANKS[u.rank[i]].xp;
+    return {
+      name: rankedName(u.who[i], u.rank[i]),
+      rank: u.rank[i],
+      kills: u.kills[i],
+      battles: u.battles[i],
+      next: next ? { name: next.name, progress: Math.min(1, Math.max(0, (u.xp[i] - from) / (next.xp - from))) } : null,
+    };
+  }
+
+  /** The people behind the result: the best soldier, who goes on to the next stage, and the ranked soldiers who fell. */
+  private rollCall(going: Veteran[]): RollCall {
+    const u = this.sim.units;
+    const [top] = this.sim.service.best(this.player, 1);
+    const line = (who: number, rank: number, kind: number, kills: number): RollEntry => ({
+      name: rankedName(who, rank),
+      role: UNIT_TYPES[kind].name,
+      kills,
+    });
+    const fallen = this.sim.service.fallen.filter((f) => f.owner === this.player).sort((a, b) => b.rank - a.rank || b.kills - a.kills);
+    return {
+      best: top !== undefined && u.kills[top] > 0 ? line(u.who[top], u.rank[top], u.kind[top], u.kills[top]) : null,
+      going: going.map((v) => line(v.who, veteranRank(v), v.kind, v.kills)),
+      fallen: fallen.slice(0, 5).map((f) => line(f.who, f.rank, f.kind, f.kills)),
+      fallenMore: Math.max(0, fallen.length - 5),
+    };
   }
 
   private controlInfo(): HudControl | null {
@@ -566,11 +605,11 @@ export class Game implements GameActions {
         kind: t.fly ? 'drone' : t.vehicle ? 'vehicle' : 'soldier',
         deploy: t.artillery ? u.deploy[c] : null,
         artillery: !!t.artillery,
-        name: t.name,
+        name: serves(u.kind[c]) && u.who[c] ? `${rankedName(u.who[c], u.rank[c])} · ${t.name}` : t.name,
         hp: u.hp[c] / t.hp,
         ammo: u.ammo[c],
         mag: t.mag,
-        reload: u.reload[c] > 0 ? 1 - u.reload[c] / t.reloadSec : null,
+        reload: u.reload[c] > 0 ? Math.max(0, 1 - u.reload[c] / (t.reloadSec * this.sim.service.quick(c))) : null,
         charges: u.charges[c],
         dozer: t.dozer,
         plant:
@@ -766,20 +805,32 @@ export class Game implements GameActions {
           // Losses near home only: a fight you started out there isn't news.
           const hq = this.sim.economy.hqOf(this.player);
           const home = hq ? Math.hypot(e.x - (hq.tx + hq.w / 2), e.z - (hq.tz + hq.h / 2)) < 32 : true;
+          if (e.owner === this.player && e.rank >= 2 && this.sim.timeSec - this.lastVeteranToast > 8) {
+            this.lastVeteranToast = this.sim.timeSec;
+            this.toast(`${rankedName(e.who, e.rank)} was killed${e.kills ? ` (${e.kills} ${e.kills === 1 ? 'kill' : 'kills'})` : ''}`);
+          }
           if (e.owner === this.player && home) this.raiseAlert(e.x, e.z, UNIT_TYPES[e.kind]?.key === 'civilian' ? 'Civilians under attack!' : 'Troops under fire!');
           break;
         }
         case 'result': {
-          setHud({ result: { result: e.result, reason: e.reason } });
           if (ownsSlot(this.instanceId)) clearGame(); // a finished match isn't worth resuming (but don't wipe another game's save)
           const stage = this.setup.trail;
+          const going = stage !== null && e.result === 'victory' && TRAIL[stage + 1] ? this.sim.service.veterans(this.player) : [];
+          setHud({ result: { result: e.result, reason: e.reason, roll: this.rollCall(going) } });
           if (stage !== null) {
-            if (e.result === 'victory') clearTrailStage(stage);
+            if (e.result === 'victory') {
+              clearTrailStage(stage);
+              if (going.length) keepVeterans(stage, going);
+            }
             const next = e.result === 'victory' && TRAIL[stage + 1] ? { stage: stage + 1, title: TRAIL[stage + 1].title } : null;
             setHud({ trail: { stage, title: TRAIL[stage].title, next } });
           }
           break;
         }
+        case 'promoted':
+          // Corporals are common; from Sergeant up it's worth a word.
+          if (e.owner === this.player && e.rank >= 2) this.toast(`${rankedName(this.sim.units.who[e.unit], e.rank)} promoted to ${RANKS[e.rank].name}`);
+          break;
         case 'taunt':
           setHud({ taunt: { name: e.name, text: e.text } });
           this.tauntTimer = 6;
