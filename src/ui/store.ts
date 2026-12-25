@@ -4,6 +4,7 @@ import type { PhaseName } from '../sim/clock';
 import type { MoraleFactor } from '../sim/economy';
 import type { GameMode } from '../sim/scenario';
 import type { StructureKind, StructureStatus } from '../sim/structures';
+import type { RadioEntry } from '../game/radioLog';
 
 export interface EcoSnapshot {
   funds: number;
@@ -217,6 +218,8 @@ export interface HudState {
   selectionGroups: { kind: number; name: string; count: number }[];
   /** Exactly one soldier selected (null otherwise). */
   soldier: SoldierInfo | null;
+  /** Callsigns of the fireteams in the selection. */
+  selectionTeams: string[];
   canControl: boolean;
   /** Camera/control view. */
   view: 'rts' | 'control';
@@ -232,6 +235,8 @@ export interface HudState {
   trail: { stage: number; title: string; next: { stage: number; title: string } | null } | null;
   /** Latest radio message from the opponent. */
   taunt: { name: string; text: string } | null;
+  /** Your fireteam leaders' latest messages, oldest first. */
+  radio: RadioEntry[];
   power: { supply: number; demand: number };
   nightShift: boolean;
   /** Looking through night-vision optics (green view). */
@@ -239,6 +244,11 @@ export interface HudState {
   targeting: 'flare' | 'rally' | 'patrol' | 'attackMove' | null;
   /** All selected soldiers are holding fire. */
   holdFire: boolean;
+  /** All selected soldiers are holding their position. */
+  holdPosition: boolean;
+  /** Some of the selection is on its way somewhere and could just run (and whether all of those already do). */
+  canRun: boolean;
+  running: boolean;
   /** Units in control groups 1–4 (phone buttons). */
   groups: number[];
   /** Sim time of the latest "under attack" alert. */
@@ -286,6 +296,7 @@ export const useHud = create<HudState>(() => ({
   selectionLabel: '',
   selectionGroups: [],
   soldier: null,
+  selectionTeams: [],
   canControl: false,
   view: 'rts',
   gameMode: 'sandbox',
@@ -296,11 +307,15 @@ export const useHud = create<HudState>(() => ({
   mission: null,
   tutorial: null,
   taunt: null,
+  radio: [],
   power: { supply: 0, demand: 0 },
   nightShift: false,
   nvg: false,
   targeting: null,
   holdFire: false,
+  holdPosition: false,
+  canRun: false,
+  running: false,
   groups: [0, 0, 0, 0],
   alertAt: -1e9,
   simTime: 0,

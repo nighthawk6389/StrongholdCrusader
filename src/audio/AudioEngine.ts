@@ -31,6 +31,8 @@ export type SoundKind =
   | 'click'
   | 'alert'
   | 'radio'
+  | 'squelch'
+  | 'squelchUrgent'
   | 'victory'
   | 'defeat'
   | 'hire';
@@ -41,7 +43,7 @@ interface Voice {
 
 const MAX_VOICES = 28;
 /** Minimum gap between two sounds of the same kind (ms): a firefight shouldn't be a wall of noise. */
-const MIN_GAP: Partial<Record<SoundKind, number>> = { rifle: 22, silenced: 30, mg: 18, heavy: 60, explosion: 50, mortar: 60, whistle: 120, build: 60 };
+const MIN_GAP: Partial<Record<SoundKind, number>> = { rifle: 22, silenced: 30, mg: 18, heavy: 60, explosion: 50, mortar: 60, whistle: 120, build: 60, squelch: 900, squelchUrgent: 500 };
 
 export class AudioEngine {
   private ctx: AudioContext | null = null;
@@ -237,6 +239,19 @@ export class AudioEngine {
         this.burst(out, t, 1800, 2.5, 0.16, 0.25, 'bandpass');
         this.tone(out, t + 0.17, 'square', 1250, 1250, 0.05, 0.06);
         return 0.25;
+      case 'squelch':
+        // Key down, a breath of static, key up.
+        this.tone(out, t, 'square', 900, 700, 0.012, 0.05);
+        this.burst(out, t + 0.012, 2100, 1.4, 0.09, 0.1, 'bandpass');
+        this.burst(out, t + 0.15, 3200, 2.2, 0.035, 0.12, 'bandpass');
+        return 0.22;
+      case 'squelchUrgent':
+        // The same, louder, with a short double tone so that it carries over gunfire.
+        this.tone(out, t, 'square', 1150, 1150, 0.04, 0.07);
+        this.tone(out, t + 0.07, 'square', 1450, 1450, 0.05, 0.07);
+        this.burst(out, t + 0.12, 1900, 1.6, 0.13, 0.16, 'bandpass');
+        this.burst(out, t + 0.3, 3200, 2.2, 0.04, 0.16, 'bandpass');
+        return 0.38;
       case 'hire':
         this.tone(out, t, 'triangle', 523, 523, 0.12, 0.3);
         this.tone(out, t + 0.12, 'triangle', 784, 784, 0.18, 0.3);

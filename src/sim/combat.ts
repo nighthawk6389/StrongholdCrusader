@@ -3,7 +3,7 @@ import { Block } from './map';
 import { Nav, turnToward, wrapAngle, type Sim } from './sim';
 import { STRUCTURE_DEFS, structureTop, upgradeMul, type MortarSpec, type Structure } from './structures';
 import { UNIT_TYPES, UnitKind } from './unitTypes';
-import { MAX_UNITS, Order, STANCE_HOLD_FIRE } from './units';
+import { MAX_UNITS, Order, Posture, STANCE_HOLD_FIRE } from './units';
 import { NOISE_SEC } from './vision';
 
 const ENGAGE_INTERVAL = 4;
@@ -28,6 +28,13 @@ const BODY_H = 0.86;
 const HEAD_Y = 0.97;
 const HEAD_R = 0.14;
 const FLYER_R = 0.42;
+/** A round passing this close makes a soldier get down. */
+const NEAR_MISS = 1.1;
+/** Body height and head height by posture (standing, kneeling, prone). */
+const BODY_BY_POSTURE = [BODY_H, 0.6, 0.3];
+const HEAD_BY_POSTURE = [HEAD_Y, 0.7, 0.26];
+/** How far forward of the feet the head is when lying down. */
+const PRONE_REACH = 0.35;
 /** Rocks stop shots below this height above the ground. */
 const ROCK_H = 1.6;
 
@@ -107,6 +114,8 @@ export class Combat {
   /** A target given up on, and until which tick it's ignored. */
   private ignored = new Int32Array(MAX_UNITS).fill(-1);
   private ignoredUntil = new Int32Array(MAX_UNITS);
+  /** Soldiers the last shot flew past (scratch). */
+  private readonly whizzed = new Int32Array(16);
 
   constructor(private sim: Sim) {}
 
@@ -117,7 +126,8 @@ export class Combat {
   }
 
   update(): void {
-    const u = this.sim.units;
+    const sim = this.sim;
+    const u = sim.units;
     for (let i = 0; i < u.count; i++) {
       if (!u.alive[i]) continue;
       if (u.suppressed[i] > 0) u.suppressed[i] = Math.max(0, u.suppressed[i] - TICK_SEC / this.sim.service.cool(i));
@@ -159,7 +169,7 @@ export class Combat {
           this.doAttackMove(i);
           break;
         default:
-          if (u.stance[i] !== STANCE_HOLD_FIRE) this.autoEngage(i, u.order[i] === Order.Move || u.order[i] === Order.Follow);
+          if (u.stance[i] !== STANCE_HOLD_FIRE) this.autoEngage(i, (u.order[i] === Order.Move && !sim.tactics.steady(i)) || u.order[i] === Order.Follow);
       }
     }
     this.updateTurrets();
@@ -186,6 +196,7 @@ export class Combat {
     // Six seconds of shooting without a scratch on it: the shots aren't getting through. Give up on it
     // for a while and get on with the job rather than plinking at a wall forever.
     const tick = this.sim.tick;
+    this.sim.tactics.seenAt[i] = tick + 1;
     if (this.engaged[i] !== t) {
       this.engaged[i] = t;
       this.engagedAt[i] = tick;
@@ -284,26 +295,36 @@ export class Combat {
     const u = this.sim.units;
     const t = this.scan(i);
     if (t < 0) return;
-    const yaw = Math.atan2(u.x[t] - u.x[i], u.z[t] - u.z[i]);
-    if (!moving) u.heading[i] = yaw;
+    const tactics = this.sim.tactics;
+    if (u.order[i] === Order.Idle) moving = tactics.fight(i, t);
+    else if (!moving || Math.abs(u.vx[i]) + Math.abs(u.vz[i]) < 0.05) {
+      moving = false;
+      tactics.brace(i, t);
+    }
     this.autoFire(i, t, moving);
   }
 
   private autoFire(i: number, t: number, moving: boolean): void {
     const u = this.sim.units;
-    if (u.cooldown[i] > 0) return;
+    if (u.cooldown[i] > 0 || u.reload[i] > 0) return;
     const type = UNIT_TYPES[u.kind[i]];
+    const tactics = this.sim.tactics;
+    if (tactics.countsRounds(i)) {
+      if (u.ammo[i] === 0) return this.startReload(i);
+      u.ammo[i]--;
+    }
     const dist = Math.hypot(u.x[t] - u.x[i], u.z[t] - u.z[i]);
     const range = this.rangeOf(i);
     const sup = u.suppressed[i] > 0;
     const upAtDeck = u.layer[t] === 1 && u.layer[i] === 0 ? DECK_SPREAD : 1;
-    const spread = (type.spread * (0.6 + (0.8 * dist) / range) + (moving ? 0.08 : 0)) * (sup ? 2 : 1) * upAtDeck * this.sim.service.steady(i);
+    const spread = (type.spread * (0.6 + (0.8 * dist) / range) + (moving ? 0.08 : 0)) * (sup ? 2 : 1) * upAtDeck * tactics.aim(i) * this.sim.service.steady(i);
     const yaw = Math.atan2(u.x[t] - u.x[i], u.z[t] - u.z[i]) + (this.sim.rng.next() - 0.5) * 2 * spread;
     const hit = this.fire(i, yaw, range + 2, type.autoDamage, false, 0);
     // Suppressive fire pins the intended target even on a near miss.
-    if (type.suppress > 0) {
+    const suppress = type.suppress || (tactics.suppressing(i) ? 0.6 : 0);
+    if (suppress > 0) {
       const cover = u.layer[t] === 1 ? 0.5 : 1;
-      u.suppressed[t] = Math.max(u.suppressed[t], type.suppress * (hit === t ? 1 : 0.6) * cover);
+      u.suppressed[t] = Math.max(u.suppressed[t], suppress * (hit === t ? 1 : 0.6) * cover);
     }
     const cd = type.autoCooldown + this.sim.rng.int(type.autoJitter + 1);
     u.cooldown[i] = Math.min(255, Math.round(cd * (sup ? 1.5 : 1) * this.sim.service.quick(i)));
@@ -320,9 +341,8 @@ export class Combat {
     }
     const dist = Math.hypot(u.x[t] - u.x[i], u.z[t] - u.z[i]);
     if (dist <= this.rangeOf(i) && this.los(i, t) && sim.vision.isSeen(u.owner[i], t)) {
-      u.vx[i] = u.vz[i] = 0;
-      u.heading[i] = Math.atan2(u.x[t] - u.x[i], u.z[t] - u.z[i]);
-      this.autoFire(i, t, false);
+      sim.tactics.seenAt[i] = sim.tick + 1;
+      this.autoFire(i, t, sim.tactics.fight(i, t));
       return;
     }
     if (u.repath[i] === 0) {
@@ -330,7 +350,7 @@ export class Combat {
       sim.setDestination(i, u.x[t], u.z[t], layer);
       u.repath[i] = 20;
     }
-    const r = sim.navigate(i);
+    const r = sim.tactics.travel(i);
     if (r === Nav.Unreachable) {
       u.order[i] = Order.Idle;
       u.target[i] = -1;
@@ -455,6 +475,8 @@ export class Combat {
   /** Put units into an assault group against `targetOwner`'s HQ. */
   startAssault(ids: number[], targetOwner: number): void {
     const u = this.sim.units;
+    const goal = this.assaultGoal(targetOwner);
+    const teams = goal ? this.sim.tactics.muster(ids.filter((i) => u.alive[i]), 'assault', goal.x, goal.z) : [];
     for (const i of ids) {
       if (!u.alive[i] || !UNIT_TYPES[u.kind[i]].armed) continue;
       this.assault[i] = 1;
@@ -464,22 +486,22 @@ export class Combat {
       u.target[i] = -1;
       u.targetStruct[i] = -1;
     }
+    this.sim.tactics.acknowledge(teams, 'assault');
   }
 
   /** Attack-move and patrol: walk on, but stop and fight whatever comes into range. */
   private doAttackMove(i: number): void {
     const sim = this.sim;
     const u = sim.units;
+    if (sim.tactics.flanking(i)) return;
     if (u.stance[i] !== STANCE_HOLD_FIRE) {
       const t = this.scan(i);
       if (t >= 0) {
-        u.vx[i] = u.vz[i] = 0;
-        u.heading[i] = Math.atan2(u.x[t] - u.x[i], u.z[t] - u.z[i]);
-        this.autoFire(i, t, false);
+        this.autoFire(i, t, sim.tactics.fight(i, t));
         return;
       }
     }
-    const r = sim.navigate(i);
+    const r = sim.tactics.travel(i);
     if (r === Nav.Moving) return;
     u.vx[i] = u.vz[i] = 0;
     if (u.order[i] === Order.Patrol) {
@@ -491,6 +513,7 @@ export class Combat {
       if (Math.hypot(bx - u.x[i], bz - u.z[i]) > 1 && sim.setDestination(i, bx, bz, 0)) return;
     }
     u.order[i] = Order.Idle;
+    sim.tactics.settle(i);
   }
 
   private doAssault(i: number): void {
@@ -506,11 +529,10 @@ export class Combat {
 
     // Fighters stop to shoot anything in range; engineers keep pushing to the walls.
     if (!engineer) {
+      if (sim.tactics.flanking(i)) return;
       const t = this.scan(i);
       if (t >= 0) {
-        u.vx[i] = u.vz[i] = 0;
-        u.heading[i] = Math.atan2(u.x[t] - u.x[i], u.z[t] - u.z[i]);
-        this.autoFire(i, t, false);
+        this.autoFire(i, t, sim.tactics.fight(i, t));
         return;
       }
     }
@@ -527,7 +549,7 @@ export class Combat {
       sim.setDestination(i, goal.x, goal.z, 0, true);
       u.repath[i] = 60;
     }
-    const r = sim.navigate(i);
+    const r = sim.tactics.travel(i);
     if (r === Nav.Blocked) {
       const obstacle = sim.structureById(sim.navObstacle);
       if (!obstacle) return;
@@ -669,6 +691,7 @@ export class Combat {
     let hit = -1;
     let hitT = Infinity;
     let hitPerp = 0;
+    let whizzed = 0;
     for (let j = 0; j < u.count; j++) {
       if (!u.alive[j] || u.owner[j] === owner) continue;
       const rx = u.x[j] - ox;
@@ -680,8 +703,15 @@ export class Combat {
       if (t >= reach) continue;
       const perp = Math.abs(rx * dz - rz * dx);
       // Drones are small, quick targets.
-      const r = type.fly ? type.radius * 0.5 : type.radius + 0.06;
-      if (perp < r) {
+      let r = type.fly ? type.radius * 0.5 : type.radius + 0.06;
+      if (perp > NEAR_MISS) continue;
+      // Lying low or behind something makes a smaller target.
+      if (perp < r) r *= sim.tactics.exposure(j, ox, oz, elevated);
+      if (perp >= r) {
+        if (!type.fly && u.layer[j] === 0) this.whizzed[whizzed++ & 15] = j;
+        continue;
+      }
+      {
         hit = j;
         hitT = t;
         hitPerp = perp / r;
@@ -711,6 +741,10 @@ export class Combat {
       hit: hit >= 0,
       target: hit,
     });
+    for (let k = Math.min(whizzed, 16) - 1; k >= 0; k--) {
+      const j = this.whizzed[k];
+      if (Math.hypot(u.x[j] - ox, u.z[j] - oz) < endT + 1) sim.tactics.nearMiss(j, ox, oz, false);
+    }
     if (hit < 0) return -1;
 
     const crit = aimed && hitPerp < 0.35 ? 2 : 1;
@@ -817,7 +851,9 @@ export class Combat {
         head = false;
         continue;
       }
-      const th = raySphere(ex, ey, ez, dx, dy, dz, bx, by + HEAD_Y, bz, HEAD_R);
+      const p = u.posture[j];
+      const lie = p === Posture.Prone ? PRONE_REACH : 0;
+      const th = raySphere(ex, ey, ez, dx, dy, dz, bx + Math.sin(u.heading[j]) * lie, by + HEAD_BY_POSTURE[p], bz + Math.cos(u.heading[j]) * lie, HEAD_R);
       if (th >= o.startT && th < hitT) {
         hit = j;
         hitT = th;
@@ -832,7 +868,7 @@ export class Combat {
       const perp2 = px * px + pz * pz;
       if (perp2 > rr * rr) continue;
       const yy = ey + dy * tc;
-      if (yy < by || yy > by + BODY_H) continue;
+      if (yy < by || yy > by + BODY_BY_POSTURE[p]) continue;
       hit = j;
       hitT = Math.max(o.startT, tc - Math.sqrt(rr * rr - perp2) / Math.sqrt(hl));
       head = false;
@@ -1478,6 +1514,7 @@ export class Combat {
     if (!ap) dmg *= UNIT_TYPES[u.kind[j]].armor;
     sim.service.credit(attacker, j, dmg);
     u.hp[j] -= dmg;
+    if (u.hp[j] > 0) sim.tactics.nearMiss(j, attacker >= 0 ? u.x[attacker] : u.x[j], attacker >= 0 ? u.z[attacker] : u.z[j], true);
     if (u.hp[j] <= 0) {
       sim.emit({
         type: 'death',
@@ -1495,6 +1532,7 @@ export class Combat {
       sim.economy.onUnitRemoved(j);
       this.assault[j] = 0;
       u.kill(j);
+      sim.tactics.onDeath(j);
     } else if ((u.order[j] === Order.Idle || u.order[j] === Order.Follow) && u.target[j] < 0 && UNIT_TYPES[u.kind[j]].armed && attacker >= 0) {
       u.target[j] = attacker; // return fire
     }

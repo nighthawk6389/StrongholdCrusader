@@ -12,6 +12,8 @@ import { DRONE_KINDS, RECRUITABLE, UNIT_TYPES, UnitKind, VEHICLES } from '../sim
 import { DRONE_COST } from '../sim/drones';
 import { CONTRACTS } from '../sim/contracts';
 import { audio, type Listener } from '../audio/AudioEngine';
+import { LeaderTags } from './leaderTags';
+import { RadioLog } from './radioLog';
 import { getSettings, onSettings } from './settings';
 import { TUTORIAL_STEPS, Tutorial } from './tutorial';
 import { useHud } from '../ui/store';
@@ -37,6 +39,9 @@ const AUTOSAVE_SEC = 30;
 /** Structures you can take direct control of. */
 const CONTROLLABLE_STRUCTURES: StructureKind[] = ['guntower', 'searchlight'];
 /** Buildings whose facing matters (lights): auto-aimed away from the HQ, R turns them. */
+/** Clicking the same spot again within this time means "just run there". */
+const REPEAT_MS = 5000;
+
 const AIMABLE: StructureKind[] = ['floodlight', 'searchlight'];
 
 /** Public actions the HUD can call. */
@@ -98,6 +103,12 @@ export interface GameActions {
   clearRally(): void;
   /** Hold fire on/off for the selected soldiers. */
   toggleHoldFire(): void;
+  /** Hold position on/off: they fight from where they are, whatever happens. */
+  toggleHoldPosition(): void;
+  /** The selection stops bounding from cover to cover and runs the rest of the way. */
+  runThere(): void;
+  /** Camera to the place a radio message is about. */
+  lookAtMessage(x: number, z: number): void;
   /** Camera to the most recent "under attack" alert (repeat to cycle back through them). */
   jumpToAlert(): void;
   /** Control groups 1–9 (shared by the number keys and the phone buttons). */
@@ -208,6 +219,10 @@ export class Game implements GameActions {
   private simSteps = 0;
   private toastTimer = 0;
   private tauntTimer = 0;
+  private readonly radio = new RadioLog();
+  private readonly leaderTags: LeaderTags;
+  /** Last plain move order, to tell a second click on the same spot (= run). */
+  private lastMove = { x: 0, z: 0, at: -1e9, ids: '' };
   private readonly basePos: { x: number; z: number };
 
   constructor(canvas: HTMLCanvasElement, overlay: HTMLElement, setup: MatchSetup, resume: StoredGame | null = null) {
@@ -241,6 +256,7 @@ export class Game implements GameActions {
     this.renderer = new GameRenderer(canvas, this.sim, quality);
     this.renderer.rts.jumpTo(scenario.playerBase.x + 8, scenario.playerBase.z + 2);
     this.input = new InputController(canvas, overlay, this);
+    this.leaderTags = new LeaderTags(overlay);
 
     const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
     let seenHelp = false;
@@ -456,6 +472,8 @@ export class Game implements GameActions {
       events,
     });
 
+    this.leaderTags.update(this.sim, this.controlled >= 0 || this.controlledStruct >= 0 ? NO_SELECTION : this.selected, this.renderer, this.paused ? 1 : this.acc / TICK_SEC);
+
     this.frames++;
     this.fpsTimer += dt;
     this.hudTimer += dt;
@@ -469,6 +487,9 @@ export class Game implements GameActions {
     }
     if (this.hudTimer > 0.2) {
       this.hudTimer = 0;
+      if (this.radio.prune(this.sim.timeSec) || (this.radio.entries.length > 0 && getSettings().radio === 'off' && this.radio.clear())) {
+        setHud({ radio: this.radio.entries });
+      }
       this.pushHud();
     }
     if (this.fpsTimer >= 1) {
@@ -550,6 +571,7 @@ export class Game implements GameActions {
       selectionLabel: label,
       selectionGroups,
       soldier: this.soldierInfo(),
+      selectionTeams: this.selectedTeams(),
       canControl,
       playerUnits: mine,
       enemyUnits: theirs,
@@ -558,6 +580,8 @@ export class Game implements GameActions {
       control: this.controlInfo(),
       aiming: this.renderer.ots.aiming,
       holdFire: this.selected.size > 0 && [...this.selected].every((id) => u.stance[id] === STANCE_HOLD_FIRE),
+      holdPosition: this.selected.size > 0 && [...this.selected].every((id) => this.sim.tactics.hold[id] === 1),
+      ...this.runState(),
       groups: [1, 2, 3, 4].map((n) => (this.groups.get(n) ?? []).filter((id) => u.isAlive(id) && u.owner[id] === this.player).length),
       simTime: this.sim.timeSec,
     });
@@ -596,6 +620,27 @@ export class Game implements GameActions {
       fallen: fallen.slice(0, 5).map((f) => line(f.who, f.rank, f.kind, f.kills)),
       fallenMore: Math.max(0, fallen.length - 5),
     };
+  }
+
+  /** Callsigns of the fireteams in the selection. */
+  private selectedTeams(): string[] {
+    const names = new Set<string>();
+    for (const id of this.selected) {
+      const name = this.sim.tactics.callsign(id);
+      if (name) names.add(name);
+    }
+    return [...names];
+  }
+
+  private runState(): { canRun: boolean; running: boolean } {
+    let canRun = false;
+    let running = true;
+    for (const id of this.selected) {
+      if (!this.sim.tactics.canRun(id)) continue;
+      canRun = true;
+      if (!this.sim.tactics.isRunning(id)) running = false;
+    }
+    return { canRun, running: canRun && running };
   }
 
   private controlInfo(): HudControl | null {
@@ -929,6 +974,13 @@ export class Game implements GameActions {
           setHud({ taunt: { name: e.name, text: e.text } });
           this.tauntTimer = 6;
           break;
+        case 'radio':
+          if (e.owner !== this.player) break;
+          if (this.radio.push(e, this.sim.timeSec, getSettings().radio)) {
+            audio.play(e.prio >= 3 ? 'squelchUrgent' : 'squelch', undefined, undefined, e.prio >= 3 ? 0.55 : 0.35);
+          }
+          setHud({ radio: this.radio.entries });
+          break;
         case 'notice':
           if (e.owner === this.player) this.toast(e.text);
           break;
@@ -1157,6 +1209,11 @@ export class Game implements GameActions {
     this.renderer.rts.lookAtSoft(a.x, a.z);
   }
 
+  lookAtMessage(x: number, z: number): void {
+    if (this.controlled >= 0 || this.controlledStruct >= 0) return;
+    this.renderer.rts.lookAtSoft(x, z);
+  }
+
   toast(msg: string, sec = 2.5): void {
     setHud({ toast: msg });
     this.toastTimer = sec;
@@ -1187,7 +1244,13 @@ export class Game implements GameActions {
       if (s) this.renderer.fx.moveMarker(s.tx + s.w / 2, s.tz + s.h / 2);
       return;
     }
-    this.sim.enqueue({ type: 'move', owner: this.player, ids, x: point.x, z: point.z, layer: point.layer });
+    // A second click or tap on the same spot: never mind the cover, just run there.
+    const key = ids.join();
+    const now = performance.now();
+    const m = this.lastMove;
+    const run = m.ids === key && now - m.at < REPEAT_MS && Math.hypot(point.x - m.x, point.z - m.z) < (isTouchDevice() ? 2.4 : 1.6);
+    this.lastMove = { x: point.x, z: point.z, at: now, ids: key };
+    this.sim.enqueue({ type: 'move', owner: this.player, ids, x: point.x, z: point.z, layer: point.layer, run });
     this.renderer.fx.moveMarker(point.x, point.z);
   }
 
@@ -1477,6 +1540,20 @@ export class Game implements GameActions {
     const all = [...this.selected].every((id) => u.stance[id] === STANCE_HOLD_FIRE);
     this.sim.enqueue({ type: 'stance', owner: this.player, ids: [...this.selected], holdFire: !all });
     this.toast(all ? 'Weapons free' : 'Holding fire: they only shoot when you order an attack');
+    setTimeout(() => this.pushHud(), 80);
+  }
+
+  toggleHoldPosition(): void {
+    if (!this.selected.size) return;
+    const all = [...this.selected].every((id) => this.sim.tactics.hold[id] === 1);
+    this.sim.enqueue({ type: 'holdPosition', owner: this.player, ids: [...this.selected], on: !all });
+    this.toast(all ? 'Free to take cover and manoeuvre' : 'Holding position: they fight from where they stand');
+    setTimeout(() => this.pushHud(), 80);
+  }
+
+  runThere(): void {
+    if (!this.runState().canRun) return;
+    this.sim.enqueue({ type: 'run', owner: this.player, ids: [...this.selected] });
     setTimeout(() => this.pushHud(), 80);
   }
 

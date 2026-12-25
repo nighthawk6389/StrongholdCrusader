@@ -8,6 +8,8 @@ import { Vision } from './vision';
 import { Block, type GameMap } from './map';
 import { Rng } from './rng';
 import { STRUCTURE_DEFS, footprint, type ResId, type Structure, type StructureKind } from './structures';
+import type { RadioMessage } from './radio';
+import { Tactics, type Intent, type OrderKind } from './tactics';
 import { UNIT_TYPES } from './unitTypes';
 import type { Mission, MissionViewKind } from './missions';
 import { ServiceRecords } from './service';
@@ -26,7 +28,8 @@ export interface Controller {
 }
 
 export type Command =
-  | { type: 'move'; owner: number; ids: number[]; x: number; z: number; layer?: number }
+  /** `run`: straight there at a run instead of bounding from cover to cover. */
+  | { type: 'move'; owner: number; ids: number[]; x: number; z: number; layer?: number; run?: boolean }
   | { type: 'stop'; owner: number; ids: number[] }
   | {
       type: 'control';
@@ -92,6 +95,15 @@ export type Command =
   /** New units from this building head to (x, z); x < 0 clears it. */
   | { type: 'rally'; owner: number; id: number; x: number; z: number }
   | { type: 'stance'; owner: number; ids: number[]; holdFire: boolean }
+  /** Whoever is on their way somewhere stops bounding and runs the rest. */
+  | { type: 'run'; owner: number; ids: number[] }
+  /** Hold position: fight from where you stand (no dashing for cover, flanking or pulling back). */
+  | { type: 'holdPosition'; owner: number; ids: number[]; on: boolean }
+  /**
+   * Tell a whole fireteam (`Team.id`) what to achieve: attack `target` (unit id), `structure` or the point
+   * (x, z); hold the point (x, z); or cover the unit `target`. A member under direct control isn't moved.
+   */
+  | { type: 'teamOrder'; owner: number; team: number; intent: Intent['kind']; target?: number; structure?: number; x?: number; z?: number }
   | { type: 'attackMove'; owner: number; ids: number[]; x: number; z: number }
   | { type: 'patrol'; owner: number; ids: number[]; x: number; z: number }
   /** Missions: don't wait for the clock, start the next part. */
@@ -143,6 +155,8 @@ export type SimEvent =
   | { type: 'ramp'; owner: number; target: number; x: number; z: number }
   /** A mission stage begins: how to look at it, who with, and where. */
   | { type: 'mission'; stage: number; view: MissionViewKind; units: number[]; groups: number[][]; x: number; z: number }
+  /** A fireteam leader on the radio. */
+  | RadioMessage
   /** Feedback for a player action that didn't happen (shown as a toast). */
   | { type: 'notice'; owner: number; text: string };
 
@@ -189,6 +203,7 @@ export class Sim {
   readonly drones: Drones;
   readonly traps: Traps;
   readonly service: ServiceRecords;
+  readonly tactics: Tactics;
   director: WaveDirector | null = null;
   /** Player whose victory/defeat is tracked. */
   defender = 1;
@@ -223,6 +238,7 @@ export class Sim {
     this.drones = new Drones(this);
     this.traps = new Traps(this);
     this.service = new ServiceRecords(this, init.seed);
+    this.tactics = new Tactics(this);
     this.cellHead = new Int32Array(this.map.width * this.map.height).fill(-1);
     this.cellNext = new Int32Array(this.units.alive.length).fill(-1);
   }
@@ -263,6 +279,7 @@ export class Sim {
       this.structById.set(s.id, s);
     }
     this.flow.clear();
+    this.tactics.afterRestore();
     this.queue = [];
     this.events = [];
   }
@@ -390,6 +407,7 @@ export class Sim {
       return;
     }
     this.emit({ type: 'structureDestroyed', id: s.id, kind: s.kind, owner: s.owner, x: cx, z: cz });
+    this.tactics.onStructureDestroyed(s);
     this.economy.onStructureLost(s);
     this.removeStructure(s);
     this.economy.afterStructureRemoved(s.owner);
@@ -407,7 +425,9 @@ export class Sim {
   }
 
   spawnUnit(kind: number, owner: number, x: number, z: number, heading = 0): number {
-    return this.units.spawn(kind, owner, x, z, heading);
+    const id = this.units.spawn(kind, owner, x, z, heading);
+    this.tactics.onSpawn(id);
+    return id;
   }
 
   // ---------------------------------------------------------------- navigation
@@ -449,6 +469,11 @@ export class Sim {
     else this.units.order[i] = Order.Idle;
   }
 
+  /** How well unit i can move right now: pinned down, caught in wire or still getting up (1 = freely). */
+  footing(i: number): number {
+    return (this.units.suppressed[i] > 0 ? 0.6 : 1) * (this.traps.onEnemyWire(i) ? WIRE_SLOW : 1) * this.tactics.footing(i);
+  }
+
   /** Advance unit i one tick toward its destination. */
   navigate(i: number, speedMul = 1): number {
     const u = this.units;
@@ -470,7 +495,7 @@ export class Sim {
     if (dist < u.navBest[i] - 0.15) {
       u.navBest[i] = dist;
       u.navBestTick[i] = this.tick;
-    } else if (layer === u.goalLayer[i] && dist < 4.5 && this.tick - u.navBestTick[i] > 36) {
+    } else if (layer === u.goalLayer[i] && dist < 8 && this.tick - u.navBestTick[i] > (dist < 4.5 ? 36 : 80)) {
       u.vx[i] = u.vz[i] = 0;
       return Nav.Stuck;
     }
@@ -529,8 +554,8 @@ export class Sim {
       }
     }
 
-    const suppressed = (u.suppressed[i] > 0 ? 0.6 : 1) * (this.traps.onEnemyWire(i) ? WIRE_SLOW : 1);
-    const speed = type.speed * speedMul * suppressed * Math.min(1, 0.3 + dist / 1.0);
+    this.tactics.standUp(i);
+    const speed = type.speed * speedMul * this.footing(i) * Math.min(1, 0.3 + dist / 1.0);
     u.vx[i] = u.vx[i] * 0.35 + dirX * speed * 0.65;
     u.vz[i] = u.vz[i] * 0.35 + dirZ * speed * 0.65;
     const moved = this.moveWithCollision(i, u.vx[i] * TICK_SEC, u.vz[i] * TICK_SEC);
@@ -560,6 +585,7 @@ export class Sim {
       u.pelev[i] = u.elev[i];
     }
 
+    this.tactics.update();
     this.updateMovement();
     this.drones.update();
     this.combat.update();
@@ -586,12 +612,14 @@ export class Sim {
     const owned = (id: number): boolean => u.isAlive(id) && u.owner[id] === c.owner && UNIT_TYPES[u.kind[id]].selectable;
     switch (c.type) {
       case 'move': {
-        const ids = c.ids.filter(owned);
+        const ids = c.ids.filter((id) => owned(id) && u.order[id] !== Order.Control);
         this.issueMove(
           ids.filter((id) => !UNIT_TYPES[u.kind[id]].fly),
           c.x,
           c.z,
           c.layer ?? 0,
+          'move',
+          c.run,
         );
         this.flyTo(
           ids.filter((id) => UNIT_TYPES[u.kind[id]].fly),
@@ -600,8 +628,10 @@ export class Sim {
         );
         break;
       }
-      case 'follow':
+      case 'follow': {
         if (!u.isAlive(c.leader) || u.owner[c.leader] !== c.owner) break;
+        const followers = c.ids.filter((id) => owned(id) && id !== c.leader && u.order[id] !== Order.Control);
+        const squad = this.tactics.muster(followers, 'follow', u.x[c.leader], u.z[c.leader], false, c.leader);
         for (const id of c.ids) {
           if (!owned(id) || id === c.leader || u.order[id] === Order.Control || u.order[id] === Order.Dive) continue;
           u.order[id] = Order.Follow;
@@ -610,7 +640,9 @@ export class Sim {
           u.target[id] = -1;
           u.targetStruct[id] = -1;
         }
+        this.tactics.acknowledge(squad, 'follow');
         break;
+      }
       case 'launchDrone': {
         const why = this.drones.launchBlocker(c.owner, c.bay, c.kind);
         if (why) this.emit({ type: 'buildFailed', owner: c.owner, reason: why });
@@ -637,27 +669,32 @@ export class Sim {
             u.order[id] = Order.Idle;
             u.targetStruct[id] = -1;
             this.combat.assault[id] = 0;
+            this.tactics.halted(id);
           }
         }
         break;
-      case 'attack':
+      case 'attack': {
         if (!u.isAlive(c.target) || u.owner[c.target] === c.owner) break;
+        const squad = this.tactics.muster(c.ids.filter((id) => owned(id) && u.order[id] !== Order.Control), 'attack', u.x[c.target], u.z[c.target]);
         for (const id of c.ids) {
-          if (!owned(id) || u.order[id] === Order.Dive) continue;
+          if (!owned(id) || u.order[id] === Order.Dive || u.order[id] === Order.Control) continue;
           if (!UNIT_TYPES[u.kind[id]].armed && !UNIT_TYPES[u.kind[id]].fly) continue;
           u.order[id] = Order.Attack;
           u.target[id] = c.target;
           u.repath[id] = 0;
         }
+        this.tactics.acknowledge(squad, 'attack');
         break;
+      }
       case 'attackStructure': {
         const s = this.structureById(c.structure);
         if (!s || s.owner === c.owner) break;
         const armored = !!STRUCTURE_DEFS[s.kind].armored;
+        const squad = this.tactics.muster(c.ids.filter((id) => owned(id) && u.order[id] !== Order.Control), 'structure', s.tx, s.tz);
         for (const id of c.ids) {
           if (!owned(id)) continue;
           const t = UNIT_TYPES[u.kind[id]];
-          if (u.order[id] === Order.Dive) continue;
+          if (u.order[id] === Order.Dive || u.order[id] === Order.Control) continue;
           if (t.fly) {
             // Strike drones fly in and blow it up; recon drones go and have a look.
             if (t.blast) {
@@ -676,6 +713,7 @@ export class Sim {
           u.plantTimer[id] = 0;
           u.repath[id] = 0;
         }
+        this.tactics.acknowledge(squad, 'structure');
         break;
       }
       case 'assault':
@@ -699,13 +737,28 @@ export class Sim {
       case 'missionReady':
         this.mission?.skip();
         break;
+      case 'run':
+        this.tactics.runOn(c.ids.filter(owned));
+        break;
+      case 'teamOrder': {
+        const { target = -1, structure = -1, x = -1, z = -1 } = c;
+        const intent: Intent = { kind: c.intent, target, structure, x, z };
+        const order = this.tactics.translate(c.owner, c.team, intent);
+        if (!order) break;
+        this.apply(order);
+        this.tactics.commit(c.team, intent);
+        break;
+      }
+      case 'holdPosition':
+        this.tactics.setHold(c.ids.filter(owned), c.on);
+        break;
       case 'attackMove':
       case 'patrol': {
         // Ground fighters only; anyone else just walks there.
         const ids = c.ids.filter((id) => owned(id) && !UNIT_TYPES[u.kind[id]].fly && u.order[id] !== Order.Control);
         const startX = ids.map((id) => u.x[id]);
         const startZ = ids.map((id) => u.z[id]);
-        this.issueMove(ids, c.x, c.z, 0);
+        this.issueMove(ids, c.x, c.z, 0, c.type);
         ids.forEach((id, k) => {
           const t = UNIT_TYPES[u.kind[id]];
           if (u.order[id] !== Order.Move || !t.armed || t.artillery) return;
@@ -726,6 +779,7 @@ export class Sim {
           u.target[id] = -1;
           u.targetStruct[id] = -1;
           u.field[id] = -1;
+          this.tactics.possess(id);
         }
         const len = Math.hypot(c.mx, c.mz);
         // Walking away cancels a charge you were planting.
@@ -864,7 +918,8 @@ export class Sim {
     });
   }
 
-  private issueMove(ids: number[], tx: number, tz: number, layer: number): void {
+  /** Send a group of ground units somewhere, each to a place of their own in a formation. */
+  issueMove(ids: number[], tx: number, tz: number, layer: number, kind: OrderKind = 'move', run = false): void {
     if (ids.length === 0) return;
     const map = this.map;
     const u = this.units;
@@ -876,7 +931,9 @@ export class Sim {
     }
 
     if (layer === 1 && map.nearestOnLayer(Math.floor(tx), Math.floor(tz), 1, team, 2) >= 0) {
+      const crew = this.tactics.muster(ids, kind, tx, tz, run);
       this.issueDeckMove(ids, tx, tz, team);
+      this.tactics.acknowledge(crew, kind, run);
       return;
     }
 
@@ -909,32 +966,41 @@ export class Sim {
     const rx = -fz;
     const rz = fx;
 
-    const cols = Math.max(1, Math.ceil(Math.sqrt(ids.length * 1.6)));
-    const rows = Math.ceil(ids.length / cols);
-    const sorted = ids
+    const taken = new Set<number>();
+    const place = (id: number, offR: number, offF: number): void => {
+      let sx = cx + rx * offR + fx * offF;
+      let sz = cz + rz * offR + fz * offF;
+      if (!map.walkableAt(sx, sz, 0, team) || taken.has(Math.floor(sx * 2) * 4096 + Math.floor(sz * 2))) {
+        // The slot is inside something (or already handed out): find the nearest free half-tile spot.
+        const spot = this.freeSlot(sx, sz, team, taken);
+        sx = spot?.x ?? gx;
+        sz = spot?.z ?? gz;
+      }
+      taken.add(Math.floor(sx * 2) * 4096 + Math.floor(sz * 2));
+      if (this.setDestination(id, sx, sz, 0, false, goalTile)) u.order[id] = Order.Move;
+    };
+
+    // Foot soldiers halt by fireteam, spread out; everything else lines up in a block.
+    const teams = this.tactics.muster(ids, kind, cx, cz, run);
+    const going = new Set(ids);
+    for (const b of teams) {
+      b.team.members.forEach((id, k) => {
+        if (!going.has(id)) return; // the player's own soldier goes where they please
+        const [side, front] = this.tactics.haltPlace(b.team, k);
+        place(id, b.side + side, b.front + front);
+      });
+    }
+    const rest = teams.length ? ids.filter((id) => !this.tactics.eligible(id)) : ids;
+    const cols = Math.max(1, Math.ceil(Math.sqrt(rest.length * 1.6)));
+    const rows = Math.ceil(rest.length / cols);
+    const sorted = rest
       .map((id) => ({ id, f: (u.x[id] - mx) * fx + (u.z[id] - mz) * fz, r: (u.x[id] - mx) * rx + (u.z[id] - mz) * rz }))
       .sort((a, b) => b.f - a.f || a.id - b.id);
-
-    const taken = new Set<number>();
     for (let row = 0; row < rows; row++) {
       const slice = sorted.slice(row * cols, row * cols + cols).sort((a, b) => a.r - b.r || a.id - b.id);
-      const inRow = slice.length;
-      for (let col = 0; col < inRow; col++) {
-        const id = slice[col].id;
-        const offR = (col - (inRow - 1) / 2) * FORMATION_SPACING;
-        const offF = -(row - (rows - 1) / 2) * FORMATION_SPACING;
-        let sx = cx + rx * offR + fx * offF;
-        let sz = cz + rz * offR + fz * offF;
-        if (!map.walkableAt(sx, sz, 0, team) || taken.has(Math.floor(sx * 2) * 4096 + Math.floor(sz * 2))) {
-          // The slot is inside something (or already handed out): find the nearest free half-tile spot.
-          const spot = this.freeSlot(sx, sz, team, taken);
-          sx = spot?.x ?? gx;
-          sz = spot?.z ?? gz;
-        }
-        taken.add(Math.floor(sx * 2) * 4096 + Math.floor(sz * 2));
-        if (this.setDestination(id, sx, sz, 0, false, goalTile)) u.order[id] = Order.Move;
-      }
+      slice.forEach((p, col) => place(p.id, (col - (slice.length - 1) / 2) * FORMATION_SPACING, -(row - (rows - 1) / 2) * FORMATION_SPACING));
     }
+    this.tactics.acknowledge(teams, kind, run);
   }
 
   /** Nearest walkable half-tile spot (quarter-tile centres) not yet handed to another unit. */
@@ -1019,13 +1085,14 @@ export class Sim {
         continue;
       }
       if (order !== Order.Move) {
-        if (order === Order.Idle) u.vx[i] = u.vz[i] = 0;
+        if (order === Order.Idle && !this.tactics.shuffle(i)) u.vx[i] = u.vz[i] = 0;
         continue;
       }
-      const r = this.navigate(i);
+      const r = this.tactics.travel(i);
       if (r !== Nav.Moving) {
         u.order[i] = Order.Idle;
         u.vx[i] = u.vz[i] = 0;
+        this.tactics.settle(i);
       }
     }
   }
@@ -1103,6 +1170,7 @@ export class Sim {
       // Close enough: drift toward the slot, don't crowd the leader.
       const d = Math.hypot(sx - u.x[i], sz - u.z[i]);
       if (d > 0.5 && this.map.walkableAt(sx, sz, u.layer[i], u.owner[i])) {
+        this.tactics.standUp(i);
         const sp = UNIT_TYPES[u.kind[i]].speed * 0.8;
         u.vx[i] = ((sx - u.x[i]) / d) * sp;
         u.vz[i] = ((sz - u.z[i]) / d) * sp;
@@ -1317,6 +1385,7 @@ export class Sim {
       mix(u.who[i] * 8 + u.rank[i]);
     }
     for (const s of this.structures) if (STRUCTURE_DEFS[s.kind].turret) mix(s.ammo * 1000 + Math.round(s.aim * 100));
+    this.tactics.hash(mix);
     return h >>> 0;
   }
 }

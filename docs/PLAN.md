@@ -261,6 +261,31 @@ rally, a flare barrage, and one off-map strike per match.
 - **Morale in combat:** the security-posture dial modifies troop
   effectiveness.
 
+#### Fireteams and radio
+
+Automatic: there is no building, cost or menu for it, and both sides use the
+same code (`sim/tactics.ts`, `sim/cover.ts`, `sim/radio.ts`).
+
+- **Fireteams:** soldiers ordered together form teams of about four with a
+  leader and a lasting callsign; two teams form a squad, and a larger group has
+  one team in overall command. The next in rank takes over a fallen leader's team.
+- **Moving:** in the open, half a squad runs to the next cover while the other
+  half kneels and watches, then they swap (at most about 1.4 times the plain
+  walk). Inside the base they just walk. A second click on the same spot, or
+  **Run**, skips the bounds.
+- **Under fire:** get low, dash to cover within three tiles, shoot back, stagger
+  reloads. A squad that is strong enough pins the enemy with one half and sends
+  the other round the flank; one that is badly outmatched pulls back in bounds.
+  A plain move always goes on; **Hold position** rules out all moves of their own.
+- **Effects:** a kneeling or prone soldier, or one behind something solid, is a
+  smaller target (not from up on a wall) and shoots straighter; getting up costs
+  a moment.
+- **Radio:** `radio` events carry who, what kind, where and about whom; the words
+  are made in `game/radioText.ts`. Cooldowns, priorities and merging keep it to
+  a message every few seconds even with 80 soldiers in a battle.
+- **Orders for a whole team:** the `teamOrder` command (attack, hold, cover) works
+  on a team id, also while the player leads that team in person.
+
 ### 3.6 Day/night & stealth
 
 **Cycle: 8 minutes.** Day 4:30 → dusk 0:30 → night 2:30 → dawn 0:30. A 20-minute

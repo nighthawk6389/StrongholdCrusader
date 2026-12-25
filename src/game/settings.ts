@@ -20,6 +20,8 @@ export interface Settings {
   /** Direct control: look sensitivity multiplier, and inverted vertical look. */
   lookSensitivity: number;
   invertLook: boolean;
+  /** Your soldiers' radio messages: everything, only what matters (contact, calls for help, losses of a leader), or none. */
+  radio: 'all' | 'important' | 'off';
   /** Short tips (help card on a new game, hints bar). */
   showHints: boolean;
 }
@@ -37,6 +39,7 @@ export const DEFAULT_SETTINGS: Settings = {
   edgePan: true,
   lookSensitivity: 1,
   invertLook: false,
+  radio: 'all',
   showHints: true,
 };
 
@@ -61,6 +64,7 @@ export function sanitize(raw: unknown): Settings {
     edgePan: typeof r.edgePan === 'boolean' ? r.edgePan : d.edgePan,
     lookSensitivity: clamp(r.lookSensitivity, 0.3, 3, d.lookSensitivity),
     invertLook: typeof r.invertLook === 'boolean' ? r.invertLook : d.invertLook,
+    radio: r.radio === 'important' || r.radio === 'off' ? r.radio : 'all',
     showHints: typeof r.showHints === 'boolean' ? r.showHints : d.showHints,
   };
 }

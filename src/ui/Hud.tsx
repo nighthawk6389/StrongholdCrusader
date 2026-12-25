@@ -860,6 +860,12 @@ function RtsPanel({ game }: { game: GameActions }) {
             <div className="sel-label">
               <strong>{s.selectionCount}</strong> selected
               {s.selectionGroups.length <= 1 && <span className="muted"> · {s.selectionLabel}</span>}
+              {s.selectionTeams.length > 0 && (
+                <span className="sel-teams" title={`Fireteams: ${s.selectionTeams.join(', ')}`}>
+                  {s.selectionTeams.slice(0, 3).join(' · ')}
+                  {s.selectionTeams.length > 3 && ` +${s.selectionTeams.length - 3}`}
+                </span>
+              )}
             </div>
             {s.soldier && <SoldierCard who={s.soldier} />}
             {s.selectionGroups.length > 1 && (
@@ -878,8 +884,8 @@ function RtsPanel({ game }: { game: GameActions }) {
             )}
             <div className="muted small hint">
               {s.isTouch
-                ? 'Tap ground to move · tap a wall top to man it · tap an enemy to attack'
-                : 'Right-click: move · on a wall top: man it · on an enemy: attack'}
+                ? 'Tap ground to move (twice: run) · tap a wall top to man it · tap an enemy to attack'
+                : 'Right-click: move (twice: run) · on a wall top: man it · on an enemy: attack'}
             </div>
             <div className="row">
               <Btn onClick={() => game.takeControl()} className="primary" title="Take direct control (F)">
@@ -892,6 +898,14 @@ function RtsPanel({ game }: { game: GameActions }) {
               >
                 🔦 Flare <span className="flare-count">{s.flares}</span>
                 {!s.isTouch && <kbd>V</kbd>}
+              </Btn>
+              <Btn
+                onClick={() => game.runThere()}
+                disabled={!s.canRun}
+                active={s.running}
+                title="Run the rest of the way instead of moving from cover to cover (J, or order them to the same spot twice)"
+              >
+                » Run{!s.isTouch && <kbd>J</kbd>}
               </Btn>
               <Btn onClick={() => game.startOrder('attackMove')} title="Walk there, fighting anything on the way (X)">
                 ⚔ {s.isTouch ? 'Advance' : 'Attack-move'}
@@ -906,6 +920,13 @@ function RtsPanel({ game }: { game: GameActions }) {
                 title="Hold fire: they won't shoot (and give themselves away) unless you order an attack (Z)"
               >
                 🤫 Hold fire{!s.isTouch && <kbd>Z</kbd>}
+              </Btn>
+              <Btn
+                onClick={() => game.toggleHoldPosition()}
+                active={s.holdPosition}
+                title="Hold position: they fight from where they are and don't move to cover, go round a flank or pull back (K)"
+              >
+                ⚓ {s.isTouch ? 'Stay put' : 'Hold position'}{!s.isTouch && <kbd>K</kbd>}
               </Btn>
               <Btn onClick={() => game.deselect()} title="Deselect (Esc)">
                 Deselect
@@ -1139,12 +1160,35 @@ function NvgOverlay() {
 
 function TauntRadio() {
   const taunt = useHud((s) => s.taunt);
-  const control = useHud((s) => s.view === 'control');
   if (!taunt) return null;
   return (
-    <div className={`panel taunt ${control ? 'in-control' : ''}`} role="status">
+    <div className="panel taunt" role="status">
       <span className="taunt-name">📻 {taunt.name}</span>
       <span className="taunt-text">“{taunt.text}”</span>
+    </div>
+  );
+}
+
+/** What your fireteam leaders are saying. Tap a message to look at what it's about. */
+function RadioFeed({ game }: { game: GameActions }) {
+  const radio = useHud((s) => s.radio);
+  const view = useHud((s) => s.view);
+  if (radio.length === 0) return null;
+  return (
+    <div className="radio-feed" role="log" aria-label="Radio">
+      {radio.map((m) => (
+        <button
+          key={m.id}
+          type="button"
+          className={`radio-msg ${m.msg.prio >= 3 ? 'urgent' : m.msg.prio === 1 ? 'low' : ''}`}
+          disabled={view === 'control'}
+          onClick={() => game.lookAtMessage(m.msg.x, m.msg.z)}
+          title="Look there"
+        >
+          <span className="radio-call">{m.msg.call}</span> {m.text}
+          {m.times > 1 && <span className="muted"> ×{m.times}</span>}
+        </button>
+      ))}
     </div>
   );
 }
@@ -1287,6 +1331,12 @@ function Help({ game }: { game: GameActions }) {
           up top, or aim them yourself. A <b>Drone Bay</b> launches recon drones (thermal eyes in the sky) and strike
           drones that dive onto a target.
         </p>
+        <p className="muted">
+          <b>Fireteams:</b> soldiers sent out together form teams of about four. In the open they move by turns, one half
+          covering while the other runs to the next cover; under fire they take cover, fire back and work round a flank.{' '}
+          {s.isTouch ? 'Tap' : 'Click'} the same spot <b>twice</b> (or press <b>Run</b>) to skip that and just run there.
+          Leaders report by radio: {s.isTouch ? 'tap' : 'click'} a message to look at the place.
+        </p>
         {s.isTouch ? (
           <ul>
             <li>
@@ -1297,7 +1347,8 @@ function Help({ game }: { game: GameActions }) {
             </li>
             <li>
               Tap soldiers to select (double-tap for the squad). Tap ground to move, a <b>wall top</b> to man it, an{' '}
-              <b>enemy</b> to attack. <b>Advance</b>, <b>Patrol</b> and <b>Hold fire</b> are in the bar; hold a{' '}
+              <b>enemy</b> to attack. <b>Run</b>, <b>Advance</b>, <b>Patrol</b>, <b>Hold fire</b> and{' '}
+              <b>Stay put</b> are in the bar; hold a{' '}
               <b>1–4</b> button to save a group.
             </li>
             <li>
@@ -1318,7 +1369,7 @@ function Help({ game }: { game: GameActions }) {
             </li>
             <li>
               Drag to select soldiers. <b>Right-click</b>: ground = move, wall top = man it, enemy = attack. <b>X</b>{' '}
-              attack-move, <b>C</b> patrol, <b>Z</b> hold fire. <b>Ctrl+1–9</b> saves a group, <b>1–9</b> recalls it.
+              attack-move, <b>J</b> run, <b>C</b> patrol, <b>Z</b> hold fire, <b>K</b> hold position. <b>Ctrl+1–9</b> saves a group, <b>1–9</b> recalls it.
             </li>
             <li>
               The <b>map</b> (top right): click to look somewhere. When you're attacked you'll hear an alarm: <b>Tab</b>{' '}
@@ -1402,7 +1453,12 @@ export function Hud({ game }: { game: GameActions }) {
       )}
       {toast && <div className={`toast panel ${view === 'control' ? 'low' : ''}`}>{toast}</div>}
       <NvgOverlay />
-      <TauntRadio />
+      {!buildOpen && (
+        <div className={`comms ${view === 'control' ? 'in-control' : ''}`}>
+          <TauntRadio />
+          <RadioFeed game={game} />
+        </div>
+      )}
       <TutorialCard game={game} />
       <MissionCard game={game} />
       <Briefing game={game} />

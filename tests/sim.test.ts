@@ -150,7 +150,9 @@ describe('direct control & combat', () => {
     const foe = sim.spawnUnit(UnitKind.Rifleman, ENEMY, 10.5, 20.5);
     let killed = false;
     for (let t = 0; t < 200 && !killed; t++) {
-      sim.enqueue({ type: 'control', owner: PLAYER, id: me, mx: 0, mz: 0, yaw: 0, fire: true, aim: true });
+      // They drop to the ground when shot at, so keep the sights on them.
+      const pitch = Math.atan2([0.4, 0.4, 0.15][sim.units.posture[foe]] - 0.8, 10);
+      sim.enqueue({ type: 'control', owner: PLAYER, id: me, mx: 0, mz: 0, yaw: 0, pitch, fire: true, aim: true });
       sim.step();
       killed = sim.drainEvents().some((e) => e.type === 'death' && e.unit === foe);
     }

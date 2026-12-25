@@ -32,6 +32,10 @@ const SKIP = new Set([
   'sim',
   // (Restored through `controllers`, where the same object sits.)
   'mission',
+  // Worked out again from the map.
+  'cover',
+  'whizzed',
+  'seedDist',
   'flow',
   'structById',
   'cellHead',
