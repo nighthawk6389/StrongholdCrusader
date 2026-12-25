@@ -1,22 +1,17 @@
-import type { SimEvent } from '../sim/sim';
+import type { RadioMessage } from '../sim/radio';
+import { radioText } from './radioText';
 import type { Settings } from './settings';
 
 /** A radio message on screen. */
 export interface RadioEntry {
   id: number;
-  call: string;
+  /** The latest message of this kind: who, where, how important. */
+  msg: RadioMessage;
   text: string;
-  /** 1 = chatter, 2 = worth knowing, 3 = important (see `Prio`). */
-  prio: number;
-  /** What it's about: where tapping it takes you. */
-  x: number;
-  z: number;
-  /** Sim time it came in, and how often it was said again since. */
+  /** Sim time it came in, and how often it was said since. */
   at: number;
   times: number;
 }
-
-type RadioEvent = Extract<SimEvent, { type: 'radio' }>;
 
 /** Messages kept on screen, and for how long (seconds): important ones stay longer. */
 const MAX = 4;
@@ -29,26 +24,28 @@ export class RadioLog {
   private nextId = 1;
 
   /** Take in a message. True if it's worth a sound (new, not just repeated). */
-  push(e: RadioEvent, now: number, level: Settings['radio']): boolean {
-    if (level === 'off' || (level === 'important' && e.prio < 3)) return false;
-    const same = this.entries.find((m) => m.call === e.call && m.text === e.text);
+  push(msg: RadioMessage, now: number, level: Settings['radio']): boolean {
+    if (level === 'off' || (level === 'important' && msg.prio < 3)) return false;
+    const text = radioText(msg);
+    const same = this.entries.find((m) => m.msg.team === msg.team && m.text === text);
     if (same) {
-      this.entries = [...this.entries.filter((m) => m !== same), { ...same, at: now, times: same.times + 1, x: e.x, z: e.z }];
+      this.entries = [...this.entries.filter((m) => m !== same), { ...same, msg, at: now, times: same.times + 1 }];
       return false;
     }
-    this.entries = [...this.entries, { id: this.nextId++, call: e.call, text: e.text, prio: e.prio, x: e.x, z: e.z, at: now, times: 1 }];
+    const entry: RadioEntry = { id: this.nextId++, msg, text, at: now, times: 1 };
+    this.entries = [...this.entries, entry];
     // Full: the least important goes first, then the oldest.
     while (this.entries.length > MAX) {
-      const drop = this.entries.reduce((a, b) => (b.prio < a.prio ? b : a));
+      const drop = this.entries.reduce((a, b) => (b.msg.prio < a.msg.prio ? b : a));
       this.entries = this.entries.filter((m) => m !== drop);
-      if (drop.id === this.nextId - 1) return false;
+      if (drop === entry) return false;
     }
     return true;
   }
 
   /** Drop what has been up long enough. True if anything changed. */
   prune(now: number): boolean {
-    const keep = this.entries.filter((m) => now - m.at < (m.prio >= 3 ? STAY_IMPORTANT : STAY));
+    const keep = this.entries.filter((m) => now - m.at < (m.msg.prio >= 3 ? STAY_IMPORTANT : STAY));
     if (keep.length === this.entries.length) return false;
     this.entries = keep;
     return true;

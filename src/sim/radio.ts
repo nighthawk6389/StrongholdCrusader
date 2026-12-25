@@ -21,13 +21,82 @@ export function bearing(dx: number, dz: number): string {
   return COMPASS[(Math.round(Math.atan2(dz, dx) / (Math.PI / 4)) + 8) & 7];
 }
 
-/** Rough strength, the way you'd say it with your head down. */
-export function strength(foot: number, armor: number): string {
-  const n =
-    foot === 0 ? '' : foot === 1 ? 'one' : foot === 2 ? 'two' : foot < 5 ? 'three or four' : foot < 8 ? 'six or so' : foot < 13 ? 'ten or so' : foot < 21 ? 'more than a dozen' : 'twenty plus';
-  if (!armor) return n;
-  const v = armor === 1 ? 'armour' : `${armor} vehicles`;
-  return n ? `${n} with ${v}` : v;
+/** What a message is about. The words are made from this elsewhere (`game/radioText.ts`). */
+export type RadioKey =
+  /** Answering an order (`data.order`, `data.plan`), or told to hold position / free again. */
+  | 'ack'
+  | 'hold'
+  | 'free'
+  /** Enemy met: `data.dir`, `data.foot`, `data.armor`; `target` is the nearest one. */
+  | 'contact'
+  /** Shot at by somebody they can't see: `data.dir`. */
+  | 'takingFire'
+  /** Asking for help: armour (`target`), outnumbered, enemies on wall tops (`target`), badly hurt. */
+  | 'needAntiTank'
+  | 'needPeople'
+  | 'needMortar'
+  | 'needRelief'
+  /** Losses in a team or the whole group (`data.left` still standing), a new team leader (`data.fallen`), a new overall leader (`data.from`). */
+  | 'losses'
+  | 'heavyLosses'
+  | 'leaderDown'
+  | 'newChief'
+  | 'arrived'
+  | 'clear'
+  | 'flank'
+  | 'fallBack'
+  | 'fellBack'
+  | 'reload'
+  /** A wall or gate is open (`structure`): ours or theirs (`data.own`). */
+  | 'breach';
+
+export interface RadioData {
+  order?: OrderKind;
+  /** How they'll get there: just walk, run without stops, or bound (in pairs of teams, half a team at a time, or alone). */
+  plan?: 'walk' | 'run' | 'teams' | 'halves' | 'alone';
+  /** Callsigns of the team that moves first and the one that covers, and how many teams go in all. */
+  first?: string;
+  second?: string;
+  teams?: number;
+  /** Compass direction. */
+  dir?: string;
+  side?: 'left' | 'right';
+  foot?: number;
+  armor?: number;
+  left?: number;
+  /** Two thirds are gone, not only one. */
+  most?: boolean;
+  /** Unit id of a leader who fell. */
+  fallen?: number;
+  /** They now lead the whole group, not only their team. */
+  chief?: boolean;
+  /** Callsign of the team that had command before. */
+  from?: string;
+  what?: 'gate' | 'wall';
+  own?: boolean;
+}
+
+/** One message, as a sim event. */
+export interface RadioMessage {
+  type: 'radio';
+  key: RadioKey;
+  owner: number;
+  /** Who's talking (unit id), and their fireteam: id and callsign. */
+  unit: number;
+  team: number;
+  call: string;
+  /** See `Prio`. */
+  prio: number;
+  /** The place it's about. */
+  x: number;
+  z: number;
+  tick: number;
+  /** Unit and structure it's about (-1 = none). */
+  target: number;
+  structure: number;
+  /** Picks one of several ways to say it. */
+  variant: number;
+  data: RadioData;
 }
 
 interface Net {
@@ -36,12 +105,13 @@ interface Net {
   /** Tick of the last message of any kind. */
   any: number;
   /** Where enemies have been reported lately, so that five teams don't all report the same ones. */
-  contacts: { x: number; z: number; tick: number }[];
+  contacts: { x: number; z: number; tick: number; n: number }[];
 }
 
 /**
  * Radio traffic. Leaders speak up about things that really happen, as `radio` events; this class
- * decides whether there's room on the net for it. The UI plays only the player's own side.
+ * decides whether there's room on the net for it, not how it's worded. The UI plays only the
+ * player's own side.
  */
 export class Radio {
   readonly nets = new Map<number, Net>();
@@ -70,70 +140,67 @@ export class Radio {
   }
 
   /**
-   * Room for a message? Each kind has its own cooldown in seconds (per `key`), and between messages
-   * there's a gap that urgent traffic mostly ignores.
+   * Room for a message from this team? Each kind has its own cooldown in seconds (per `key`), and
+   * between messages there's a gap that urgent traffic mostly ignores.
    */
-  private open(owner: number, key: string, cooldown: number, prio: number): boolean {
-    const n = this.net(owner);
+  private open(t: Team, key: string, cooldown: number, prio: number): boolean {
+    if (this.sim.tactics.speaker(t) < 0) return false;
+    const n = this.net(t.owner);
     const tick = this.sim.tick;
     if (tick - (n.last.get(key) ?? -1e6) < cooldown * TICK_RATE) return false;
-    const gap = prio === Prio.High ? 0.8 : prio === Prio.Normal ? 2.5 : 5;
+    // A breach happens once and can't wait for its turn.
+    const gap = key === 'breach' ? 0 : prio === Prio.High ? 0.8 : prio === Prio.Normal ? 2.5 : 5;
     if (tick - n.any < gap * TICK_RATE) return false;
     n.last.set(key, tick);
     n.any = tick;
     return true;
   }
 
-  private send(t: Team, prio: number, text: string, x?: number, z?: number): void {
+  private send(t: Team, key: RadioKey, prio: number, data: RadioData = {}, about: { x?: number; z?: number; target?: number; structure?: number } = {}): void {
     const u = this.sim.units;
-    this.sim.emit({ type: 'radio', owner: t.owner, unit: t.leader, call: t.name, text, prio, x: x ?? u.x[t.leader], z: z ?? u.z[t.leader] });
-  }
-
-  private pick(t: Team, options: string[]): string {
-    return options[(this.sim.tick + t.id) % options.length];
+    const unit = this.sim.tactics.speaker(t);
+    const { x = u.x[unit], z = u.z[unit], target = -1, structure = -1 } = about;
+    const tick = this.sim.tick;
+    this.sim.emit({ type: 'radio', key, owner: t.owner, unit, team: t.id, call: t.name, prio, x, z, tick, target, structure, variant: tick + t.id, data });
   }
 
   // ------------------------------------------------------------------ what gets said
 
-  /** Acknowledge an order and say how it'll be done. `first` moves off, `second` covers. */
-  ack(t: Team, kind: OrderKind, first: string, second: string, run: boolean, bounding: boolean, all: number): void {
+  /** Acknowledge an order and say how it'll be done: `first` moves off, `second` covers, `teams` in all. */
+  ack(t: Team, order: OrderKind, first: string, second: string, run: boolean, bounding: boolean, teams: number): void {
     // Always answer the player, but not to every click of a flurry.
-    if (!this.open(t.owner, 'ack', 2, Prio.High)) return;
+    if (!this.open(t, 'ack', 2, Prio.High)) return;
     const pair = second !== '' && first !== second;
-    let text: string;
-    if (kind === 'follow') text = this.pick(t, ['On you.', 'Right behind you.']);
-    else if (kind === 'attack') text = this.pick(t, ['Going after them.', 'Target seen. Moving on it.']);
-    else if (kind === 'structure') text = this.pick(t, ['On our way to that building.', 'Building marked. Moving on it.']);
-    else if (kind === 'patrol') text = this.pick(t, ['Taking the patrol.', 'Walking the route.']);
-    else if (kind === 'assault') text = this.pick(t, ['Going for their headquarters.', 'All in. Headquarters is the goal.']);
-    else if (run) text = this.pick(t, ['Running, no stops.', 'At the double.', 'Straight there, no cover.']);
-    else {
-      const verb = kind === 'attackMove' ? 'advancing' : 'moving';
-      if (!bounding) text = this.pick(t, kind === 'attackMove' ? ['Copy. Advancing.', 'Pushing out.'] : ['Copy. Moving out.', 'On our way.', 'Understood, moving.']);
-      else if (all > 2) text = `All ${all} teams ${verb}. ${first} leads, ${second || 'the rest'} covering.`;
-      else if (pair) text = `${first} ${verb}, ${second} covering.`;
-      else if (t.members.length > 1) text = this.pick(t, [`Half ${verb}, half covering.`, 'Leapfrogging up in pairs.']);
-      else text = this.pick(t, ['Going cover to cover.', 'Alone, so I’m taking it cover to cover.']);
-    }
-    this.send(t, Prio.Normal, text);
+    const plan = run ? 'run' : !bounding ? 'walk' : pair || teams > 2 ? 'teams' : t.members.length > 1 ? 'halves' : 'alone';
+    const u = this.sim.units;
+    const i = this.sim.tactics.speaker(t);
+    this.send(t, 'ack', Prio.Normal, { order, plan, first, second, teams }, { target: u.target[i], structure: u.targetStruct[i] });
   }
 
   holding(t: Team, on: boolean): void {
-    if (!this.open(t.owner, 'ack', 2, Prio.High)) return;
-    this.send(t, Prio.Normal, on ? 'Holding here. Nobody leaves their spot.' : 'Free to move again.');
+    if (this.open(t, 'ack', 2, Prio.High)) this.send(t, on ? 'hold' : 'free', Prio.Normal);
   }
 
-  contact(t: Team): void {
-    if (t.foes === 0) return;
+  /** Report the enemies in view. Returns how many are now known to everybody (0 = couldn't get through). */
+  contact(t: Team): number {
     const n = this.net(t.owner);
     const tick = this.sim.tick;
     n.contacts = n.contacts.filter((c) => tick - c.tick < 20 * TICK_RATE);
-    if (n.contacts.some((c) => Math.hypot(c.x - t.ex, c.z - t.ez) < 14)) return;
-    if (!this.open(t.owner, `contact${t.id}`, 20, Prio.High)) return;
-    n.contacts.push({ x: t.ex, z: t.ez, tick });
+    const known = n.contacts.find((c) => Math.hypot(c.x - t.ex, c.z - t.ez) < 14 && t.foes < c.n * 2.5 + 3);
+    if (known) return known.n;
+    if (!this.open(t, 'contact', 3, Prio.High)) return 0;
+    n.contacts.push({ x: t.ex, z: t.ez, tick, n: t.foes });
     const u = this.sim.units;
     const dir = bearing(t.ex - u.x[t.leader], t.ez - u.z[t.leader]);
-    this.send(t, Prio.High, `Contact, ${dir}, ${strength(t.foes - t.armor, t.armor)}.`, t.ex, t.ez);
+    this.send(t, 'contact', Prio.High, { dir, foot: t.foes - t.armor, armor: t.armor }, { x: t.ex, z: t.ez, target: t.foe });
+    return t.foes;
+  }
+
+  /** `i`: the one being shot at. */
+  takingFire(t: Team, i: number): void {
+    const u = this.sim.units;
+    const { fireX, fireZ } = this.sim.tactics;
+    if (this.open(t, 'fire', 15, Prio.High)) this.send(t, 'takingFire', Prio.High, { dir: bearing(fireX[i] - u.x[i], fireZ[i] - u.z[i]) });
   }
 
   /** In a fight: ask for whatever is missing. */
@@ -141,36 +208,43 @@ export class Radio {
     const u = this.sim.units;
     const antiTank = t.members.some((i) => UNIT_TYPES[u.kind[i]].ap);
     if (t.armor > 0 && !antiTank && t.near < 20) {
-      if (this.open(t.owner, 'armor', 25, Prio.High)) this.send(t, Prio.High, this.pick(t, ['Armour on us and nothing to stop it. Need anti-tank here.', 'Need anti-tank up here, now.']), t.ex, t.ez);
+      const v = t.vehicle;
+      if (this.open(t, 'armor', 25, Prio.High)) this.send(t, 'needAntiTank', Prio.High, {}, { x: u.x[v], z: u.z[v], target: v });
       return;
     }
     if (t.foeStr > t.ownStr * 1.8 && t.foes > 3) {
-      if (this.open(t.owner, 'outnumbered', 30, Prio.High)) this.send(t, Prio.High, this.pick(t, ['Too many for us. Send reinforcements.', 'We’re outnumbered. Need more people here.']));
+      if (this.open(t, 'outnumbered', 30, Prio.High)) this.send(t, 'needPeople', Prio.High);
       return;
     }
     if (t.high >= 2 && t.high * 2 >= t.foes) {
-      if (this.open(t.owner, 'mortar', 45, Prio.Normal)) this.send(t, Prio.Normal, 'They’re up on the walls. Need mortars or armour on them.', t.ex, t.ez);
+      if (this.open(t, 'mortar', 45, Prio.Normal)) this.send(t, 'needMortar', Prio.Normal, {}, { x: t.ex, z: t.ez, target: t.foe });
       return;
     }
     let hp = 0;
     for (const i of t.members) hp += u.hp[i] / UNIT_TYPES[u.kind[i]].hp / t.members.length;
-    if (hp < 0.45 && this.open(t.owner, 'hurt', 35, Prio.Normal)) this.send(t, Prio.Normal, 'Everyone’s hit. We won’t last here without relief.');
+    if (hp < 0.45 && this.open(t, 'hurt', 35, Prio.Normal)) this.send(t, 'needRelief', Prio.Normal);
   }
 
   losses(t: Team): void {
     if (t.size < 3 || t.members.length * 2 > t.size) return;
-    if (!this.open(t.owner, `low${t.id}`, 30, Prio.Normal)) return;
-    this.send(t, Prio.Normal, t.members.length === 1 ? 'I’m the last one standing here.' : `Down to ${t.members.length === 2 ? 'two' : 'three'}. Need people.`);
+    if (this.open(t, 'low', 12, Prio.Normal)) this.send(t, 'losses', Prio.Normal, { left: t.members.length });
   }
 
-  leaderDown(t: Team, chief: boolean): void {
-    if (!this.open(t.owner, `lead${t.id}`, 4, Prio.High)) return;
-    this.send(t, Prio.High, chief ? 'Leader’s down. I have command of the group.' : this.pick(t, ['Leader’s down. I have the team.', 'We lost our leader. Taking over.']));
+  heavyLosses(t: Team, left: number, most: boolean): boolean {
+    if (!this.open(t, 'heavy', 10, Prio.High)) return false;
+    this.send(t, 'heavyLosses', Prio.High, { left, most });
+    return true;
+  }
+
+  /** `teams`: how many are in on this. With many, one new team leader is no longer big news. */
+  leaderDown(t: Team, fallen: number, chief: boolean, teams: number): void {
+    const prio = chief || teams < 3 ? Prio.High : Prio.Normal;
+    if (this.open(t, chief ? 'chief' : 'lead', chief ? 4 : teams < 3 ? 3 : 12, prio)) this.send(t, 'leaderDown', prio, { fallen, chief });
   }
 
   /** The team with overall command is gone. */
   newChief(old: Team, next: Team): void {
-    if (this.open(next.owner, 'chief', 4, Prio.High)) this.send(next, Prio.High, `${old.name} is gone. ${next.name} has command.`);
+    if (this.open(next, 'chief', 4, Prio.High)) this.send(next, 'newChief', Prio.High, { from: old.name });
   }
 
   arrived(team: Team, s: Squad): void {
@@ -180,27 +254,27 @@ export class Radio {
     if (p?.teams.some((id) => (tactics.squads.get(tactics.teams.get(id)?.squad ?? 0)?.going ?? 0) > 0)) return;
     const t = (p && tactics.teams.get(p.chief)) || team;
     if (s.kind === 'back') {
-      if (this.open(t.owner, `set${t.id}`, 8, Prio.Normal)) this.send(t, Prio.Normal, 'Back in cover. Holding here.');
+      if (this.open(t, `set${t.id}`, 8, Prio.Normal)) this.send(t, 'fellBack', Prio.Normal);
       return;
     }
-    if (this.open(t.owner, 'arrived', 10, Prio.Low)) this.send(t, Prio.Low, this.pick(t, ['In position.', 'Set.', 'We’re here. Watching our front.']));
+    if (this.open(t, 'arrived', 10, Prio.Low)) this.send(t, 'arrived', Prio.Low);
   }
 
   clear(t: Team): void {
-    if (this.open(t.owner, 'clear', 20, Prio.Low)) this.send(t, Prio.Low, this.pick(t, ['Clear.', 'Nothing left moving.', 'Quiet again here.']));
+    if (this.open(t, 'clear', 20, Prio.Low)) this.send(t, 'clear', Prio.Low);
   }
 
-  flank(t: Team, team: string, side: string, dir: string): void {
-    if (!this.open(t.owner, 'flank', 12, Prio.Normal)) return;
-    this.send(t, Prio.Normal, team ? `${team}, go ${side}. We’ll keep their heads down.` : `Two of us going ${side}, ${dir} side. Rest, keep firing.`, t.ex, t.ez);
+  /** `movers`: callsign of the team going round ('' = half of this one). */
+  flank(t: Team, movers: string, side: 'left' | 'right', dir: string): void {
+    if (this.open(t, 'flank', 12, Prio.Normal)) this.send(t, 'flank', Prio.Normal, { first: movers, side, dir }, { x: t.ex, z: t.ez, target: t.foe });
   }
 
   fallingBack(t: Team): void {
-    if (this.open(t.owner, 'back', 10, Prio.High)) this.send(t, Prio.High, this.pick(t, ['Can’t hold this. Pulling back in bounds.', 'Falling back, one half at a time. Cover us.']));
+    if (this.open(t, 'back', 10, Prio.High)) this.send(t, 'fallBack', Prio.High);
   }
 
   reloading(t: Team): void {
-    if (this.open(t.owner, 'reload', 30, Prio.Low)) this.send(t, Prio.Low, this.pick(t, ['Gun’s reloading, cover it.', 'Changing belts.']));
+    if (this.open(t, 'reload', 30, Prio.Low)) this.send(t, 'reload', Prio.Low);
   }
 
   /** A wall or gate came down: whoever is closest reports it, on both sides. */
@@ -220,12 +294,10 @@ export class Radio {
       }
     }
     const what = s.kind === 'gate' ? 'gate' : 'wall';
+    const hq = this.sim.economy.hqOf(s.owner);
+    const dir = hq ? bearing(x - (hq.tx + hq.w / 2), z - (hq.tz + hq.h / 2)) : '';
     for (const [owner, t] of near) {
-      if (!this.open(owner, 'breach', 15, Prio.High)) continue;
-      const hq = this.sim.economy.hqOf(s.owner);
-      const side = hq ? bearing(x - (hq.tx + hq.w / 2), z - (hq.tz + hq.h / 2)) : '';
-      const where = side ? `${side} ${what}` : what;
-      this.send(t, Prio.High, owner === s.owner ? `They’re through the ${where}!` : `Breach! The ${where} is open.`, x, z);
+      if (this.open(t, 'breach', 15, Prio.High)) this.send(t, 'breach', Prio.High, { what, dir, own: owner === s.owner }, { x, z, structure: s.id });
     }
   }
 }

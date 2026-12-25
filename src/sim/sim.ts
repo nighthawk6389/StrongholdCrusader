@@ -8,7 +8,8 @@ import { Vision } from './vision';
 import { Block, type GameMap } from './map';
 import { Rng } from './rng';
 import { STRUCTURE_DEFS, footprint, type ResId, type Structure, type StructureKind } from './structures';
-import { Tactics, type OrderKind } from './tactics';
+import type { RadioMessage } from './radio';
+import { Tactics, type Intent, type OrderKind } from './tactics';
 import { UNIT_TYPES } from './unitTypes';
 import { Order, UnitStore, STANCE_HOLD_FIRE } from './units';
 import type { WaveDirector } from './waves';
@@ -96,6 +97,11 @@ export type Command =
   | { type: 'run'; owner: number; ids: number[] }
   /** Hold position: fight from where you stand (no dashing for cover, flanking or pulling back). */
   | { type: 'holdPosition'; owner: number; ids: number[]; on: boolean }
+  /**
+   * Tell a whole fireteam (`Team.id`) what to achieve: attack `target` (unit id), `structure` or the point
+   * (x, z); hold the point (x, z); or cover the unit `target`. A member under direct control isn't moved.
+   */
+  | { type: 'teamOrder'; owner: number; team: number; intent: Intent['kind']; target?: number; structure?: number; x?: number; z?: number }
   | { type: 'attackMove'; owner: number; ids: number[]; x: number; z: number }
   | { type: 'patrol'; owner: number; ids: number[]; x: number; z: number };
 
@@ -141,8 +147,8 @@ export type SimEvent =
   | { type: 'hired'; owner: number; name: string; ids: number[] }
   /** A Breacher pushed a ramp against `target`'s wall. */
   | { type: 'ramp'; owner: number; target: number; x: number; z: number }
-  /** A fireteam leader on the radio (`call` = callsign, `unit` = who's talking; x, z = what it's about; see `Prio`). */
-  | { type: 'radio'; owner: number; unit: number; call: string; text: string; prio: number; x: number; z: number }
+  /** A fireteam leader on the radio. */
+  | RadioMessage
   /** Feedback for a player action that didn't happen (shown as a toast). */
   | { type: 'notice'; owner: number; text: string };
 
@@ -591,7 +597,7 @@ export class Sim {
     const owned = (id: number): boolean => u.isAlive(id) && u.owner[id] === c.owner && UNIT_TYPES[u.kind[id]].selectable;
     switch (c.type) {
       case 'move': {
-        const ids = c.ids.filter(owned);
+        const ids = c.ids.filter((id) => owned(id) && u.order[id] !== Order.Control);
         this.issueMove(
           ids.filter((id) => !UNIT_TYPES[u.kind[id]].fly),
           c.x,
@@ -609,7 +615,8 @@ export class Sim {
       }
       case 'follow': {
         if (!u.isAlive(c.leader) || u.owner[c.leader] !== c.owner) break;
-        const squad = this.tactics.muster(c.ids.filter((id) => owned(id) && id !== c.leader), 'follow', u.x[c.leader], u.z[c.leader]);
+        const followers = c.ids.filter((id) => owned(id) && id !== c.leader && u.order[id] !== Order.Control);
+        const squad = this.tactics.muster(followers, 'follow', u.x[c.leader], u.z[c.leader], false, c.leader);
         for (const id of c.ids) {
           if (!owned(id) || id === c.leader || u.order[id] === Order.Control || u.order[id] === Order.Dive) continue;
           u.order[id] = Order.Follow;
@@ -647,7 +654,7 @@ export class Sim {
             u.order[id] = Order.Idle;
             u.targetStruct[id] = -1;
             this.combat.assault[id] = 0;
-            this.tactics.release(id);
+            this.tactics.halted(id);
           }
         }
         break;
@@ -655,7 +662,7 @@ export class Sim {
         if (!u.isAlive(c.target) || u.owner[c.target] === c.owner) break;
         const squad = this.tactics.muster(c.ids.filter((id) => owned(id) && u.order[id] !== Order.Control), 'attack', u.x[c.target], u.z[c.target]);
         for (const id of c.ids) {
-          if (!owned(id) || u.order[id] === Order.Dive) continue;
+          if (!owned(id) || u.order[id] === Order.Dive || u.order[id] === Order.Control) continue;
           if (!UNIT_TYPES[u.kind[id]].armed && !UNIT_TYPES[u.kind[id]].fly) continue;
           u.order[id] = Order.Attack;
           u.target[id] = c.target;
@@ -672,7 +679,7 @@ export class Sim {
         for (const id of c.ids) {
           if (!owned(id)) continue;
           const t = UNIT_TYPES[u.kind[id]];
-          if (u.order[id] === Order.Dive) continue;
+          if (u.order[id] === Order.Dive || u.order[id] === Order.Control) continue;
           if (t.fly) {
             // Strike drones fly in and blow it up; recon drones go and have a look.
             if (t.blast) {
@@ -715,6 +722,15 @@ export class Sim {
       case 'run':
         this.tactics.runOn(c.ids.filter(owned));
         break;
+      case 'teamOrder': {
+        const { target = -1, structure = -1, x = -1, z = -1 } = c;
+        const intent: Intent = { kind: c.intent, target, structure, x, z };
+        const order = this.tactics.translate(c.owner, c.team, intent);
+        if (!order) break;
+        this.apply(order);
+        this.tactics.commit(c.team, intent);
+        break;
+      }
       case 'holdPosition':
         this.tactics.setHold(c.ids.filter(owned), c.on);
         break;
@@ -745,7 +761,7 @@ export class Sim {
           u.target[id] = -1;
           u.targetStruct[id] = -1;
           u.field[id] = -1;
-          this.tactics.release(id);
+          this.tactics.possess(id);
         }
         const len = Math.hypot(c.mx, c.mz);
         // Walking away cancels a charge you were planting.
@@ -948,8 +964,10 @@ export class Sim {
 
     // Foot soldiers halt by fireteam, spread out; everything else lines up in a block.
     const teams = this.tactics.muster(ids, kind, cx, cz, run);
+    const going = new Set(ids);
     for (const b of teams) {
       b.team.members.forEach((id, k) => {
+        if (!going.has(id)) return; // the player's own soldier goes where they please
         const [side, front] = this.tactics.haltPlace(b.team, k);
         place(id, b.side + side, b.front + front);
       });

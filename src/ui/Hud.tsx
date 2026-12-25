@@ -801,8 +801,8 @@ function RtsPanel({ game }: { game: GameActions }) {
             )}
             <div className="muted small hint">
               {s.isTouch
-                ? 'Tap ground to move · tap a wall top to man it · tap an enemy to attack'
-                : 'Right-click: move · on a wall top: man it · on an enemy: attack'}
+                ? 'Tap ground to move (twice: run) · tap a wall top to man it · tap an enemy to attack'
+                : 'Right-click: move (twice: run) · on a wall top: man it · on an enemy: attack'}
             </div>
             <div className="row">
               <Btn onClick={() => game.takeControl()} className="primary" title="Take direct control (F)">
@@ -843,7 +843,7 @@ function RtsPanel({ game }: { game: GameActions }) {
                 active={s.holdPosition}
                 title="Hold position: they fight from where they are and don't move to cover, go round a flank or pull back (K)"
               >
-                ⚓ Hold position{!s.isTouch && <kbd>K</kbd>}
+                ⚓ {s.isTouch ? 'Stay put' : 'Hold position'}{!s.isTouch && <kbd>K</kbd>}
               </Btn>
               <Btn onClick={() => game.deselect()} title="Deselect (Esc)">
                 Deselect
@@ -1097,12 +1097,12 @@ function RadioFeed({ game }: { game: GameActions }) {
         <button
           key={m.id}
           type="button"
-          className={`radio-msg ${m.prio >= 3 ? 'urgent' : m.prio === 1 ? 'low' : ''}`}
+          className={`radio-msg ${m.msg.prio >= 3 ? 'urgent' : m.msg.prio === 1 ? 'low' : ''}`}
           disabled={view === 'control'}
-          onClick={() => game.lookAtMessage(m.x, m.z)}
+          onClick={() => game.lookAtMessage(m.msg.x, m.msg.z)}
           title="Look there"
         >
-          <span className="radio-call">{m.call}</span> {m.text}
+          <span className="radio-call">{m.msg.call}</span> {m.text}
           {m.times > 1 && <span className="muted"> ×{m.times}</span>}
         </button>
       ))}
@@ -1233,6 +1233,12 @@ function Help({ game }: { game: GameActions }) {
           up top, or aim them yourself. A <b>Drone Bay</b> launches recon drones (thermal eyes in the sky) and strike
           drones that dive onto a target.
         </p>
+        <p className="muted">
+          <b>Fireteams:</b> soldiers sent out together form teams of about four. In the open they move by turns, one half
+          covering while the other runs to the next cover; under fire they take cover, fire back and work round a flank.{' '}
+          {s.isTouch ? 'Tap' : 'Click'} the same spot <b>twice</b> (or press <b>Run</b>) to skip that and just run there.
+          Leaders report by radio: {s.isTouch ? 'tap' : 'click'} a message to look at the place.
+        </p>
         {s.isTouch ? (
           <ul>
             <li>
@@ -1243,7 +1249,8 @@ function Help({ game }: { game: GameActions }) {
             </li>
             <li>
               Tap soldiers to select (double-tap for the squad). Tap ground to move, a <b>wall top</b> to man it, an{' '}
-              <b>enemy</b> to attack. <b>Advance</b>, <b>Patrol</b> and <b>Hold fire</b> are in the bar; hold a{' '}
+              <b>enemy</b> to attack. <b>Run</b>, <b>Advance</b>, <b>Patrol</b>, <b>Hold fire</b> and{' '}
+              <b>Stay put</b> are in the bar; hold a{' '}
               <b>1–4</b> button to save a group.
             </li>
             <li>
@@ -1264,7 +1271,7 @@ function Help({ game }: { game: GameActions }) {
             </li>
             <li>
               Drag to select soldiers. <b>Right-click</b>: ground = move, wall top = man it, enemy = attack. <b>X</b>{' '}
-              attack-move, <b>C</b> patrol, <b>Z</b> hold fire, <b>K</b> hold position. <b>Ctrl+1–9</b> saves a group, <b>1–9</b> recalls it.
+              attack-move, <b>J</b> run, <b>C</b> patrol, <b>Z</b> hold fire, <b>K</b> hold position. <b>Ctrl+1–9</b> saves a group, <b>1–9</b> recalls it.
             </li>
             <li>
               The <b>map</b> (top right): click to look somewhere. When you're attacked you'll hear an alarm: <b>Tab</b>{' '}

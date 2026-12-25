@@ -2,7 +2,7 @@ import { TICK_RATE, TICK_SEC } from './clock';
 import { Cover } from './cover';
 import { DIR_X, DIR_Z, FlowFieldCache } from './flowfield';
 import { bearing, Radio } from './radio';
-import { Nav, turnToward, type Sim } from './sim';
+import { Nav, turnToward, type Command, type Sim } from './sim';
 import type { Structure } from './structures';
 import { UNIT_TYPES, UnitKind } from './unitTypes';
 import { Act, MAX_UNITS, Order, Posture } from './units';
@@ -59,6 +59,18 @@ export const Gait = { Walk: 0, Bound: 1, Run: 2, Fight: 3 } as const;
 
 export type OrderKind = 'move' | 'attackMove' | 'patrol' | 'assault' | 'attack' | 'structure' | 'follow' | 'back';
 
+/**
+ * What a whole fireteam has been told to do with a `teamOrder` command: attack a unit, a structure or
+ * a point, hold a point, or cover (stay with) a unit. -1 = not about a unit / structure.
+ */
+export interface Intent {
+  kind: 'attack' | 'hold' | 'cover';
+  target: number;
+  structure: number;
+  x: number;
+  z: number;
+}
+
 export interface Team {
   id: number;
   owner: number;
@@ -81,8 +93,17 @@ export interface Team {
   foeStr: number;
   ownStr: number;
   near: number;
+  /** Nearest known enemy and nearest known enemy vehicle (unit ids, -1 = none). */
+  foe: number;
+  vehicle: number;
+  /** Standing order for the team as a whole (null = none, or replaced by an ordinary order). */
+  intent: Intent | null;
   /** Tick it last shot at or was shot at by anyone (0 = no contact). */
   contactAt: number;
+  /** Ticks it first and last had these enemies in view (0 = none lately), and how many have been reported. */
+  spottedAt: number;
+  viewAt: number;
+  reported: number;
   /** Not falling back again before this tick. */
   nextBack: number;
 }
@@ -114,6 +135,9 @@ export interface Platoon {
   teams: number[];
   /** Team whose leader has overall command. */
   chief: number;
+  /** Soldiers it set out with, and how bad the last report of losses was (0 = none, 1 = a third gone, 2 = two thirds). */
+  size: number;
+  told: number;
 }
 
 /** Fighting weight by unit kind (a rifleman is 1). */
@@ -222,6 +246,20 @@ export class Tactics {
     return this.team(i)?.leader === i;
   }
 
+  /** A team's soldiers in the order they take over: the leader first, then by rank. */
+  succession(t: Team): number[] {
+    const u = this.sim.units;
+    const rank = (i: number): number => (i === t.leader ? -1 : (RANK[u.kind[i]] ?? 5));
+    return [...t.members].sort((a, b) => rank(a) - rank(b) || a - b);
+  }
+
+  /** Who does the talking: the leader, or the next in line while the player is the leader (-1 = nobody). */
+  speaker(t: Team): number {
+    const u = this.sim.units;
+    if (u.order[t.leader] !== Order.Control) return t.leader;
+    return t.members.length > 1 ? this.succession(t)[1] : -1;
+  }
+
   /** Fireteam callsign of a unit ('' = none). */
   callsign(i: number): string {
     return this.team(i)?.name ?? '';
@@ -283,6 +321,7 @@ export class Tactics {
 
   act(i: number, a: number): void {
     const u = this.sim.units;
+    if (i < 0 || u.order[i] === Order.Control) return;
     if (u.act[i] !== Act.None && this.sim.tick - u.actTick[i] < TICK_RATE && a === Act.Flinch) return;
     u.act[i] = a;
     u.actTick[i] = this.sim.tick;
@@ -315,14 +354,29 @@ export class Tactics {
     }
     const squad = this.squads.get(t.squad);
     if (squad) this.halve(squad);
+    const group = this.platoonOf(t);
+    if (group && this.countLosses(group)) {
+      if (t.leader === i) t.leader = this.pickLeader(t.members);
+      return;
+    }
     if (t.leader === i) {
       t.leader = this.pickLeader(t.members);
       this.act(t.leader, Act.Radio);
-      const cmd = this.platoonOf(t);
-      this.radio.leaderDown(t, !!cmd && cmd.chief === t.id && cmd.teams.length > 1);
+      this.radio.leaderDown(t, i, !!group && group.chief === t.id, group?.teams.length ?? 1);
     } else {
       this.radio.losses(t);
     }
+  }
+
+  /** A larger group is a third or two thirds down: one report from whoever is in charge, instead of one per team. */
+  private countLosses(c: Platoon): boolean {
+    let left = 0;
+    for (const id of c.teams) left += this.teams.get(id)!.members.length;
+    const told = left < c.size * 0.34 ? 2 : left < c.size * 0.67 ? 1 : 0;
+    const t = this.teams.get(c.chief);
+    if (told <= c.told || c.size < 8 || !t) return false;
+    c.told = told;
+    return this.radio.heavyLosses(t, left, told > 1);
   }
 
   /** A round went past soldier j (or hit them), fired from (x, z). */
@@ -347,9 +401,59 @@ export class Tactics {
     this.standUp(i);
   }
 
-  setHold(ids: number[], on: boolean): void {
+  /** Told to stop. */
+  halted(i: number): void {
+    this.release(i);
+    const t = this.team(i);
+    if (t) this.endIntent(t);
+  }
+
+  /** What the team was told to do as a whole is over, holding a point included. */
+  private endIntent(t: Team): void {
+    if (t.intent?.kind === 'hold') this.setHold(t.members, false, false);
+    t.intent = null;
+  }
+
+  /** The player takes over soldier i: they lead their team from the front. */
+  possess(i: number): void {
+    this.release(i);
+    const t = this.team(i);
+    if (t) t.leader = i;
+  }
+
+  /**
+   * The ordinary command that carries out a `teamOrder` (null = nobody to do it, or nothing to do it
+   * to). A member the player controls is left out, and stays the team's leader.
+   */
+  translate(owner: number, id: number, intent: Intent): Command | null {
+    const u = this.sim.units;
+    const t = this.teams.get(id);
+    if (!t || t.owner !== owner) return null;
+    const ids = t.members.filter((i) => u.order[i] !== Order.Control && i !== intent.target);
+    if (ids.length === 0) return null;
+    const { kind, target, structure, x, z } = intent;
+    if (kind === 'cover') return u.isAlive(target) && u.owner[target] === owner ? { type: 'follow', owner, ids, leader: target } : null;
+    if (kind === 'attack' && target >= 0) return u.isAlive(target) && u.owner[target] !== owner ? { type: 'attack', owner, ids, target } : null;
+    if (kind === 'attack' && structure >= 0) {
+      const s = this.sim.structureById(structure);
+      return s && s.owner !== owner ? { type: 'attackStructure', owner, ids, structure } : null;
+    }
+    if (x < 0 || z < 0) return kind === 'hold' ? { type: 'stop', owner, ids } : null;
+    return { type: kind === 'attack' ? 'attackMove' : 'move', owner, ids, x, z };
+  }
+
+  /** The command from `translate` has been carried out: remember what it was for. */
+  commit(id: number, intent: Intent): void {
+    const t = this.teams.get(id);
+    if (!t) return;
+    t.intent = intent;
+    if (intent.kind === 'hold') for (const i of t.members) this.hold[i] = 1;
+  }
+
+  /** `say`: have them answer on the radio. */
+  setHold(ids: number[], on: boolean, say = true): void {
     const t = ids.map((i) => this.team(i)).find(Boolean);
-    if (t) this.radio.holding(t, on);
+    if (t && say) this.radio.holding(t, on);
     for (const i of ids) {
       this.hold[i] = on ? 1 : 0;
       if (on && (this.leg[i] === Leg.Fight || this.leg[i] === Leg.Post || this.leg[i] === Leg.Flank)) this.leg[i] = Leg.None;
@@ -420,7 +524,13 @@ export class Tactics {
       foeStr: 0,
       ownStr: 0,
       near: 999,
+      foe: -1,
+      vehicle: -1,
+      intent: null,
       contactAt: 0,
+      spottedAt: 0,
+      viewAt: 0,
+      reported: 0,
       nextBack: 0,
     };
     this.teams.set(t.id, t);
@@ -572,9 +682,10 @@ export class Tactics {
   /**
    * Organise the soldiers among `ids` for an order toward (x, z). Teams that go together stay
    * together; if most of a team goes, it keeps its name and the stay-behinds find a new one.
-   * Returns each team's place in the formation.
+   * Returns each team's place in the formation. A member the player controls (or is about to: `withUnit`)
+   * stays in the team without being part of the order.
    */
-  muster(ids: number[], kind: OrderKind, x: number, z: number, run = false): Berth[] {
+  muster(ids: number[], kind: OrderKind, x: number, z: number, run = false, withUnit = -1): Berth[] {
     const u = this.sim.units;
     const foot = ids.filter((i) => this.eligible(i));
     if (foot.length === 0) return [];
@@ -587,15 +698,18 @@ export class Tactics {
       this.gait[i] = run ? Gait.Run : Gait.Walk;
       const t = this.team(i);
       if (!t) loose.push(i);
-      else if (!teams.includes(t)) teams.push(t);
+      else if (!teams.includes(t)) {
+        teams.push(t);
+        this.endIntent(t);
+      }
     }
     for (let k = teams.length - 1; k >= 0; k--) {
       const t = teams[k];
       const come = t.members.filter((i) => going.has(i));
-      const stay = t.members.length - come.length;
-      if (stay === 0) continue;
-      if (come.length > stay || (come.length === stay && going.has(t.leader))) {
-        for (const i of t.members.filter((j) => !going.has(j))) this.leave(t, i);
+      const stay = t.members.filter((i) => !going.has(i) && i !== withUnit && u.order[i] !== Order.Control);
+      if (stay.length === 0) continue;
+      if (come.length > stay.length || (come.length === stay.length && going.has(t.leader))) {
+        for (const i of stay) this.leave(t, i);
       } else {
         for (const i of come) {
           this.leave(t, i);
@@ -670,7 +784,7 @@ export class Tactics {
     if (teams.length > 1) {
       const chief = teams.find((t) => u.kind[t.leader] === UnitKind.Commander) ?? out[0].team;
       const id = this.nextId++;
-      this.platoons.set(id, { id, owner: chief.owner, teams: out.map((b) => b.team.id), chief: chief.id });
+      this.platoons.set(id, { id, owner: chief.owner, teams: out.map((b) => b.team.id), chief: chief.id, size: foot.length, told: 0 });
     }
     return out;
   }
@@ -692,7 +806,8 @@ export class Tactics {
       first = pair.find((t) => this.half[t.leader] === 0) ?? pair[0];
       second = pair.find((t) => t !== first);
     }
-    const i = chief.leader;
+    const i = this.speaker(chief);
+    if (i < 0) return;
     if (kind === 'back') {
       this.act(i, Act.Radio);
       this.radio.fallingBack(chief);
@@ -781,6 +896,8 @@ export class Tactics {
     let foe = 0;
     let own = 0;
     let near = 999;
+    let nearArmor = 999;
+    t.foe = t.vehicle = -1;
     for (let j = 0; j < u.count; j++) {
       if (!u.alive[j]) continue;
       const type = UNIT_TYPES[u.kind[j]];
@@ -797,9 +914,18 @@ export class Tactics {
       sz += u.z[j];
       n++;
       foe += w;
-      if (type.vehicle) armor++;
+      if (type.vehicle) {
+        armor++;
+        if (d < nearArmor) {
+          nearArmor = d;
+          t.vehicle = j;
+        }
+      }
       if (u.layer[j] === 1) high++;
-      if (d < near) near = d;
+      if (d < near) {
+        near = d;
+        t.foe = j;
+      }
     }
     t.foes = n;
     t.armor = armor;
@@ -811,6 +937,8 @@ export class Tactics {
       t.ex = sx / n;
       t.ez = sz / n;
     }
+    // Done attacking, or nobody left to cover.
+    if (t.intent && t.intent.kind !== 'hold' && t.members.every((i) => u.order[i] === Order.Idle || u.order[i] === Order.Control)) t.intent = null;
     let hot = false;
     let shot = false;
     let hp = 0;
@@ -819,14 +947,21 @@ export class Tactics {
       if (this.underFire(i)) hot = shot = true;
       else if (n > 0 && this.engaged(i)) hot = true;
     }
+    const tick = this.sim.tick;
+    if (n > 0) {
+      if (t.spottedAt === 0) t.spottedAt = tick + 1;
+      t.viewAt = tick + 1;
+      // A moment to count them, unless the shooting has started; again if there turn out to be many more.
+      if ((hot || tick - t.spottedAt > 1.5 * TICK_RATE) && (t.reported === 0 || n >= t.reported * 2.5 + 3)) t.reported = this.radio.contact(t);
+    } else if (t.viewAt > 0 && tick - t.viewAt > 15 * TICK_RATE) t.spottedAt = t.viewAt = t.reported = 0;
     if (hot) {
       const first = t.contactAt === 0;
-      t.contactAt = this.sim.tick + 1;
+      t.contactAt = tick + 1;
       if (first) {
         this.act(t.leader, Act.SignalHalt);
-        this.radio.contact(t);
+        if (n === 0) this.radio.takingFire(t, t.members.find((i) => this.underFire(i))!);
       } else if (!(shot && n >= 3 && foe > own * 2.5 && hp * t.members.length < t.size * 0.6 && this.fallBack(t))) this.radio.needs(t);
-    } else if (t.contactAt > 0 && this.sim.tick - t.contactAt > CALM) {
+    } else if (t.contactAt > 0 && tick - t.contactAt > CALM) {
       t.contactAt = 0;
       this.radio.clear(t);
     }

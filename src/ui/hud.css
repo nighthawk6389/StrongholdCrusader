@@ -1240,10 +1240,98 @@ kbd {
   margin-left: 4px;
 }
 
-.taunt {
+/* What comes in over the radio: the rival commander's taunts and your own fireteam leaders. */
+.comms {
   position: absolute;
   top: calc(104px + var(--safe-top));
   left: calc(8px + var(--safe-left));
+  max-width: min(340px, calc(100vw - 16px));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.radio-feed {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+
+.radio-msg {
+  appearance: none;
+  border: 0;
+  border-left: 2px solid rgba(156, 192, 255, 0.55);
+  border-radius: 0 6px 6px 0;
+  background: rgba(16, 18, 16, 0.62);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.35;
+  text-align: left;
+  padding: 4px 9px;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+  animation: slidein 0.2s ease-out;
+}
+
+.radio-msg:hover {
+  background: rgba(16, 18, 16, 0.85);
+}
+
+.radio-msg:disabled {
+  color: var(--text);
+  cursor: default;
+  pointer-events: none;
+}
+
+.radio-msg.low {
+  opacity: 0.78;
+}
+
+.radio-msg.urgent {
+  border-left-color: var(--accent-strong);
+  background: rgba(52, 34, 10, 0.78);
+}
+
+.radio-call {
+  font-weight: 800;
+  font-size: 11px;
+  letter-spacing: 0.4px;
+  color: #a9c6ff;
+}
+
+.radio-msg.urgent .radio-call {
+  color: var(--accent-strong);
+}
+
+/* Callsign over the leader of a selected fireteam. */
+.leader-tag {
+  position: absolute;
+  left: 0;
+  top: 0;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: rgba(12, 16, 12, 0.5);
+  color: #cfe6c4;
+  font: 700 10.5px/15px system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  letter-spacing: 0.3px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.sel-teams {
+  margin-left: 8px;
+  color: #a9c6ff;
+  font-weight: 700;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.taunt {
   max-width: min(420px, calc(100vw - 16px));
   padding: 8px 12px;
   border-left: 3px solid var(--red);
@@ -1306,8 +1394,9 @@ kbd {
 }
 
 @media (max-height: 500px) {
-  .taunt {
+  .comms {
     top: calc(52px + var(--safe-top));
+    max-width: 38vw;
   }
   .taunt-text {
     font-size: 12.5px;
@@ -1390,6 +1479,7 @@ kbd {
     flex-wrap: nowrap;
     /* Too many buttons for a small phone: the strip scrolls sideways. */
     overflow-x: auto;
+    max-width: 100%;
     scrollbar-width: none;
     -webkit-overflow-scrolling: touch;
   }
@@ -2375,5 +2465,32 @@ kbd {
     font-size: 9px;
     line-height: 13px;
     padding: 0 3px;
+  }
+}
+
+/* Radio on phones: smaller, fewer lines, clear of the map and the buttons. */
+@media (max-width: 640px), (max-height: 500px) {
+  .radio-msg {
+    font-size: 11.5px;
+    padding: 5px 8px;
+  }
+  .radio-feed .radio-msg:nth-last-child(n + 4) {
+    display: none;
+  }
+  .leader-tag {
+    font-size: 9.5px;
+    line-height: 13px;
+  }
+}
+
+@media (max-width: 640px) and (min-height: 501px) {
+  .comms {
+    /* Under the wrapped top bar and the group buttons. */
+    top: calc(206px + var(--safe-top));
+  }
+  /* The order buttons use the full width, above the Build button. */
+  .bottombar {
+    width: max-content;
+    bottom: calc(60px + var(--safe-bottom));
   }
 }

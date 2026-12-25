@@ -30,6 +30,14 @@ describe('settings', () => {
     expect(sanitize({ master: 0.5 }).effects).toBe(true);
   });
 
+  it('radio chatter: all by default (older saves too), important only, or off', () => {
+    expect(DEFAULT_SETTINGS.radio).toBe('all');
+    expect(sanitize({ master: 0.5 }).radio).toBe('all');
+    expect(sanitize({ radio: 'important' }).radio).toBe('important');
+    expect(sanitize({ radio: 'off' }).radio).toBe('off');
+    expect(sanitize({ radio: 'loud' }).radio).toBe('all');
+  });
+
   it('updates apply at once (even with no storage available)', () => {
     const before = getSettings().music;
     const after = updateSettings({ music: before === 0.2 ? 0.3 : 0.2 }).music;
