@@ -26,6 +26,24 @@ export const Order = {
 /** Unit stance: 0 = normal, 1 = hold fire (never shoots unless ordered to attack). */
 export const STANCE_HOLD_FIRE = 1;
 
+/** How a soldier holds their body. The sim decides it; the renderer animates the change. */
+export const Posture = { Stand: 0, Kneel: 1, Prone: 2 } as const;
+
+/** A short action worth showing. It starts at `actTick`; the renderer plays it once and it never blocks the sim. */
+export const Act = {
+  None: 0,
+  /** Hand signal: move up. */
+  SignalGo: 1,
+  /** Hand signal: hold here. */
+  SignalHalt: 2,
+  /** Talking on the radio. */
+  Radio: 3,
+  /** Throwing a grenade (smoke or frag). */
+  Throw: 4,
+  /** Flinching from a near miss or a hit. */
+  Flinch: 5,
+} as const;
+
 /** Civilian work-cycle states (see Economy). */
 export const Task = {
   Idle: 0,
@@ -125,6 +143,11 @@ export class UnitStore {
   readonly deploy = new Float32Array(MAX_UNITS);
   /** 0 = normal, STANCE_HOLD_FIRE = hold fire. */
   readonly stance = new Uint8Array(MAX_UNITS);
+  /** `Posture`: standing, kneeling or lying down. */
+  readonly posture = new Uint8Array(MAX_UNITS);
+  /** `Act` last started, and the tick it started on. */
+  readonly act = new Uint8Array(MAX_UNITS);
+  readonly actTick = new Int32Array(MAX_UNITS).fill(-1000);
   /** Patrol: the other end of the beat. */
   readonly patrolX = new Float32Array(MAX_UNITS);
   readonly patrolZ = new Float32Array(MAX_UNITS);
@@ -184,6 +207,9 @@ export class UnitStore {
     this.home[id] = -1;
     this.deploy[id] = 0;
     this.stance[id] = 0;
+    this.posture[id] = Posture.Stand;
+    this.act[id] = Act.None;
+    this.actTick[id] = -1000;
     if (UNIT_TYPES[kind].fly) this.elev[id] = this.pelev[id] = UNIT_TYPES[kind].fly;
     return id;
   }
