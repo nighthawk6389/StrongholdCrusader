@@ -7,11 +7,11 @@
 export const SOURCES = {
   cmu: {
     file: (take: string): string => `cmu/${take}.bvh`,
-    url: (take: string): string => `https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/master/data/${take.split('_')[0].padStart(3, '0')}/${take}.bvh`,
+    url: (take: string): string => `https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/09a07f54f3bbb58797325f009282d0b2048a2871/data/${take.split('_')[0].padStart(3, '0')}/${take}.bvh`,
   },
   ual: {
     file: (_clip: string, ext = 'gltf'): string => `ual/AnimationLibrary_Godot_Standard.${ext}`,
-    url: (_clip: string, ext = 'gltf'): string => `https://raw.githubusercontent.com/J-Ponzo/gltf-universal-animation-library/HEAD/glTF/AnimationLibrary_Godot_Standard.${ext}`,
+    url: (_clip: string, ext = 'gltf'): string => `https://raw.githubusercontent.com/J-Ponzo/gltf-universal-animation-library/e24c23cf2a1323488a3faa226ea7ea21f644b73e/glTF/AnimationLibrary_Godot_Standard.${ext}`,
   },
 } as const;
 

@@ -654,6 +654,15 @@ export class SoldierRig {
     // From the held bar back to the wrist, along the hand and off the palm.
     const palm = v9.crossVectors(lDir, lAxis).normalize();
     const lWrist = v5.copy(lHold).addScaledVector(lDir, -0.085).addScaledVector(palm, -0.03);
+    if (p.reload < 0) {
+      // Out of reach: he holds it a little closer to himself.
+      const z = v8.set(0, 0, 1).applyQuaternion(gun);
+      const far = v7.subVectors(lWrist, pos[Bone.ArmL]);
+      const over = far.lengthSq() - ((UPPER_ARM + FOREARM) * 0.996) ** 2;
+      const b = far.dot(z);
+      if (over > 0 && b > 0) lWrist.addScaledVector(z, -Math.min(0.13, b - Math.sqrt(Math.max(0, b * b - over))));
+      lDir.set(-0.62, 0.62, 0.48).normalize().applyQuaternion(gun);
+    }
     this.arm(true, lWrist, v6.set(0.7, -0.95 - 0.35 * lying, 0.05), lDir, lAxis);
   }
 

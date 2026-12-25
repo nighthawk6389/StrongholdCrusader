@@ -221,6 +221,7 @@ export class Crumple {
   readonly sec: number;
   private player: Player | null = null;
   private start = 0;
+  private sunk = 0;
   private held = new V();
   private grip = new Q();
   private let = { pos: new V(), rot: new Q(), done: false };
@@ -305,6 +306,9 @@ export class Crumple {
     }
     let under = 0;
     for (const b in GIRTH) under = Math.max(under, 0.7 * GIRTH[b]! - now.pos[b].y);
+    // (Someone on a knee starts out lower than that: lift him bit by bit, not all at once.)
+    if (this.t === 0) this.sunk = Math.max(0, under);
+    under -= this.sunk * Math.max(0, 1 - this.t / 0.3);
     if (under > 0 && u < 1) for (let b = 0; b < BODY; b++) now.pos[b].y += under * (1 - u);
     // Carried on by his own speed, onto ground that may be higher, lower or on a slope.
     const s = u * (2 - u);

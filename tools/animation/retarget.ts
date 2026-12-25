@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ARM_X, ARM_Y, Bone, FOREARM, REST, SHIN, THIGH, UPPER_ARM } from '../../src/render/detail/soldierModel';
+import { ARM_X, ARM_Y, Bone, REST, SHIN, THIGH } from '../../src/render/detail/soldierModel';
 import { BODY, type Motion } from '../../src/render/detail/motion';
 import type { Take } from './load';
 import type { Joint } from './skeletons';
@@ -214,5 +214,3 @@ export function retarget(take: Take, o: RetargetOptions): Motion {
   }
   return m;
 }
-
-export const LIMB = { UPPER_ARM, FOREARM, THIGH, SHIN };
