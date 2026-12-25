@@ -223,6 +223,8 @@ export class Tactics {
 
   // Results of `trace` (scratch, so nothing is allocated per call).
   private readonly at = { x: 0, z: 0, fx: 0, fz: 1 };
+  /** Distances while forming teams (scratch). */
+  private readonly seedDist = new Float32Array(MAX_UNITS);
 
   constructor(private readonly sim: Sim) {
     this.cover = new Cover(sim.map);
@@ -619,14 +621,22 @@ export class Tactics {
           mx += u.x[i] / pool.length;
           mz += u.z[i] / pool.length;
         }
-        const seed = pool.reduce((a, b) => (Math.hypot(u.x[b] - mx, u.z[b] - mz) > Math.hypot(u.x[a] - mx, u.z[a] - mz) + 1e-6 ? b : a));
+        let seed = pool[0];
+        let far = -1;
+        for (const i of pool) {
+          const d = Math.hypot(u.x[i] - mx, u.z[i] - mz);
+          if (d > far + 1e-6) {
+            far = d;
+            seed = i;
+          }
+        }
         const size = pool.length === TEAM_SIZE + 1 ? TEAM_SIZE + 1 : pool.length === 6 ? 3 : TEAM_SIZE;
-        const near = pool
-          .filter((i) => i === seed || this.distance(i, seed) < 16)
-          .sort((a, b) => this.distance(a, seed) - this.distance(b, seed) || a - b);
+        const { seedDist } = this;
+        for (const i of pool) seedDist[i] = this.distance(i, seed);
+        const near = pool.filter((i) => seedDist[i] < 16).sort((a, b) => seedDist[a] - seedDist[b] || a - b);
         const picked = this.balanced(near, size);
-        this.newTeam(u.owner[seed], picked);
-        pool = pool.filter((i) => !picked.includes(i));
+        const { id } = this.newTeam(u.owner[seed], picked);
+        pool = pool.filter((i) => this.teamOf[i] !== id);
       }
     }
   }
@@ -900,16 +910,19 @@ export class Tactics {
     t.foe = t.vehicle = -1;
     for (let j = 0; j < u.count; j++) {
       if (!u.alive[j]) continue;
+      const dx = u.x[j] - lx;
+      const dz = u.z[j] - lz;
+      if (dx > DANGER_RANGE || dx < -DANGER_RANGE || dz > DANGER_RANGE || dz < -DANGER_RANGE) continue;
+      const mine = u.owner[j] === t.owner;
+      if (!mine && !seen[j]) continue;
       const type = UNIT_TYPES[u.kind[j]];
-      if (!type.armed) continue;
-      const d = Math.hypot(u.x[j] - lx, u.z[j] - lz);
-      if (d > DANGER_RANGE) continue;
+      const d = Math.sqrt(dx * dx + dz * dz);
+      if (!type.armed || d > (mine ? 14 : DANGER_RANGE)) continue;
       const w = (WEIGHT[u.kind[j]] ?? 1) * (0.4 + (0.6 * u.hp[j]) / type.hp);
-      if (u.owner[j] === t.owner) {
-        if (d < 14) own += w;
+      if (mine) {
+        own += w;
         continue;
       }
-      if (!seen[j]) continue;
       sx += u.x[j];
       sz += u.z[j];
       n++;

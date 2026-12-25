@@ -1355,7 +1355,7 @@ export function Hud({ game }: { game: GameActions }) {
       {toast && <div className={`toast panel ${view === 'control' ? 'low' : ''}`}>{toast}</div>}
       <NvgOverlay />
       {!buildOpen && (
-        <div className="comms">
+        <div className={`comms ${view === 'control' ? 'in-control' : ''}`}>
           <TauntRadio />
           <RadioFeed game={game} />
         </div>

@@ -33,6 +33,7 @@ const SKIP = new Set([
   // Worked out again from the map.
   'cover',
   'whizzed',
+  'seedDist',
   'flow',
   'structById',
   'cellHead',
