@@ -688,6 +688,12 @@ export class InputController {
       case 'KeyZ':
         this.game.toggleHoldFire();
         break;
+      case 'KeyK':
+        this.game.toggleHoldPosition();
+        break;
+      case 'KeyJ':
+        this.game.runThere();
+        break;
       case 'KeyY':
         this.game.startOrder('rally');
         break;

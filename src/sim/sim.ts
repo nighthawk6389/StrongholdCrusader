@@ -92,6 +92,8 @@ export type Command =
   /** New units from this building head to (x, z); x < 0 clears it. */
   | { type: 'rally'; owner: number; id: number; x: number; z: number }
   | { type: 'stance'; owner: number; ids: number[]; holdFire: boolean }
+  /** Whoever is on their way somewhere stops bounding and runs the rest. */
+  | { type: 'run'; owner: number; ids: number[] }
   /** Hold position: fight from where you stand (no dashing for cover, flanking or pulling back). */
   | { type: 'holdPosition'; owner: number; ids: number[]; on: boolean }
   | { type: 'attackMove'; owner: number; ids: number[]; x: number; z: number }
@@ -710,6 +712,9 @@ export class Sim {
       case 'stance':
         for (const id of c.ids) if (owned(id)) u.stance[id] = c.holdFire ? STANCE_HOLD_FIRE : 0;
         break;
+      case 'run':
+        this.tactics.runOn(c.ids.filter(owned));
+        break;
       case 'holdPosition':
         this.tactics.setHold(c.ids.filter(owned), c.on);
         break;
@@ -879,7 +884,8 @@ export class Sim {
     });
   }
 
-  private issueMove(ids: number[], tx: number, tz: number, layer: number, kind: OrderKind = 'move', run = false): void {
+  /** Send a group of ground units somewhere, each to a place of their own in a formation. */
+  issueMove(ids: number[], tx: number, tz: number, layer: number, kind: OrderKind = 'move', run = false): void {
     if (ids.length === 0) return;
     const map = this.map;
     const u = this.units;
@@ -1050,6 +1056,7 @@ export class Sim {
       if (r !== Nav.Moving) {
         u.order[i] = Order.Idle;
         u.vx[i] = u.vz[i] = 0;
+        this.tactics.settle(i);
       }
     }
   }

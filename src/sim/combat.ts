@@ -196,6 +196,7 @@ export class Combat {
     // Six seconds of shooting without a scratch on it: the shots aren't getting through. Give up on it
     // for a while and get on with the job rather than plinking at a wall forever.
     const tick = this.sim.tick;
+    this.sim.tactics.seenAt[i] = tick + 1;
     if (this.engaged[i] !== t) {
       this.engaged[i] = t;
       this.engagedAt[i] = tick;
@@ -340,6 +341,7 @@ export class Combat {
     }
     const dist = Math.hypot(u.x[t] - u.x[i], u.z[t] - u.z[i]);
     if (dist <= this.rangeOf(i) && this.los(i, t) && sim.vision.isSeen(u.owner[i], t)) {
+      sim.tactics.seenAt[i] = sim.tick + 1;
       this.autoFire(i, t, sim.tactics.fight(i, t));
       return;
     }
@@ -511,6 +513,7 @@ export class Combat {
       if (Math.hypot(bx - u.x[i], bz - u.z[i]) > 1 && sim.setDestination(i, bx, bz, 0)) return;
     }
     u.order[i] = Order.Idle;
+    sim.tactics.settle(i);
   }
 
   private doAssault(i: number): void {

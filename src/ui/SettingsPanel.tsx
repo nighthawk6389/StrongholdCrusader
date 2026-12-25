@@ -65,6 +65,16 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
           }}
         />
         <Slider label="Music" value={s.music} min={0} max={1} step={0.05} format={pct} onChange={(v) => set({ music: v })} />
+        <div className="set-row">
+          <span className="set-label">Radio chatter</span>
+          <div className="segmented">
+            {(['all', 'important', 'off'] as const).map((r) => (
+              <button key={r} type="button" className={`seg ${s.radio === r ? 'active' : ''}`} onClick={() => set({ radio: r })}>
+                {r === 'all' ? 'All' : r === 'important' ? 'Important only' : 'Off'}
+              </button>
+            ))}
+          </div>
+        </div>
         <h3>Graphics</h3>
         <div className="set-row">
           <span className="set-label">Quality</span>

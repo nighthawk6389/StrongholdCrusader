@@ -81,8 +81,10 @@ export interface Team {
   foeStr: number;
   ownStr: number;
   near: number;
-  /** Tick it last shot at or was shot at by anyone. */
+  /** Tick it last shot at or was shot at by anyone (0 = no contact). */
   contactAt: number;
+  /** Not falling back again before this tick. */
+  nextBack: number;
 }
 
 export interface Squad {
@@ -104,7 +106,6 @@ export interface Squad {
   flankHalf: number;
   flankUntil: number;
   nextFlank: number;
-  nextBack: number;
 }
 
 export interface Platoon {
@@ -235,6 +236,11 @@ export class Tactics {
     return this.fireAt[i] > 0 && this.sim.tick - this.fireAt[i] < UNDER_FIRE;
   }
 
+  /** Has soldier i had somebody to shoot at within the last second? */
+  engaged(i: number): boolean {
+    return this.seenAt[i] > 0 && this.sim.tick - this.seenAt[i] < TICK_RATE;
+  }
+
   // ------------------------------------------------------------------ effects of posture and cover
 
   /** Size of soldier j as a target for a shot from (x, z), against someone standing in the open. */
@@ -243,14 +249,17 @@ export class Tactics {
     if (!this.eligible(j) || u.layer[j] === 1) return 1;
     const p = u.posture[j];
     // From up on a wall you look down on people lying flat.
-    let k = p === Posture.Prone ? (elevated ? 0.85 : 0.6) : p === Posture.Kneel ? (elevated ? 0.95 : 0.82) : 1;
+    let k = p === Posture.Prone ? (elevated ? 0.95 : 0.6) : p === Posture.Kneel ? (elevated ? 1 : 0.82) : 1;
     if (!elevated) k *= 1 - 0.35 * this.cover.from(u.x[j], u.z[j], x, z);
     return k;
   }
 
   /** Aim error multiplier for the way soldier i is holding their weapon. */
   aim(i: number): number {
-    const p = this.sim.units.posture[i];
+    const u = this.sim.units;
+    // Up on a wall the battlement is a gun rest.
+    if (u.layer[i] === 1) return 0.8;
+    const p = u.posture[i];
     return p === Posture.Prone ? 0.78 : p === Posture.Kneel ? 0.88 : 1;
   }
 
@@ -339,11 +348,41 @@ export class Tactics {
   }
 
   setHold(ids: number[], on: boolean): void {
+    const t = ids.map((i) => this.team(i)).find(Boolean);
+    if (t) this.radio.holding(t, on);
     for (const i of ids) {
       this.hold[i] = on ? 1 : 0;
       if (on && (this.leg[i] === Leg.Fight || this.leg[i] === Leg.Post || this.leg[i] === Leg.Flank)) this.leg[i] = Leg.None;
       if (on) this.away[i] = 0;
     }
+  }
+
+  /** Could soldier i be told to run the rest of the way? */
+  canRun(i: number): boolean {
+    const o = this.sim.units.order[i];
+    return this.eligible(i) && (o === Order.Move || o === Order.AttackMove || o === Order.Patrol);
+  }
+
+  isRunning(i: number): boolean {
+    return this.gait[i] === Gait.Run;
+  }
+
+  /** Never mind the cover: whoever of these is on their way runs the rest of it. */
+  runOn(ids: number[]): void {
+    const squads = new Set<Squad>();
+    for (const i of ids) {
+      const s = this.canRun(i) && this.squads.get(this.team(i)?.squad ?? 0);
+      if (s && !s.run) squads.add(s);
+    }
+    for (const s of squads) {
+      s.run = true;
+      this.setGait(s, Gait.Run);
+    }
+    const first = squads.values().next().value;
+    const t = first && this.teams.get(first.teams[0]);
+    if (!t) return;
+    this.act(t.leader, Act.SignalGo);
+    this.radio.ack(t, 'move', '', '', true, false, 1);
   }
 
   afterRestore(): void {
@@ -382,6 +421,7 @@ export class Tactics {
       ownStr: 0,
       near: 999,
       contactAt: 0,
+      nextBack: 0,
     };
     this.teams.set(t.id, t);
     for (const i of members) this.teamOf[i] = t.id;
@@ -653,6 +693,11 @@ export class Tactics {
       second = pair.find((t) => t !== first);
     }
     const i = chief.leader;
+    if (kind === 'back') {
+      this.act(i, Act.Radio);
+      this.radio.fallingBack(chief);
+      return;
+    }
     const home = this.cover.inBase(chief.owner, u.goalX[i], u.goalZ[i]) && this.cover.inBase(chief.owner, u.x[i], u.z[i]);
     const bounding = !run && (!home || chief.near < DANGER_RANGE - 2);
     this.act(i, run ? Act.SignalGo : Act.Radio);
@@ -682,7 +727,6 @@ export class Tactics {
       flankHalf: 0,
       flankUntil: 0,
       nextFlank: this.sim.tick + 2 * TICK_RATE,
-      nextBack: 0,
     };
     for (const t of teams) t.squad = s.id;
     this.squads.set(s.id, s);
@@ -768,8 +812,12 @@ export class Tactics {
       t.ez = sz / n;
     }
     let hot = false;
+    let shot = false;
+    let hp = 0;
     for (const i of t.members) {
-      if (this.underFire(i) || (this.seenAt[i] > 0 && this.sim.tick - this.seenAt[i] < TICK_RATE)) hot = true;
+      hp += u.hp[i] / UNIT_TYPES[u.kind[i]].hp / t.members.length;
+      if (this.underFire(i)) hot = shot = true;
+      else if (n > 0 && this.engaged(i)) hot = true;
     }
     if (hot) {
       const first = t.contactAt === 0;
@@ -777,11 +825,55 @@ export class Tactics {
       if (first) {
         this.act(t.leader, Act.SignalHalt);
         this.radio.contact(t);
-      } else this.radio.needs(t);
+      } else if (!(shot && n >= 3 && foe > own * 2.5 && hp * t.members.length < t.size * 0.6 && this.fallBack(t))) this.radio.needs(t);
     } else if (t.contactAt > 0 && this.sim.tick - t.contactAt > CALM) {
       t.contactAt = 0;
       this.radio.clear(t);
     }
+  }
+
+  /**
+   * Badly outmatched, away from home and with no order to hold: the squad breaks contact and goes back
+   * a dozen tiles toward its own lines, one half at a time. Any order from the player replaces this.
+   */
+  private fallBack(t: Team): boolean {
+    const sim = this.sim;
+    const u = sim.units;
+    if (sim.tick < t.nextBack) return false;
+    const s = this.squads.get(t.squad);
+    const ids: number[] = [];
+    for (const id of s ? s.teams : [t.id]) for (const i of this.teams.get(id)!.members) ids.push(i);
+    for (const i of ids) {
+      const o = u.order[i];
+      if (o !== Order.Idle && o !== Order.AttackMove && o !== Order.Patrol) return false;
+      if (this.hold[i] || u.layer[i] === 1 || this.cover.inBase(t.owner, u.x[i], u.z[i])) return false;
+    }
+    const i = t.leader;
+    let dx = u.x[i] - t.ex;
+    let dz = u.z[i] - t.ez;
+    const d = Math.hypot(dx, dz) || 1;
+    dx /= d;
+    dz /= d;
+    const hq = sim.economy.hqOf(t.owner);
+    if (hq) {
+      const hx = hq.doorX - u.x[i];
+      const hz = hq.doorZ - u.z[i];
+      const h = Math.hypot(hx, hz) || 1;
+      dx += (hx / h) * 0.7;
+      dz += (hz / h) * 0.7;
+      const l = Math.hypot(dx, dz) || 1;
+      dx /= l;
+      dz /= l;
+    }
+    const x = Math.min(Math.max(u.x[i] + dx * 13, 1.5), sim.map.width - 1.5);
+    const z = Math.min(Math.max(u.z[i] + dz * 13, 1.5), sim.map.height - 1.5);
+    if (Math.hypot(x - t.ex, z - t.ez) < d + 5) return false; // cornered: fight it out
+    sim.issueMove(ids, x, z, 0, 'back');
+    for (const id of new Set(ids.map((k) => this.teamOf[k]))) {
+      const other = this.teams.get(id);
+      if (other) other.nextBack = sim.tick + 40 * TICK_RATE;
+    }
+    return true;
   }
 
   /** Path distance soldier i still has to go. */
@@ -1183,7 +1275,6 @@ export class Tactics {
     const sim = this.sim;
     const u = sim.units;
     const tick = sim.tick;
-    this.seenAt[i] = tick + 1;
     const idle = u.order[i] === Order.Idle;
     if (this.eligible(i) && u.layer[i] === 0) {
       if (this.leg[i] === Leg.Fight) {
@@ -1203,7 +1294,6 @@ export class Tactics {
   /** Face the target from a steady position. */
   brace(i: number, t: number): void {
     const u = this.sim.units;
-    this.seenAt[i] = this.sim.tick + 1;
     u.heading[i] = Math.atan2(u.x[t] - u.x[i], u.z[t] - u.z[i]);
   }
 
@@ -1268,7 +1358,7 @@ export class Tactics {
     }
     const l = this.leg[i];
     const shot = this.underFire(i);
-    const engaged = this.seenAt[i] > 0 && tick - this.seenAt[i] < TICK_RATE;
+    const engaged = this.engaged(i);
     // Shot at by someone they can't see: at least get out of the line of fire.
     if (o === Order.Idle && l === Leg.None && shot && !engaged && !this.hold[i] && (this.spotAt[i] === 0 || tick - this.spotAt[i] > 4 * TICK_RATE)) {
       if (this.seekCover(i, this.fireX[i], this.fireZ[i], false)) return;
@@ -1278,16 +1368,41 @@ export class Tactics {
     const p = u.posture[i];
     let want: number = Posture.Stand;
     if (shot || engaged) want = this.lowPosture(i, shot);
-    else if (l === Leg.Cover) want = Posture.Kneel;
+    else if (l === Leg.Cover || (o === Order.Follow && this.watching(i))) want = Posture.Kneel;
     else {
       const last = Math.max(this.fireAt[i], this.seenAt[i]);
       if (last > 0 && tick - last < CALM) want = Math.max(p, Posture.Kneel);
       else if (this.away[i] && o === Order.Idle) this.backToPost(i);
     }
     if (want === p) return;
-    // Getting down is instant; getting up again waits until it has been quiet for a moment.
-    if (want < p && tick - this.postureAt[i] < 1.5 * TICK_RATE) return;
+    // Getting down is instant; getting up again waits until it has been quiet for a moment (longer
+    // where there's nothing friendly around).
+    const wait = o === Order.Idle && !this.cover.inBase(u.owner[i], u.x[i], u.z[i]) ? 6 : 1.5;
+    if (want < p && tick - this.postureAt[i] < wait * TICK_RATE) return;
     this.setPosture(i, want);
+  }
+
+  /** The order is done: kneel and look around first if this isn't home ground. */
+  settle(i: number): void {
+    const u = this.sim.units;
+    this.leg[i] = Leg.None;
+    if (this.gait[i] === Gait.Bound && u.layer[i] === 0 && this.eligible(i) && !this.cover.inBase(u.owner[i], u.x[i], u.z[i])) {
+      this.setPosture(i, Posture.Kneel);
+    }
+  }
+
+  /** Follower of a possessed soldier: while they stand still, everyone kneels and takes a sector. */
+  private watching(i: number): boolean {
+    const u = this.sim.units;
+    const l = u.leader[i];
+    if (l < 0 || Math.abs(u.vx[l]) + Math.abs(u.vz[l]) > 0.1 || Math.abs(u.vx[i]) + Math.abs(u.vz[i]) > 0.1) return false;
+    if (this.cover.inBase(u.owner[i], u.x[i], u.z[i]) && !this.underFire(l)) return false;
+    if (u.target[i] < 0) {
+      const t = this.team(i);
+      const k = t ? t.members.indexOf(i) : 0;
+      u.heading[i] = turnToward(u.heading[i], u.heading[l] + SECTOR[(k + 1) % SECTOR.length] * 1.6, 0.8);
+    }
+    return true;
   }
 
   private lowPosture(i: number, shot: boolean): number {
@@ -1360,6 +1475,7 @@ export class Tactics {
     const tick = this.sim.tick;
     if (tick < s.nextFlank || tick < s.flankUntil) return;
     const base = this.teams.get(s.teams[0])!;
+    if (base.contactAt === 0) return;
     s.nextFlank = tick + 2 * TICK_RATE;
     if (near < 6 || near > 18 || base.foes < 2 || base.high * 2 > base.foes || base.ownStr < base.foeStr * 0.8) return;
     // Nobody walks round a wall: only in the open field.
