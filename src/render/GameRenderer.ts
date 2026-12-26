@@ -5,7 +5,10 @@ import { getSettings } from '../game/settings';
 import { DayNight } from './daynight';
 import { floodSteps, LightRig, type LightNeed } from './lights';
 import { ShaderGate } from './gate';
+import { gunOf, KNEEL_CLIMB } from '../sim/guns';
+import { Posture } from '../sim/units';
 import { ViewCones } from './cones';
+import { Rounds } from './rounds';
 import { RopeRenderer } from './ropes';
 import { isWeak, noGraphicsCard } from './device';
 import { Governor, stepFor, STEPS } from './governor';
@@ -85,6 +88,8 @@ export class GameRenderer {
   readonly ropes: RopeRenderer;
   /** Enemies' fields of view, shown while special forces are selected or under control. */
   readonly cones: ViewCones;
+  /** Shots, spread out into the rounds they stand for. */
+  readonly rounds = new Rounds((i) => this.sim.units.kind[i]);
   readonly fx: Fx;
   readonly dayNight: DayNight;
   readonly terrain: THREE.Mesh;
@@ -169,7 +174,7 @@ export class GameRenderer {
     this.scene.add(this.ropes.group);
     this.cones = new ViewCones(sim);
     this.scene.add(this.cones.mesh);
-    this.fx = new Fx(sim.map, quality.name === 'low');
+    this.fx = new Fx(sim.map, (i) => sim.units.kind[i], quality.name === 'low');
     this.scene.add(this.fx.group);
     this.dayNight = new DayNight(this.scene, this.structures, quality.shadows);
 
@@ -294,10 +299,12 @@ export class GameRenderer {
 
   private draw(f: FrameState): void {
     this.gate.begin();
+    const events = this.rounds.take(f.events, f.gameDt ?? f.dt);
+    this.recoil(events, f);
     this.structures.handle(f.events);
     for (const e of f.events) if (e.type === 'treeFelled') this.trees.fell(e.index);
     const cs = f.controlledStruct >= 0 ? this.sim.structureById(f.controlledStruct) : undefined;
-    this.fx.handle(this.closeUp?.adjust(f.events) ?? f.events, f.controlled, cs ? { x: cs.tx + cs.w / 2, z: cs.tz + cs.h / 2 } : null);
+    this.fx.handle(this.closeUp?.adjust(events) ?? events, f.controlled, cs ? { x: cs.tx + cs.w / 2, z: cs.tz + cs.h / 2 } : null);
     const gdt = f.gameDt ?? f.dt;
     this.fx.update(f.dt, gdt, this.camera);
     this.ambientFx(gdt);
@@ -503,6 +510,35 @@ export class GameRenderer {
       this.ground.wearAt(u.x[i], u.z[i], (t.vehicle ? 0.05 : 0.014) * k);
     }
     this.ground.update(ticks * 0.05, sim.structures);
+  }
+
+  /** Your own rounds throw the view about. */
+  private recoil(events: readonly SimEvent[], f: FrameState): void {
+    for (const e of events) {
+      if (e.type !== 'shot' || !e.byHand || e.quiet) continue;
+      if (f.controlled >= 0 ? e.unit !== f.controlled : f.controlledStruct < 0 || e.unit !== -1) continue;
+      const gun = gunOf(e.unit < 0 ? -1 : this.sim.units.kind[e.unit]);
+      if (!gun) continue;
+      const low = e.unit >= 0 && this.sim.units.posture[e.unit] === Posture.Kneel ? KNEEL_CLIMB : 1;
+      // (Fingers can't pull down as well as a mouse can; a scope makes the same jump look bigger.)
+      const zoom = this.ots.aiming && e.unit >= 0 ? Math.sqrt(UNIT_TYPES[this.sim.units.kind[e.unit]].zoom / 1.6) : 1;
+      const k = (low * (this.ots.aiming ? 0.85 : 1) * (this.touch ? 0.6 : 1)) / zoom;
+      this.burstCount = performance.now() - this.lastKick < 220 ? this.burstCount + 1 : 0;
+      this.lastKick = performance.now();
+      // The first round jumps the most; then the gun wanders, slowly from side to side.
+      const first = this.burstCount === 0 ? 1.35 : 1;
+      const wander = Math.sin(this.burstCount * 0.55 + e.unit) * 0.6 + (Math.random() - 0.5) * 1.4;
+      this.ots.kick(gun.climb * k * first * (0.85 + Math.random() * 0.3), gun.sway * k * wander, Math.min(0.09, gun.climb * 3.2));
+    }
+    this.ots.recover(f.dt);
+  }
+  private burstCount = 0;
+  private lastKick = 0;
+  private readonly touch = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
+
+  /** How far from the crosshair a stray round could land, in pixels on screen. */
+  spreadPixels(sigma: number, height: number): number {
+    return (Math.tan(sigma) / Math.tan((this.camera.fov * Math.PI) / 360)) * (height / 2);
   }
 
   /** The ray through the crosshair (screen centre): camera position plus yaw/pitch. */

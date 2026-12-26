@@ -5,6 +5,9 @@
  * day/night pad with a combat pulse.
  */
 
+import type { GunSound } from '../sim/guns';
+import { GunBank } from './guns';
+
 export interface Listener {
   x: number;
   z: number;
@@ -16,10 +19,6 @@ export interface Listener {
 }
 
 export type SoundKind =
-  | 'rifle'
-  | 'silenced'
-  | 'mg'
-  | 'heavy'
   | 'explosion'
   | 'bigExplosion'
   | 'mortar'
@@ -40,7 +39,15 @@ export type SoundKind =
   | 'cloth'
   | 'snap'
   | 'shout'
-  | 'mutter';
+  | 'mutter'
+  | 'whiz'
+  | 'hitTick'
+  | 'headTick'
+  | 'magOut'
+  | 'magIn'
+  | 'bolt'
+  | 'pump'
+  | 'dry';
 
 interface Voice {
   end: number;
@@ -48,7 +55,7 @@ interface Voice {
 
 const MAX_VOICES = 28;
 /** Minimum gap between two sounds of the same kind (ms): a firefight shouldn't be a wall of noise. */
-const MIN_GAP: Partial<Record<SoundKind, number>> = { rifle: 22, silenced: 30, mg: 18, heavy: 60, explosion: 50, mortar: 60, whistle: 120, build: 60, squelch: 900, squelchUrgent: 500, shout: 260, mutter: 400 };
+const MIN_GAP: Partial<Record<SoundKind, number>> = { explosion: 50, mortar: 60, whistle: 120, build: 60, squelch: 900, squelchUrgent: 500, shout: 260, mutter: 400, whiz: 45, hitTick: 40, dry: 150 };
 
 export class AudioEngine {
   private ctx: AudioContext | null = null;
@@ -58,6 +65,10 @@ export class AudioEngine {
   private noise!: AudioBuffer;
   private voices: Voice[] = [];
   private last = new Map<SoundKind, number>();
+  private guns: GunBank | null = null;
+  /** Who fired last and when, so that a burst keeps an even beat and only its last echo is left ringing. */
+  private lastRound = new Map<number, { at: number; echo: GainNode; vol: number }>();
+  private gunVoices: number[] = [];
   private music: MusicDirector | null = null;
   private volumes = { master: 0.8, sfx: 0.9, music: 0.5 };
   /** 0..1: how much fighting there is near you lately (drives the combat music layer). */
@@ -86,7 +97,16 @@ export class AudioEngine {
     this.master = ctx.createGain();
     this.master.connect(ctx.destination);
     this.sfxBus = ctx.createGain();
-    this.sfxBus.connect(this.master);
+    // A dozen guns at once shouldn't tear the speakers: loud moments are pressed down together.
+    const press = ctx.createDynamicsCompressor();
+    press.threshold.value = -16;
+    press.knee.value = 10;
+    press.ratio.value = 5;
+    press.attack.value = 0.002;
+    press.release.value = 0.14;
+    this.sfxBus.connect(press).connect(this.master);
+    this.guns = new GunBank(ctx);
+    this.guns.warm();
     this.musicBus = ctx.createGain();
     this.musicBus.connect(this.master);
     // One second of white noise, reused by every noisy sound.
@@ -172,25 +192,110 @@ export class AudioEngine {
     return true;
   }
 
+  /**
+   * Gunfire: one round for each of `offsets` (seconds from now), `every` apart, and one echo at the end. `who` tells
+   * shooters apart; `mine`: the gun in your own hands, close to the ear and never left out.
+   */
+  gun(sound: GunSound, at: { x: number; z: number }, listener: Listener, offsets: readonly number[], every: number, who: number, mine: boolean): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.guns || ctx.state !== 'running' || !offsets.length) return;
+    const now = ctx.currentTime;
+    const dx = at.x - listener.x;
+    const dz = at.z - listener.z;
+    const d = mine ? 0 : Math.hypot(dx, dz);
+    const loud = sound === 'suppressed' ? 0.45 : 1.7;
+    const reach = listener.range * loud;
+    const vol = (mine ? 0.62 : 0.55) / (1 + (d / reach) ** 2);
+    if (vol < 0.02) return;
+    this.gunVoices = this.gunVoices.filter((t) => t > now);
+    const crowded = this.gunVoices.length > (mine ? 60 : vol > 0.2 ? 34 : 18);
+    if (crowded && !mine) return;
+    // Sound takes its time over long distances, and only the dull part of it arrives.
+    const travel = Math.min(0.25, d * 0.0045);
+    const far = d > reach * 0.9;
+
+    const bus = ctx.createGain();
+    bus.gain.value = vol;
+    let node: AudioNode = bus;
+    const pan = Math.max(-1, Math.min(1, (dx * listener.rx + dz * listener.rz) / (listener.range * 1.4)));
+    if (!mine && Math.abs(pan) > 0.02 && ctx.createStereoPanner) {
+      const p = ctx.createStereoPanner();
+      p.pan.value = pan;
+      bus.connect(p);
+      node = p;
+    }
+    node.connect(this.sfxBus);
+
+    const before = this.lastRound.get(who);
+    let when = now + travel + offsets[0];
+    // The picture stutters a little from frame to frame; the ear would notice, so a held trigger keeps its beat.
+    if (before && every > 0 && Math.abs(before.at + every - when) < 0.05 && before.at + every > now) when = before.at + every;
+    const start = when - offsets[0];
+    let end = when;
+    for (const o of offsets) {
+      const t = start + o;
+      const src = ctx.createBufferSource();
+      src.buffer = this.guns.take(sound, far).body;
+      src.playbackRate.value = 0.97 + Math.random() * 0.06;
+      src.connect(bus);
+      src.start(t);
+      end = t + src.buffer.duration;
+      this.gunVoices.push(end);
+    }
+    const last = start + offsets[offsets.length - 1];
+    if (before && last - before.at < 0.4) before.echo.gain.setTargetAtTime(0.12, when, 0.02);
+    const echo = ctx.createGain();
+    const ring = ctx.createBufferSource();
+    ring.buffer = this.guns.take(sound, far).echo;
+    ring.playbackRate.value = 0.95 + Math.random() * 0.1;
+    ring.connect(echo).connect(bus);
+    ring.start(last + 0.01);
+    end = Math.max(end, last + ring.buffer.duration + 0.05);
+    this.gunVoices.push(last + 0.3);
+    this.lastRound.set(who, { at: last, echo, vol });
+    if (this.lastRound.size > 80) for (const [k, v] of this.lastRound) if (v.at < now - 2) this.lastRound.delete(k);
+    ring.onended = () => {
+      node.disconnect();
+      bus.disconnect();
+    };
+  }
+
   // ------------------------------------------------------------------ recipes
 
   private synth(kind: SoundKind, out: GainNode, t: number, extra: number): number {
     switch (kind) {
-      case 'rifle':
-        this.burst(out, t, 2200, 0.9, 0.09, 0.5);
-        this.tone(out, t, 'sine', 160, 60, 0.07, 0.35);
-        return 0.15;
-      case 'silenced':
-        this.burst(out, t, 3800, 1.4, 0.05, 0.18);
-        return 0.08;
-      case 'mg':
-        this.burst(out, t, 1700, 0.8, 0.07, 0.42);
-        this.tone(out, t, 'sine', 130, 55, 0.06, 0.3);
+      case 'whiz':
+        // A round going past your head: the snap, then the air closing behind it.
+        this.burst(out, t, 5200, 0.8, 0.018, 0.9, 'highpass');
+        this.sweepBand(out, t + 0.012, 3400, 1300, 0.13, 0.22);
+        return 0.2;
+      case 'hitTick':
+        this.burst(out, t, 1500, 2.5, 0.03, 0.35);
+        return 0.05;
+      case 'headTick':
+        this.burst(out, t, 1300, 2, 0.03, 0.35);
+        this.tone(out, t, 'triangle', 2100, 1900, 0.09, 0.2);
         return 0.12;
-      case 'heavy':
-        this.burst(out, t, 700, 0.6, 0.45, 0.7, 'lowpass');
-        this.tone(out, t, 'sine', 110, 32, 0.4, 0.8);
-        return 0.6;
+      case 'magOut':
+        this.clack(out, t, 1700, 0.3);
+        this.sweepBand(out, t + 0.05, 900, 500, 0.12, 0.1);
+        return 0.25;
+      case 'magIn':
+        this.clack(out, t, 1300, 0.32);
+        this.clack(out, t + 0.07, 2100, 0.36);
+        return 0.2;
+      case 'bolt':
+        this.clack(out, t, 2300, 0.3);
+        this.clack(out, t + 0.11, 1900, 0.4);
+        return 0.25;
+      case 'pump':
+        this.sweepBand(out, t, 1100, 700, 0.09, 0.14);
+        this.clack(out, t + 0.07, 1500, 0.42);
+        this.clack(out, t + 0.21, 1800, 0.46);
+        return 0.35;
+      case 'dry':
+        this.clack(out, t, 2700, 0.22);
+        return 0.06;
       case 'explosion':
         this.sweep(out, t, 1800, 160, 1.0, 0.85);
         this.tone(out, t, 'sine', 75, 28, 0.7, 0.9);
@@ -298,6 +403,12 @@ export class AudioEngine {
         [392, 349, 311, 262].forEach((f, k) => this.tone(out, t + k * 0.22, 'triangle', f, f * 0.98, k === 3 ? 1.1 : 0.25, 0.32));
         return 1.9;
     }
+  }
+
+  /** Two pieces of steel meeting. */
+  private clack(out: AudioNode, t: number, freq: number, peak: number): void {
+    this.burst(out, t, freq * 1.6, 1.2, 0.022, peak);
+    for (const k of [1, 1.53, 2.31]) this.tone(out, t, 'triangle', freq * k, freq * k * 0.98, 0.028 / k, peak * 0.22);
   }
 
   /** Filtered noise with a fast attack and an exponential decay. */

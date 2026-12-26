@@ -13,6 +13,8 @@ import { DRONE_COST } from '../sim/drones';
 import { CONTRACTS } from '../sim/contracts';
 import { audio, type Listener } from '../audio/AudioEngine';
 import { DIR_X, DIR_Z } from '../sim/flowfield';
+import { gunOf } from '../sim/guns';
+import type { ShotEvent } from '../render/rounds';
 import { LeaderTags } from './leaderTags';
 import { Overheads } from './overheads';
 import { RadioLog, openCalls } from './radioLog';
@@ -103,6 +105,7 @@ export interface GameActions {
   plantCharge(): void;
   use(): void;
   toggleCrouch(): void;
+  toggleFireMode(): void;
   toggleNvg(): void;
   toggleSlowMo(): void;
   flareAtCrosshair(): void;
@@ -280,6 +283,7 @@ export class Game implements GameActions {
     this.input = new InputController(canvas, overlay, this);
     this.leaderTags = new LeaderTags(overlay);
     this.overheads = new Overheads(overlay);
+    this.renderer.rounds.heard = (e, offsets, every) => this.hearGun(e, offsets, every);
 
     const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
     let seenHelp = false;
@@ -516,6 +520,10 @@ export class Game implements GameActions {
     const rs = this.selectedStructure >= 0 ? this.sim.structureById(this.selectedStructure) : undefined;
     this.renderer.setRallyMarker(rs && rs.owner === this.player && rs.rallyX !== undefined && rs.rallyZ !== undefined ? { x: rs.rallyX, z: rs.rallyZ } : null);
     const gameDt = this.paused || this.sim.result ? 0 : dt * this.speed * (this.slowMo && (this.controlled >= 0 || this.controlledStruct >= 0) ? 0.5 : 1);
+    if (this.controlled >= 0 || this.controlledStruct >= 0) {
+      this.hearReload();
+      this.keepSights();
+    }
     this.renderer.render(this.view(this.paused ? 1 : this.acc / TICK_SEC, dt, gameDt, events));
 
     this.overheads.update(this.sim, this.player, this.renderer, this.paused ? 1 : this.acc / TICK_SEC, gameDt, this.controlled);
@@ -736,6 +744,8 @@ export class Game implements GameActions {
       nvgOn: this.renderer.nvgEnabled,
       scope: false,
       use: null,
+      gun: null,
+      fireMode: null,
       roped: false,
       crouched: false,
       stealth: null,
@@ -768,6 +778,8 @@ export class Game implements GameActions {
         nvgAvailable: t.nightVision >= 0.8,
         scope: t.zoom >= 3,
         use: this.sim.offer(c),
+        gun: gunOf(u.kind[c])?.name ?? null,
+        fireMode: gunOf(u.kind[c])?.auto ? (this.input.single ? 'single' : 'auto') : null,
         roped: this.sim.ropes.busy(c),
         crouched: this.input.crouched && !t.fly && !t.vehicle,
         stealth: this.stealthInfo(c),
@@ -791,6 +803,77 @@ export class Game implements GameActions {
       crewed: spec ? this.sim.combat.crewed(s) : true,
     };
   }
+
+  /** A gun goes off somewhere: one round for each of `offsets` (seconds of game time from now). */
+  private hearGun(e: ShotEvent, offsets: number[], every: number): void {
+    if (!audio.ready) return;
+    const gun = gunOf(e.unit < 0 ? -1 : this.sim.units.kind[e.unit]);
+    if (!gun) return;
+    const L = this.listener();
+    const mine = !!e.byHand;
+    const pace = this.speed * (this.slowMo && (this.controlled >= 0 || this.controlledStruct >= 0) ? 0.5 : 1);
+    // Gun towers have no soldier to go by: tell them apart by where they stand.
+    const who = e.unit >= 0 ? e.unit : -1 - Math.floor(e.fromX) * 1000 - Math.floor(e.fromZ);
+    audio.gun(gun.sound, { x: e.fromX, z: e.fromZ }, L, pace === 1 ? offsets : offsets.map((o) => o / pace), every / pace, who, mine);
+    if (mine && (gun.sound === 'bolt' || gun.sound === 'shotgun') && this.sim.units.ammo[e.unit] > 0) window.setTimeout(() => audio.play(gun.sound === 'bolt' ? 'bolt' : 'pump', undefined, undefined, 0.5), 330 / pace);
+    // Close past your ear.
+    if (!mine && this.controlled >= 0 && e.target !== this.controlled) {
+      const u = this.sim.units;
+      const [px, pz] = [u.x[this.controlled], u.z[this.controlled]];
+      const len = Math.max(0.1, Math.hypot(e.toX - e.fromX, e.toZ - e.fromZ));
+      const [dx, dz] = [(e.toX - e.fromX) / len, (e.toZ - e.fromZ) / len];
+      const t = (px - e.fromX) * dx + (pz - e.fromZ) * dz;
+      if (t < 1.5 || t > len + 3) return;
+      const [nx, nz] = [e.fromX + dx * t, e.fromZ + dz * t];
+      if (Math.hypot(nx - px, nz - pz) < 1.5) audio.play('whiz', { x: nx, z: nz }, { ...L, range: 3 }, 0.5);
+    }
+  }
+
+  /** Handling the gun yourself: a magazine out, another in, the bolt; and the trigger on an empty chamber. */
+  private hearReload(): void {
+    const u = this.sim.units;
+    const c = this.controlled;
+    const s = this.controlledStruct >= 0 ? this.sim.structureById(this.controlledStruct) : undefined;
+    const total = c >= 0 ? UNIT_TYPES[u.kind[c]].reloadSec * this.sim.service.quick(c) : s ? (STRUCTURE_DEFS[s.kind].turret?.reloadSec ?? 0) : 0;
+    const left = c >= 0 ? u.reload[c] : (s?.reload ?? 0);
+    const done = left > 0 && total > 0 ? 1 - left / total : 0;
+    const at = left > 0 ? (done > 0.86 ? 3 : done > 0.55 ? 2 : 1) : 0;
+    if (at === this.reloadStep) return;
+    if (audio.ready && at > this.reloadStep) audio.play(at === 1 ? 'magOut' : at === 2 ? 'magIn' : 'bolt', undefined, undefined, 0.5);
+    this.reloadStep = at;
+  }
+  private reloadStep = 0;
+
+  toggleFireMode(): void {
+    const c = this.controlled;
+    if (c < 0 || !gunOf(this.sim.units.kind[c])?.auto) return;
+    this.input.single = !this.input.single;
+    audio.play('dry');
+    this.pushHud();
+  }
+
+  /** The crosshair opens and closes with how far a round could stray, and the ammunition counts down as you fire. */
+  private keepSights(): void {
+    const c = this.controlled;
+    const u = this.sim.units;
+    let sigma = 0;
+    if (c >= 0 && gunOf(u.kind[c])) sigma = this.sim.combat.handSpread(c, this.renderer.ots.aiming, Math.hypot(u.vx[c], u.vz[c]) > 0.2);
+    else if (this.controlledStruct >= 0) sigma = 0.028;
+    const gap = sigma > 0 ? Math.min(70, Math.max(3, this.renderer.spreadPixels(sigma, window.innerHeight))) : 4;
+    this.sightGap += (gap - this.sightGap) * 0.35;
+    const g = `${this.sightGap.toFixed(1)}px`;
+    if (g !== this.sightSet) document.documentElement.style.setProperty('--gap', (this.sightSet = g));
+    const ammo = c >= 0 ? u.ammo[c] : (this.sim.structureById(this.controlledStruct)?.ammo ?? 0);
+    if (ammo === this.ammoShown || performance.now() - this.ammoAt < 70) return;
+    this.ammoShown = ammo;
+    this.ammoAt = performance.now();
+    const h = useHud.getState().control;
+    if (h) setHud({ control: { ...h, ammo } });
+  }
+  private sightGap = 6;
+  private sightSet = '';
+  private ammoShown = -1;
+  private ammoAt = 0;
 
   /** How well hidden a special forces soldier under direct control is. */
   private stealthInfo(c: number): HudControl['stealth'] {
@@ -944,14 +1027,11 @@ export class Game implements GameActions {
     const lines = this.overheads.hear(this.sim, events, this.player, L.x, L.z);
     if (!audio.ready) return;
     for (const l of lines) audio.play(l.loud ? 'shout' : 'mutter', l, L, 0.6);
-    const u = this.sim.units;
     const base = this.basePos;
     for (const e of events) {
       switch (e.type) {
         case 'shot': {
-          const t = e.unit >= 0 ? UNIT_TYPES[u.kind[e.unit]] : null;
-          const kind = !t ? 'mg' : t.silenced ? 'silenced' : t.ap || t.splash > 0.6 ? 'heavy' : t.mag >= 100 ? 'mg' : 'rifle';
-          audio.play(kind, { x: e.fromX, z: e.fromZ }, L, 0.55);
+          // (The guns themselves are heard round by round: see hearGun.)
           if (Math.hypot(e.fromX - base.x, e.fromZ - base.z) < 45 || Math.hypot(e.fromX - L.x, e.fromZ - L.z) < L.range * 2) {
             audio.intensity = Math.min(1, audio.intensity + 0.02);
           }
@@ -1111,6 +1191,7 @@ export class Game implements GameActions {
     if (mine && e.hit && e.target !== undefined && e.target >= 0) {
       this.lastHit = { unit: e.target, at: performance.now() };
       setHud({ hitMarker: { kind: e.head ? 'head' : 'hit', t: performance.now() } });
+      audio.play(e.head ? 'headTick' : 'hitTick', undefined, undefined, 0.6);
     }
     if (this.controlled >= 0 && e.hit && e.target === this.controlled) {
       const u = this.sim.units;

@@ -1,4 +1,5 @@
 import { TICK_RATE, TICK_SEC } from './clock';
+import { gunOf, KNEEL_SPREAD, TOWER_GUN, type Gun } from './guns';
 import { Block } from './map';
 import { Nav, turnToward, wrapAngle, type Sim } from './sim';
 import { STRUCTURE_DEFS, structureTop, upgradeMul, type MortarSpec, type Structure } from './structures';
@@ -67,6 +68,9 @@ export interface AimedShot {
   nearX: number;
   nearZ: number;
   nearR: number;
+    /** Seconds into the tick, and whether it's one of a load of shot after the first. */
+    lag: number;
+    quiet: boolean;
 }
 
 export interface AimedResult {
@@ -135,7 +139,8 @@ export class Combat {
       if (!u.alive[i]) continue;
       if (u.suppressed[i] > 0) u.suppressed[i] = Math.max(0, u.suppressed[i] - TICK_SEC / this.sim.service.cool(i));
       const type = UNIT_TYPES[u.kind[i]];
-      if (u.bloom[i] > 0) u.bloom[i] = Math.max(0, u.bloom[i] - 0.09 * TICK_SEC);
+      // The aim comes back once you let go of the trigger.
+      if (u.bloom[i] > 0 && sim.tick - u.lastShot[i] > 3) u.bloom[i] = Math.max(0, u.bloom[i] - 0.09 * TICK_SEC);
       if (u.reload[i] > 0) {
         u.reload[i] -= TICK_SEC;
         if (u.reload[i] <= 0) {
@@ -356,7 +361,13 @@ export class Combat {
       const cover = u.layer[t] === 1 ? 0.5 : 1;
       u.suppressed[t] = Math.max(u.suppressed[t], suppress * (hit === t ? 1 : 0.6) * cover);
     }
-    const cd = type.autoCooldown + this.sim.rng.int(type.autoJitter + 1);
+    let cd = type.autoCooldown + this.sim.rng.int(type.autoJitter + 1);
+    // Belt-fed guns go off in long bursts with a breather between them (on average as often as the numbers say).
+    const gun = gunOf(u.kind[i]);
+    if (gun && gun.string > 1) {
+      u.string[i] = (u.string[i] + 1) % gun.string;
+      cd = u.string[i] ? gun.beat : Math.max(gun.beat, cd + (gun.string - 1) * (type.autoCooldown + type.autoJitter / 2 - gun.beat));
+    }
     u.cooldown[i] = Math.min(255, Math.round(cd * (sup ? 1.5 : 1) * this.sim.service.quick(i)));
   }
 
@@ -910,7 +921,7 @@ export class Combat {
       head = false;
     }
 
-    this.bang(o.shooter, o.owner, o.mx, o.mz);
+    if (!o.quiet) this.bang(o.shooter, o.owner, o.mx, o.mz);
     if (o.shooter >= 0) u.lastShot[o.shooter] = sim.tick;
     const x = ex + dx * hitT;
     const y = ey + dy * hitT;
@@ -928,6 +939,9 @@ export class Combat {
       hit: hit >= 0,
       target: hit,
       head,
+      lag: o.lag,
+      quiet: o.quiet || undefined,
+      byHand: true,
     });
     for (let k = Math.min(whizzed, 16) - 1; k >= 0; k--) {
       const j = this.whizzed[k];
@@ -961,7 +975,7 @@ export class Combat {
     const sim = this.sim;
     const u = sim.units;
     const t = UNIT_TYPES[u.kind[i]];
-    if (t.mag === 0 || u.cooldown[i] > 0 || u.reload[i] > 0 || u.plantTimer[i] > 0) return;
+    if (t.mag === 0 || (t.artillery && u.cooldown[i] > 0) || u.reload[i] > 0 || u.plantTimer[i] > 0) return;
     if (t.artillery) {
       if (u.deploy[i] < 1) return;
       const base0 = sim.map.heightAt(u.x[i], u.z[i]);
@@ -982,9 +996,54 @@ export class Combat {
       u.reload[i] = t.reloadSec * this.sim.service.quick(i);
       return;
     }
-    const sigma = (t.spread * (c.aim ? 0.12 : 0.6) + (moving ? 0.015 : 0) + u.bloom[i] + (u.suppressed[i] > 0 ? 0.02 : 0)) * sim.service.steady(i);
-    const yaw = c.yaw + (sim.rng.next() - 0.5) * 2 * sigma;
-    const pitch = (c.pitch ?? 0) + (sim.rng.next() - 0.5) * 2 * sigma;
+    const gun = gunOf(u.kind[i]);
+    if (!gun || (c.single && gun.auto && u.trigger[i])) return;
+    // The gun cycles faster than the clock ticks: a round goes off at its own moment within this tick.
+    const every = (TICK_RATE * 60) / gun.rpm;
+    while (u.wait[i] < 1 && u.ammo[i] > 0) {
+      const lag = u.wait[i];
+      u.wait[i] += every;
+      this.round(i, c, moving, gun, lag * TICK_SEC);
+      if (c.single && gun.auto) break;
+    }
+    if (u.ammo[i] === 0) u.reload[i] = t.reloadSec * this.sim.service.quick(i);
+  }
+
+  /** How far off the crosshair a round fired by hand can go (radians). */
+  handSpread(i: number, aim: boolean, moving: boolean): number {
+    const { units: u, service } = this.sim;
+    const t = UNIT_TYPES[u.kind[i]];
+    const low = u.posture[i] === Posture.Kneel && !moving ? KNEEL_SPREAD : 1;
+    return ((t.spread * (aim ? 0.12 : 0.6) + u.bloom[i]) * low + (moving ? 0.015 : 0) + (u.suppressed[i] > 0 ? 0.02 : 0)) * service.steady(i);
+  }
+
+  /** One round from a gun fired by hand. */
+  private round(i: number, c: ControlAim, moving: boolean, gun: Gun, lag: number): void {
+    const sim = this.sim;
+    const u = sim.units;
+    const t = UNIT_TYPES[u.kind[i]];
+    const sigma = this.handSpread(i, c.aim, moving);
+    // Shot spreads by itself, however well it's aimed.
+    const pattern = gun.pellets > 1 ? t.spread * 0.75 : 0;
+    const yaw0 = c.yaw + (sim.rng.next() - 0.5) * 2 * (pattern ? Math.min(sigma, 0.02) : sigma);
+    const pitch0 = (c.pitch ?? 0) + (sim.rng.next() - 0.5) * 2 * (pattern ? Math.min(sigma, 0.02) : sigma);
+    for (let p = 0; p < gun.pellets; p++) this.pellet(i, c, yaw0, pitch0, pattern, lag, p > 0);
+    u.ammo[i]--;
+    u.bloom[i] = Math.min(gun.bloomMax, u.bloom[i] + gun.bloom);
+  }
+
+  private pellet(i: number, c: ControlAim, yaw0: number, pitch0: number, pattern: number, lag: number, quiet: boolean): void {
+    const sim = this.sim;
+    const u = sim.units;
+    const t = UNIT_TYPES[u.kind[i]];
+    let yaw = yaw0;
+    let pitch = pitch0;
+    if (pattern) {
+      const a = sim.rng.next() * Math.PI * 2;
+      const r = Math.sqrt(sim.rng.next()) * pattern;
+      yaw += Math.cos(a) * r;
+      pitch += Math.sin(a) * r;
+    }
     const base = sim.map.heightAt(u.x[i], u.z[i]) + u.elev[i];
     // Without camera data, aim from chest height (a level shot hits a standing man).
     const eye = this.eyeFor(u.x[i], base + 0.8, u.z[i], c);
@@ -1010,11 +1069,9 @@ export class Combat {
       nearX: u.x[i],
       nearZ: u.z[i],
       nearR: u.layer[i] === 1 ? 1.1 : 0,
+      lag,
+      quiet,
     });
-    u.ammo[i]--;
-    u.cooldown[i] = t.cooldown;
-    u.bloom[i] = Math.min(0.05, u.bloom[i] + (t.mag >= 100 ? 0.004 : 0.008));
-    if (u.ammo[i] === 0) u.reload[i] = t.reloadSec * this.sim.service.quick(i);
   }
 
   /** Start a reload if the magazine isn't full. */
@@ -1170,6 +1227,7 @@ export class Combat {
       const spec = STRUCTURE_DEFS[s.kind].turret;
       if (!spec) continue;
       if (s.cooldown > 0) s.cooldown--;
+      if (s.wait > 0) s.wait = Math.max(0, s.wait - 1);
       if (s.reload > 0) {
         s.reload -= TICK_SEC;
         if (s.reload <= 0) {
@@ -1200,7 +1258,9 @@ export class Combat {
       const hit = this.fireFrom(-1, s.owner, m.x, m.z, m.y, true, s.aim + (sim.rng.next() - 0.5) * 2 * spread, range + 2, spec.autoDamage, false, 0);
       const cover = u.layer[t] === 1 ? 0.5 : 1;
       u.suppressed[t] = Math.max(u.suppressed[t], spec.suppress * (hit === t ? 1 : 0.6) * cover);
-      s.cooldown = spec.autoCooldown;
+      // (Long bursts, on average as often as the numbers say.)
+      s.string = ((s.string ?? 0) + 1) % TOWER_GUN.string;
+      s.cooldown = s.string ? TOWER_GUN.beat - 1 : spec.autoCooldown + (TOWER_GUN.string - 1) * (spec.autoCooldown - TOWER_GUN.beat + 1);
     }
   }
 
@@ -1238,14 +1298,24 @@ export class Combat {
 
   /** Hand-aimed burst from a gun tower (needs a soldier up top). */
   turretFire(s: Structure, c: ControlAim): void {
-    const sim = this.sim;
     const spec = STRUCTURE_DEFS[s.kind].turret;
-    if (!spec || s.cooldown > 0 || s.reload > 0) return;
+    if (!spec || s.reload > 0) return;
     if (!this.crewed(s)) return;
     if (s.ammo === 0) {
       s.reload = spec.reloadSec;
       return;
     }
+    while ((s.wait ?? 0) < 1 && s.ammo > 0) {
+      const lag = (s.wait ?? 0) * TICK_SEC;
+      s.wait = (s.wait ?? 0) + (TICK_RATE * 60) / TOWER_GUN.rpm;
+      this.turretRound(s, c, lag);
+    }
+    if (s.ammo === 0) s.reload = spec.reloadSec;
+  }
+
+  private turretRound(s: Structure, c: ControlAim, lag: number): void {
+    const sim = this.sim;
+    const spec = STRUCTURE_DEFS[s.kind].turret!;
     const sigma = spec.spread * (c.aim ? 0.15 : 0.35);
     const yaw = c.yaw + (sim.rng.next() - 0.5) * 2 * sigma;
     const pitch = (c.pitch ?? 0) + (sim.rng.next() - 0.5) * 2 * sigma;
@@ -1273,10 +1343,10 @@ export class Combat {
       nearX: s.tx + s.w / 2,
       nearZ: s.tz + s.h / 2,
       nearR: 1.6,
+      lag,
+      quiet: false,
     });
     s.ammo--;
-    s.cooldown = spec.cooldown;
-    if (s.ammo === 0) s.reload = spec.reloadSec;
   }
 
   /** Strike-drone warhead (or any blast) at a point. */
@@ -1583,6 +1653,8 @@ export class Combat {
 
 /** Aim fields of a control command (see Sim `control`). */
 export interface ControlAim {
+  /** One round for each press of the trigger. */
+  single?: boolean;
   yaw: number;
   pitch?: number;
   aim: boolean;

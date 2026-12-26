@@ -110,7 +110,7 @@ describe('ranks', () => {
 
   it('veterans beat recruits more often than not, without being unbeatable', () => {
     let won = 0;
-    const N = 40;
+    const N = 80;
     for (let k = 0; k < N; k++) {
       const map = new GameMap(48, 48, 1);
       map.tiles.fill(Tile.Sand);

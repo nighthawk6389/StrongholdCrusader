@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { TICK_RATE } from '../src/sim/clock';
+import { GUNS } from '../src/sim/guns';
 import { GameMap, Tile } from '../src/sim/map';
 import { ENEMY, PLAYER } from '../src/sim/scenario';
-import { Sim, type Command } from '../src/sim/sim';
+import { Sim, type Command, type SimEvent } from '../src/sim/sim';
 import { Res } from '../src/sim/structures';
 import { UNIT_TYPES, UnitKind } from '../src/sim/unitTypes';
 import { Order } from '../src/sim/units';
@@ -39,7 +40,7 @@ function wallRow(sim: Sim, owner: number, z: number, x0: number, x1: number): vo
 }
 
 describe('direct control: aimed fire', () => {
-  it('a head hit does double damage, a body hit normal, a shot over the head misses', () => {
+  it('a head hit does far more damage, a body hit normal, a shot over the head misses', () => {
     const run = (y: number): number => {
       const sim = openSim();
       const me = sim.spawnUnit(UnitKind.Rifleman, PLAYER, 10.5, 10.5);
@@ -48,8 +49,9 @@ describe('direct control: aimed fire', () => {
       hold(sim, me, 1, { yaw: 0, pitch: pitchTo(10, y), aim: true, fire: true });
       return 200 - sim.units.hp[foe];
     };
-    const dmg = UNIT_TYPES[UnitKind.Rifleman].damage;
-    expect(run(0.97)).toBeCloseTo(dmg * 2, 3); // head
+    const { damage: dmg, headshot, hp } = UNIT_TYPES[UnitKind.Rifleman];
+    expect(dmg * headshot).toBeGreaterThanOrEqual(hp); // one is enough for a rifleman
+    expect(run(0.97)).toBeCloseTo(dmg * headshot, 3); // head
     expect(run(0.45)).toBeCloseTo(dmg, 3); // chest
     expect(run(1.6)).toBe(0); // over the head
   });
@@ -85,7 +87,7 @@ describe('direct control: aimed fire', () => {
     const sim = openSim();
     const m = sim.spawnUnit(UnitKind.Marksman, PLAYER, 10.5, 10.5);
     const t = UNIT_TYPES[UnitKind.Marksman];
-    hold(sim, m, (t.cooldown + 1) * t.mag, { fire: true, pitch: 0.3 });
+    hold(sim, m, Math.ceil((TICK_RATE * 60 * (t.mag - 1)) / GUNS[UnitKind.Marksman]!.rpm) + 2, { fire: true, pitch: 0.3 });
     expect(sim.units.ammo[m]).toBe(0);
     expect(sim.units.reload[m]).toBeGreaterThan(0);
     hold(sim, m, Math.ceil(t.reloadSec * TICK_RATE) + 1, {});
@@ -99,6 +101,94 @@ describe('direct control: aimed fire', () => {
     expect(sim.units.reload[r]).toBeGreaterThan(0);
     hold(sim, r, Math.ceil(2.2 * TICK_RATE) + 1, { fire: false });
     expect(sim.units.ammo[r]).toBe(30);
+  });
+});
+
+describe('guns fired by hand', () => {
+  const shots = (sim: Sim): Extract<SimEvent, { type: 'shot' }>[] => sim.drainEvents().filter((e) => e.type === 'shot');
+
+  it('automatic weapons keep their real rate of fire, evenly, though the clock only ticks 20 times a second', () => {
+    for (const kind of [UnitKind.Rifleman, UnitKind.Gunner, UnitKind.Operator, UnitKind.Commander]) {
+      const sim = openSim();
+      const me = sim.spawnUnit(kind, PLAYER, 10.5, 10.5);
+      const at: number[] = [];
+      for (let k = 0; k < 40; k++) {
+        const t = sim.tick;
+        hold(sim, me, 1, { fire: true, pitch: 0.3 });
+        for (const e of shots(sim)) at.push(t / TICK_RATE + (e.lag ?? 0));
+      }
+      const gaps = at.slice(1).map((t, i) => t - at[i]);
+      const every = 60 / GUNS[kind]!.rpm;
+      for (const g of gaps) expect(g).toBeCloseTo(every, 4);
+      expect(Math.abs(at.length - Math.min(UNIT_TYPES[kind].mag, 2 / every))).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('set to single shots, one goes off for each press however long it lasts', () => {
+    const sim = openSim();
+    const me = sim.spawnUnit(UnitKind.Rifleman, PLAYER, 10.5, 10.5);
+    hold(sim, me, 20, { fire: true, single: true, pitch: 0.3 });
+    expect(shots(sim)).toHaveLength(1);
+    hold(sim, me, 3, { fire: false });
+    hold(sim, me, 5, { fire: true, single: true, pitch: 0.3 });
+    expect(shots(sim)).toHaveLength(1);
+  });
+
+  it('a shotgun throws its load: deadly close by, a peppering far off, and one bang', () => {
+    const run = (d: number): number => {
+      let dealt = 0;
+      for (let k = 0; k < 12; k++) {
+        const sim = openSim();
+        sim.rng.next();
+        for (let j = 0; j < k; j++) sim.rng.next();
+        const me = sim.spawnUnit(UnitKind.Engineer, PLAYER, 10.5, 10.5);
+        const foe = sim.spawnUnit(UnitKind.Civilian, ENEMY, 10.5, 10.5 + d);
+        sim.units.hp[foe] = 500;
+        hold(sim, me, 1, { yaw: 0, pitch: pitchTo(d, 0.45), aim: true, fire: true });
+        const s = shots(sim);
+        expect(s.length).toBe(GUNS[UnitKind.Engineer]!.pellets);
+        expect(s.filter((e) => !e.quiet)).toHaveLength(1);
+        expect(sim.units.ammo[me]).toBe(UNIT_TYPES[UnitKind.Engineer].mag - 1);
+        dealt += 500 - sim.units.hp[foe];
+      }
+      return dealt / 12;
+    };
+    const near = run(2.5);
+    expect(near).toBeGreaterThan(80);
+    expect(run(11)).toBeLessThan(near * 0.5);
+  });
+
+  it('keeping low steadies the gun; walking and long bursts spoil the aim', () => {
+    const sim = openSim();
+    const me = sim.spawnUnit(UnitKind.Rifleman, PLAYER, 10.5, 10.5);
+    const spread = (): number => sim.combat.handSpread(me, true, false);
+    hold(sim, me, 2, {});
+    const standing = spread();
+    expect(sim.combat.handSpread(me, true, true)).toBeGreaterThan(standing);
+    hold(sim, me, 15, { fire: true, pitch: 0.3 });
+    expect(spread()).toBeGreaterThan(standing);
+    hold(sim, me, 30, { crouch: true });
+    expect(spread()).toBeLessThan(standing);
+  });
+
+  it('machine gunners on their own fire long bursts with pauses, as often on average as before', () => {
+    const sim = openSim();
+    const g = sim.spawnUnit(UnitKind.Gunner, PLAYER, 10.5, 10.5);
+    const foe = sim.spawnUnit(UnitKind.Civilian, ENEMY, 10.5, 18.5);
+    const at: number[] = [];
+    for (let k = 0; k < 1200; k++) {
+      sim.units.hp[foe] = 40;
+      sim.units.x[foe] = 10.5;
+      sim.units.z[foe] = 18.5;
+      sim.step();
+      for (const e of shots(sim)) if (e.unit === g) at.push(sim.tick);
+    }
+    // (Leaving out the time it takes to put in a new belt.)
+    const gaps = at.slice(1).map((t, i) => t - at[i]).filter((x) => x < 40);
+    const t = UNIT_TYPES[UnitKind.Gunner];
+    expect(gaps.filter((x) => x >= 6).length).toBeGreaterThan(gaps.length / 7);
+    const mean = gaps.reduce((a, b) => a + b, 0) / gaps.length;
+    expect(Math.abs(mean - (t.autoCooldown + t.autoJitter / 2))).toBeLessThan(0.7);
   });
 });
 

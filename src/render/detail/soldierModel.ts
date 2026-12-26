@@ -612,6 +612,12 @@ export function buildGear(variant: number): Geo {
     gun(rod(0.024, 0.024, 0.003, 0, 0.152, 0.206, 16), GLASS);
     bipod(0.42);
   } else if (variant === 3) {
+    // A pump shotgun: fat barrel, the tube under it, and the ribbed forend that works the action.
+    gun(rod(0.0165, 0.0165, 0.3, 0, 0.072, 0.47, 14), STEEL);
+    gun(rod(0.0145, 0.0145, 0.32, 0, 0.034, 0.42, 14), STEEL);
+    gun(rod(0.017, 0.017, 0.018, 0, 0.034, 0.585, 12), HARD);
+    gun(rod(0.031, 0.031, 0.14, 0, 0.036, 0.33, 14), HARD);
+    for (let k = 0; k < 5; k++) gun(rod(0.034, 0.034, 0.008, 0, 0.036, 0.28 + k * 0.025, 14), HARD);
     // Folding shovel and a tool roll on the pack, chest torch.
     chest(turned(rod(0.011, 0.011, 0.5, 0, 0, 0, 10), 0.165, 1.27, -0.285, Math.PI / 2 - 0.12), MATROLL);
     chest(slab(0.13, 0.17, 0.012, 0.005, 0.165, 1.05, -0.3, 0.1), STEEL);

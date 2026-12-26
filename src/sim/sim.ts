@@ -54,6 +54,8 @@ export type Command =
       plant?: boolean;
       /** Do whatever there is to do here (see `Sim.offer`): throw a rope over the wall in front, climb it, and so on. */
       use?: boolean;
+      /** The gun is set to single shots: one for each press. */
+      single?: boolean;
       /** Keep low: slower, steadier and harder to see. */
       crouch?: boolean;
     }
@@ -131,6 +133,12 @@ export type SimEvent =
       /** Unit hit (-1 = none) and whether it was a head hit (aimed fire). */
       target?: number;
       head?: boolean;
+      /** Seconds into the tick that it left the barrel (guns fired by hand cycle faster than the clock ticks). */
+      lag?: number;
+      /** One of a shotgun's further pellets: seen, not heard. */
+      quiet?: boolean;
+      /** Fired by hand: exactly this one round, not a burst standing for several. */
+      byHand?: boolean;
     }
   | { type: 'death'; unit: number; owner: number; x: number; z: number; y: number; kind: number; who: number; rank: number; kills: number }
   /** A soldier earned a higher rank (index into RANKS). */
@@ -358,6 +366,8 @@ export class Sim {
       reload: 0,
       target: -1,
       manualUntil: -1,
+      wait: 0,
+      string: 0,
     };
     for (let z = tz; z < tz + h; z++) {
       for (let x = tx; x < tx + w; x++) {
@@ -838,6 +848,7 @@ export class Sim {
         if (c.plant) this.combat.startPlant(id);
         if (c.use) this.use(id);
         if (c.fire) this.combat.controlledFire(id, c, len > 0.2);
+        u.trigger[id] = c.fire ? 1 : 0;
         break;
       }
       case 'release':
@@ -1117,6 +1128,7 @@ export class Sim {
         this.controlMove(i);
         this.combat.tickPlant(i);
         if (u.cooldown[i] > 0) u.cooldown[i]--;
+        if (u.wait[i] > 0) u.wait[i] = Math.max(0, u.wait[i] - 1);
         continue;
       }
       if (order === Order.Follow) {

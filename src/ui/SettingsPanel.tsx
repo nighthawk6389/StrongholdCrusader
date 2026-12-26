@@ -62,7 +62,7 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
           onChange={(v) => {
             set({ sfx: v });
             audio.unlock();
-            audio.play('rifle', undefined, undefined, 0.6);
+            audio.gun('rifle', { x: 0, z: 0 }, { x: 0, z: 0, rx: 1, rz: 0, range: 10 }, [0, 0.086, 0.171], 0.086, -1e6, true);
           }}
         />
         <Slider label="Music" value={s.music} min={0} max={1} step={0.05} format={pct} onChange={(v) => set({ music: v })} />

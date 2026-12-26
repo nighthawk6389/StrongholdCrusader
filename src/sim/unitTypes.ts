@@ -27,7 +27,7 @@ export interface UnitType {
   // --- Player-aimed fire (over-the-shoulder control)
   range: number;
   damage: number;
-  /** Ticks between shots. */
+  /** Ticks between shots (howitzers; everything else cycles as its entry in GUNS says). */
   cooldown: number;
 
   // --- Automatic fire (AI / idle units)
@@ -126,7 +126,7 @@ const base = {
   climber: false,
   mag: 30,
   reloadSec: 2.2,
-  headshot: 2,
+  headshot: 4.5,
   zoom: 1.6,
   fly: 0,
   battery: 0,
@@ -156,7 +156,7 @@ export const UNIT_TYPES: UnitType[] = [
     speed: 2.4,
     hp: 100,
     range: 24,
-    damage: 34,
+    damage: 24,
     cooldown: 4,
     autoRange: 14,
     autoDamage: 16,
@@ -176,7 +176,7 @@ export const UNIT_TYPES: UnitType[] = [
     hp: 400,
     radius: 0.3,
     range: 24,
-    damage: 40,
+    damage: 24,
     cooldown: 3,
     autoRange: 15,
     autoDamage: 20,
@@ -225,7 +225,7 @@ export const UNIT_TYPES: UnitType[] = [
     hp: 110,
     radius: 0.3,
     range: 22,
-    damage: 16,
+    damage: 22,
     cooldown: 2,
     autoRange: 15,
     autoDamage: 7,
@@ -248,7 +248,7 @@ export const UNIT_TYPES: UnitType[] = [
     speed: 2.3,
     hp: 80,
     range: 34,
-    damage: 75,
+    damage: 95,
     cooldown: 16,
     autoRange: 22,
     autoDamage: 48,
@@ -274,8 +274,8 @@ export const UNIT_TYPES: UnitType[] = [
     name: 'Combat Engineer',
     speed: 2.4,
     hp: 90,
-    range: 16,
-    damage: 22,
+    range: 14,
+    damage: 13,
     cooldown: 8,
     autoRange: 10,
     autoDamage: 9,
@@ -285,8 +285,9 @@ export const UNIT_TYPES: UnitType[] = [
     structDamage: 2,
     charges: 2,
     sight: 14,
-    mag: 20,
-    reloadSec: 2,
+    mag: 7,
+    reloadSec: 2.8,
+    headshot: 2,
     gear: Res.Charges,
     funds: 30,
     blurb: 'Blows breaches in walls and gates (2 charges each).',
@@ -299,7 +300,7 @@ export const UNIT_TYPES: UnitType[] = [
     speed: 2.8,
     hp: 110,
     range: 22,
-    damage: 32,
+    damage: 25,
     cooldown: 5,
     autoRange: 14,
     autoDamage: 20,

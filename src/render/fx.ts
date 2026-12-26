@@ -1,3 +1,4 @@
+import { gunOf } from '../sim/guns';
 import * as THREE from 'three';
 import type { BattleDetail } from './detail/battle';
 import { UNIT_TYPES } from '../sim/unitTypes';
@@ -44,6 +45,7 @@ export class Fx {
 
   constructor(
     private map: GameMap,
+    private kindOf: (unit: number) => number,
     low = false,
   ) {
     this.particles = new Particles(map, low);
@@ -129,7 +131,14 @@ export class Fx {
           this.fly(slot);
           t.mesh.visible = true;
           if (!e.hit) this.particles.impact(e.toX, e.toY - 0.3, e.toZ);
-          this.particles.muzzleFlash(e.fromX, e.fromY, e.fromZ, this.battle ? 0.6 : 1);
+          if (e.quiet) break;
+          this.particles.muzzleFlash(e.fromX, e.fromY, e.fromZ, (this.battle ? 0.6 : 1) * (e.unit >= 0 && UNIT_TYPES[this.kindOf(e.unit)].silenced ? 0.3 : 1));
+          if (e.unit >= 0 && gunOf(this.kindOf(e.unit))?.sound === 'rocket') {
+            // The rocket leaves its smoke hanging in the air behind it, and a blast out of the back of the tube.
+            const path1 = this.paths[slot];
+            this.particles.gunBlast(e.fromX - path1.dir.x * 0.7, e.fromY, e.fromZ - path1.dir.z * 0.7);
+            for (let d = 0.6; d < Math.min(len, 26); d += 0.55) this.particles.greySmoke(e.fromX + path1.dir.x * d, e.fromY + path1.dir.y * d, e.fromZ + path1.dir.z * d, 0.32, 1.5);
+          }
           this.battle?.shot(e, this.eye);
           const mine =
             (controlled >= 0 && e.unit === controlled) ||

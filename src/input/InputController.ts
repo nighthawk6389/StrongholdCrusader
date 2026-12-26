@@ -34,6 +34,10 @@ export class InputController {
   reloadReq = false;
   plantReq = false;
   useReq = false;
+  /** A pull of the trigger too quick to be caught by the clock still counts. */
+  private tapped = false;
+  /** The gun is set to single shots (B switches it). */
+  single = false;
   /** Keeping low (C switches it). */
   crouched = false;
   private mode: 'rts' | 'control' = 'rts';
@@ -139,7 +143,7 @@ export class InputController {
   }
 
   /** Movement/aim intent for the possessed unit, sampled once per sim tick. */
-  controlIntent(): { mx: number; mz: number; yaw: number; fire: boolean; aim: boolean; reload: boolean; plant: boolean; use: boolean; crouch: boolean } {
+  controlIntent(): { mx: number; mz: number; yaw: number; fire: boolean; aim: boolean; reload: boolean; plant: boolean; use: boolean; crouch: boolean; single: boolean } {
     let f = 0;
     let s = 0;
     const k = this.keys;
@@ -159,17 +163,20 @@ export class InputController {
     const reload = this.reloadReq;
     const plant = this.plantReq;
     const use = this.useReq;
+    const fire = this.tapped;
+    this.tapped = false;
     this.reloadReq = this.plantReq = this.useReq = false;
     return {
       mx: fx * f + rx * s,
       mz: fz * f + rz * s,
       yaw,
-      fire: this.fireHeld || this.mouseFire,
+      fire: fire || this.fireHeld || this.mouseFire,
       aim: this.ots.aiming,
       reload,
       plant,
       use,
       crouch: this.crouched,
+      single: this.single,
     };
   }
 
@@ -216,6 +223,7 @@ export class InputController {
 
   /** The mouse buttons held right now (bit 0 left, bit 1 right), while looking around with the mouse. */
   private mouseButtons(held: number): void {
+    if (held & 1 && !this.mouseFire) this.tapped = true;
     this.mouseFire = (held & 1) !== 0;
     const aim = (held & 2) !== 0;
     if (aim === this.mouseAim) return;
@@ -647,6 +655,9 @@ export class InputController {
           break;
         case 'KeyC':
           if (!e.repeat) this.game.toggleCrouch();
+          break;
+        case 'KeyB':
+          if (!e.repeat) this.game.toggleFireMode();
           break;
         case 'KeyV':
           this.game.flareAtCrosshair();

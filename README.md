@@ -214,7 +214,10 @@ Siege warfare:
 
 Take direct control:
 - **Any soldier:** press **F** (or tap **Take control**) and the rest of your selection follows you as a squad.
-  Shots go where the crosshair is. Head hits do double damage (triple through a Marksman's scope), and wall
+  Shots go where the crosshair is, and the marks around it show how far they can stray. Automatic weapons cycle
+  at their real rate and climb while you hold the trigger; fire in bursts, aim or crouch (**C**) to steady them, or
+  switch to single shots (**B**). Engineers carry a pump shotgun, marksmen a bolt-action, operators a suppressed
+  carbine. A head hit usually kills, and wall
   parapets cover a defender's body but not their head. Magazines run dry, so reload (**R**). Engineers and
   operators plant charges by hand (**G**), operators throw a rope over the wall in front of them (**Space**) and climb it hand over hand, and anyone can take the
   stairs up and down.

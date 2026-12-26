@@ -339,8 +339,66 @@ kbd {
   width: 26px;
 }
 
-.crosshair.aiming {
-  transform: scale(0.6);
+/* A gun's sights: four marks standing as far apart as a round could stray right now. */
+.crosshair.gun::before,
+.crosshair.gun::after {
+  display: none;
+}
+
+.crosshair.gun {
+  width: 0;
+  height: 0;
+  margin: 0;
+}
+
+.crosshair.gun::before {
+  display: block;
+  left: -1px;
+  top: -1px;
+  width: 2px;
+  height: 2px;
+}
+
+.crosshair.gun i {
+  position: absolute;
+  left: -1px;
+  top: calc(-9px - var(--gap, 6px));
+  width: 2px;
+  height: 9px;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 0 2px rgba(0, 0, 0, 0.8);
+  transform-origin: 1px calc(9px + var(--gap, 6px));
+}
+
+.crosshair.gun i:nth-child(2) {
+  transform: rotate(90deg);
+}
+
+.crosshair.gun i:nth-child(3) {
+  transform: rotate(180deg);
+}
+
+.crosshair.gun i:nth-child(4) {
+  transform: rotate(270deg);
+}
+
+.fire-mode {
+  flex-basis: 100%;
+  text-align: right;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--muted, #b9ae9a);
+  font: 700 11px/15px system-ui, sans-serif;
+  letter-spacing: 0.06em;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.fire-mode.still {
+  letter-spacing: 0;
+  font-weight: 600;
+  cursor: default;
 }
 
 .control-top {

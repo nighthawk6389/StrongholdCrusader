@@ -128,6 +128,9 @@ export interface ControlInfo {
   /** Health 0..1. */
   hp: number;
   /** Rounds in the magazine / belt and its size (mag 0 = no gun). */
+  /** What's in their hands, and whether it fires on for as long as you hold the trigger (null = no choice). */
+  gun: string | null;
+  fireMode: 'auto' | 'single' | null;
   ammo: number;
   mag: number;
   /** Reload progress 0..1 while reloading, else null. */

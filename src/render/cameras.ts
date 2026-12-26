@@ -96,7 +96,48 @@ export class OtsCameraRig {
 
   constructor(private map: GameMap) {}
 
+  /** The view still to be thrown (up, aside) by rounds just fired, and how much of it comes back by itself. */
+  private throwUp = 0;
+  private throwSide = 0;
+  private owedUp = 0;
+  private owedSide = 0;
+  private sinceKick = 9;
+  /** The shove of a shot against the camera: how far back it is right now. */
+  private shove = 0;
+
+  /** A round goes off: the view is thrown up and aside. */
+  kick(up: number, side: number, shove: number): void {
+    this.throwUp += up;
+    this.throwSide += side;
+    this.owedUp += up * 0.72;
+    this.owedSide += side * 0.72;
+    this.sinceKick = 0;
+    this.shove = Math.min(0.16, this.shove + shove);
+  }
+
+  /** Recoil running its course: quickly up, and most of the way back once the trigger is let go. */
+  recover(dt: number): void {
+    const a = 1 - Math.exp(-42 * dt);
+    this.turn(-this.throwSide * a, this.throwUp * a);
+    this.throwUp -= this.throwUp * a;
+    this.throwSide -= this.throwSide * a;
+    this.shove *= Math.exp(-16 * dt);
+    this.sinceKick += dt;
+    if (this.sinceKick < 0.13) return;
+    const b = 1 - Math.exp(-6.5 * dt);
+    this.turn(this.owedSide * b, -this.owedUp * b);
+    this.owedUp -= this.owedUp * b;
+    this.owedSide -= this.owedSide * b;
+  }
+
   addLook(dYaw: number, dPitch: number): void {
+    // Holding the gun down by hand: that much doesn't have to come back by itself.
+    if (dPitch < 0 && this.owedUp > 0) this.owedUp = Math.max(0, this.owedUp + dPitch);
+    if (dYaw * this.owedSide > 0) this.owedSide -= Math.sign(this.owedSide) * Math.min(Math.abs(this.owedSide), Math.abs(dYaw));
+    this.turn(dYaw, dPitch);
+  }
+
+  private turn(dYaw: number, dPitch: number): void {
     this.yaw += dYaw;
     const min = this.mode === 'drone' ? -1.25 : -0.6;
     this.pitch = Math.min(0.55, Math.max(min, this.pitch + dPitch));
@@ -155,6 +196,8 @@ export class OtsCameraRig {
     }
     // Pitch also raises/lowers the camera a little so looking up/down feels natural.
     eye.set(unitPos.x + ex * k, unitPos.y + up - this.pitch * 0.9, unitPos.z + ez * k);
+    eye.x -= fx * this.shove;
+    eye.z -= fz * this.shove;
     const ground = this.map.heightAt(eye.x, eye.z) + 0.35;
     if (eye.y < ground) eye.y = ground;
     look.set(

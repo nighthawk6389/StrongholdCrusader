@@ -133,6 +133,11 @@ export class UnitStore {
   readonly reload = new Float32Array(MAX_UNITS);
   /** Extra aim error from sustained fire; recovers quickly. */
   readonly bloom = new Float32Array(MAX_UNITS);
+  /** Fired by hand: ticks (and parts of one) until the gun has cycled, and whether the trigger was held last tick. */
+  readonly wait = new Float32Array(MAX_UNITS);
+  readonly trigger = new Uint8Array(MAX_UNITS);
+  /** Belt-fed guns: how far into a long burst the gunner is. */
+  readonly string = new Uint8Array(MAX_UNITS);
   /** Unit this one follows (Order.Follow). */
   readonly leader = new Int32Array(MAX_UNITS).fill(-1);
   /** Drones: seconds of flight left. */
@@ -210,6 +215,9 @@ export class UnitStore {
     this.ammo[id] = UNIT_TYPES[kind].mag;
     this.reload[id] = 0;
     this.bloom[id] = 0;
+    this.wait[id] = 0;
+    this.trigger[id] = 0;
+    this.string[id] = 0;
     this.leader[id] = -1;
     this.battery[id] = UNIT_TYPES[kind].battery;
     this.home[id] = -1;

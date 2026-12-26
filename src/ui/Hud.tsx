@@ -1026,12 +1026,12 @@ function ControlOverlay({ game }: { game: GameActions }) {
             : 'WASD drive · mouse aim · LMB fire · RMB zoom · Esc exit';
       default:
         if (c.roped) return 'W climb · S let yourself down · Space slide down · Esc exit';
-        return `WASD move · LMB fire · RMB aim · R reload · C crouch${c.charges ? ' · G plant charge' : ''} · V flare${c.nvgAvailable ? ' · N night vision' : ''} · T slow-mo · Esc exit`;
+        return `WASD move · LMB fire · RMB aim · R reload · B auto/single · C crouch${c.charges ? ' · G plant charge' : ''} · V flare${c.nvgAvailable ? ' · N night vision' : ''} · T slow-mo · Esc exit`;
     }
   };
   return (
     <>
-      {scoped ? <div className="scope" /> : <div className={`crosshair ${s.aiming ? 'aiming' : ''} ${c?.kind === 'light' ? 'light' : ''}`} />}
+      {scoped ? <div className="scope" /> : <div className={`crosshair ${c?.kind === 'light' ? 'light' : c && c.mag > 0 ? 'gun' : ''}`}>{c && c.mag > 0 && c.kind !== 'light' && [0, 1, 2, 3].map((k) => <i key={k} />)}</div>}
       {s.hitMarker && <div key={s.hitMarker.t} className={`hitmarker ${s.hitMarker.kind}`} />}
       {s.damage && (
         <div key={s.damage.t} className="damage-dir" style={{ transform: `rotate(${s.damage.angle}rad)` }}>
@@ -1080,6 +1080,13 @@ function ControlOverlay({ game }: { game: GameActions }) {
               <div style={{ width: `${c.reload * 100}%` }} />
             </div>
           )}
+          {c.fireMode && (
+            <button type="button" className="fire-mode" onClick={() => game.toggleFireMode()} title={`${c.gun}: switch between automatic and single shots (B)`}>
+              {c.fireMode === 'auto' ? 'AUTO' : 'SINGLE'}
+              {!s.isTouch && <kbd>B</kbd>}
+            </button>
+          )}
+          {!c.fireMode && c.gun && <span className="fire-mode still">{c.gun}</span>}
         </div>
       )}
       {c?.plant !== null && c?.plant !== undefined && (
@@ -1179,7 +1186,7 @@ function ControlOverlay({ game }: { game: GameActions }) {
         </div>
       ) : (
         <>
-          <div className="panel control-hint">{hint()}</div>
+          <div className="panel control-hint">{hint().split(' · ').map((h) => h.replace(/ /g, '\u00a0')).join(' · ')}</div>
           {!s.pointerLocked && (
             <button type="button" className="panel lock-prompt" onClick={() => game.requestPointerLock()}>
               Click to aim with the mouse
@@ -1407,8 +1414,9 @@ function Help({ game }: { game: GameActions }) {
           see. At a wall, {s.isTouch ? 'the prompt' : <b>Space</b>} throws a rope over it. Guards who find a rope cut it.
         </p>
         <p className="muted">
-          <b>Direct control:</b> take over any soldier and the rest of the selection follows you. Aim for the head: it
-          does double damage (triple through a Marksman's scope). <b>Gun Towers</b> fire on their own while a soldier is
+          <b>Direct control:</b> take over any soldier and the rest of the selection follows you. Every gun handles
+          differently: automatic ones climb while you hold the trigger, so fire in bursts, aim, or crouch to steady them
+          {s.isTouch ? '' : <> (<b>B</b> switches to single shots)</>}; engineers carry a shotgun, marksmen a bolt-action. One round to the head is usually enough. <b>Gun Towers</b> fire on their own while a soldier is
           up top, or aim them yourself. A <b>Drone Bay</b> launches recon drones (thermal eyes in the sky) and strike
           drones that dive onto a target.
         </p>

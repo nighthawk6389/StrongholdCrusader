@@ -881,6 +881,9 @@ export interface Structure {
   target: number;
   /** Aimed by the player until this tick (gun towers, searchlights). */
   manualUntil: number;
+  /** Gun tower: ticks until the gun has cycled (by hand), and how far into a long burst it is (on its own). */
+  wait: number;
+  string: number;
   /** Fuel trenches: seconds left burning (0 = not lit). */
   burn: number;
   /** Barracks, motor pool, contracts office: where new units head (unset = muster by the door). */
