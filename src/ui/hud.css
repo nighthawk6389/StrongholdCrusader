@@ -3391,3 +3391,13 @@ kbd {
   transform: none;
   max-width: 100%;
 }
+
+/* The top bar stays on one line on an ordinary laptop, and what does wrap keeps to its side. */
+.topbar .menu {
+  margin-left: auto;
+}
+@media (max-width: 1340px) {
+  .clock-sub {
+    display: none;
+  }
+}

@@ -63,8 +63,12 @@ vec3 hatShape(vec3 p, float hat) {
   if (hat > 2.5) {
     p.z = min(p.z, 0.105);
     p.xz *= 1.0 + 0.85 * low;
-  } else if (hat > 1.5) p = mix(p, vec3(0.0, 1.69, -0.01), 0.5);
-  else if (hat > 0.5) {
+  } else if (hat > 1.5) {
+    // Bareheaded: a head of hair, close at the sides and down to the neck at the back.
+    p.z = min(p.z, 0.072);
+    p.y -= 0.075 * low * smoothstep(0.03, -0.06, p.z);
+    p.xz *= 0.97;
+  } else if (hat > 0.5) {
     p.z = min(p.z, 0.088);
     p.y -= 0.15 * low * smoothstep(0.03, -0.05, p.z);
   }
@@ -100,7 +104,7 @@ export function soldierMaterial(bones: Bones, bold: { value: number }): THREE.Me
     shader.uniforms.uLooks = looks;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\nattribute vec2 aMat;\nattribute vec4 aTint;\nvarying vec2 vMat;\nvarying vec3 vRest;\nvarying vec4 vTint;\n${BONE_PARS}\n${LOOK_GLSL}`)
-      .replace('#include <color_vertex>', '#include <color_vertex>\nif (aMat.y < -0.5) vColor.rgb = lookPart(-aMat.y).rgb;')
+      .replace('#include <color_vertex>', '#include <color_vertex>\nif (aMat.y < -0.5) vColor.rgb = lookPart(-aMat.y).rgb;\nelse if (aTint.a > 1.5 && aMat.y > 0.9) vColor.rgb = aTint.rgb * 0.8;')
       .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nreadBones();\nobjectNormal = vec3(dot(bone0.xyz, objectNormal), dot(bone1.xyz, objectNormal), dot(bone2.xyz, objectNormal));')
       .replace('#include <begin_vertex>', `#include <begin_vertex>\nvMat = vec2(aMat.x, max(aMat.y, 0.0));\nvRest = position;\nvTint = vec4(aTint.rgb, aTint.a > 1.5 ? 1.0 : aTint.a);\nvec3 worn = position;\nif (aMat.y < -3.5 && aMat.y > -4.5) worn = hatShape(position, lookPart(4.0).w);\n${boneMove('worn')}`);
     shader.fragmentShader = shader.fragmentShader
