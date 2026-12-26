@@ -27,13 +27,27 @@ export const GUN_HALF = 0.95;
 export const CAMERA_HALF = 0.55;
 /** Vehicle crews look out all round, more or less. */
 const CREW_HALF = 1.9;
-/** Someone moving this close behind you is heard. */
-const EARSHOT = 2.4;
+/** For this much further round, a soldier still catches movement out of the corner of an eye: not as far off, nor as fast. */
+export const SIDE_VIEW = 0.65;
+const SIDE_REACH = 0.55;
+/**
+ * Up close nothing hides you. However dark it is, a soldier makes out somebody this far off in front, and hears (or
+ * just senses) them this far off all round: standing still, walking, and running.
+ */
+const CLOSE = [6, 8.5, 10];
+const EARSHOT = [2.6, 4.5, 7];
+/** The same for somebody on their feet, crouching, and lying down. */
+const CLOSE_LOW = [1, 0.64, 0.4];
+const EARSHOT_LOW = [1, 0.52, 0.3];
+/** Faster than this, upright, is running (tiles a second). */
+const RUNNING = 2.2;
 /** Seconds for a full look at someone right in front of you, and at the edge of what you can make out. */
 const NOTICE_NEAR = 0.3;
-const NOTICE_FAR = 2.6;
+const NOTICE_FAR = 2;
+/** How much sooner movement is noticed: standing still, walking, running. */
+const CATCHES = [0.6, 1, 1.25];
 /** Seconds until a half-formed suspicion is gone. */
-const FORGET_SEC = 5;
+const FORGET_SEC = 7;
 /** Suspicion past "seen" (1) is how long they keep track of you once you're out of sight. */
 const NOTICE_MAX = 1.5;
 /** At this much suspicion they stop and look. */
@@ -76,6 +90,8 @@ export interface Watcher {
   above: boolean;
   /** How fast it catches on. */
   keen: number;
+  /** A soldier on foot: catches movement beside them, and hears people close by. */
+  senses: boolean;
 }
 
 interface Sensor {
@@ -93,6 +109,7 @@ interface Sensor {
  *
  * Special forces are different: a light on them isn't enough. A soldier, a crewed gun or a camera has to have them
  * in its field of view with nothing in between, and for long enough to make out what it's looking at (`notice`).
+ * Soldiers also notice anybody who comes too close, from any side and in any light, and the sooner the faster they move.
  */
 export class Vision {
   /** Artificial light per tile, 0..1. */
@@ -106,6 +123,8 @@ export class Vision {
   readonly eyeX = new Float32Array(MAX_UNITS);
   readonly eyeZ = new Float32Array(MAX_UNITS);
   readonly eye = new Int32Array(MAX_UNITS).fill(-2);
+  /** 1 = that one hears them rather than sees them. */
+  readonly heard = new Uint8Array(MAX_UNITS);
   /** Seconds a unit's position stays given away by its gunfire. */
   readonly reveal = new Float32Array(MAX_UNITS);
   /** Bumped whenever the light grid is recomputed (renderers watch this). */
@@ -341,6 +360,7 @@ export class Vision {
         nv: t.nightVision,
         above: t.fly > 0,
         keen: t.fly ? 12 : alert === 2 ? 2 : alert ? 1.4 : 1,
+        senses: !t.fly && !t.vehicle,
       });
     }
     for (const s of sim.structures) {
@@ -361,12 +381,31 @@ export class Vision {
         nv: gun ? 0.45 : 0.8,
         above: false,
         keen: 1.2,
+        senses: false,
       });
     }
     return out;
   }
 
-  /** How far a watcher makes out stealthy unit j where it is now, in tiles. */
+  /** Is unit j still (0), walking or creeping (1), or running (2)? */
+  private pace(j: number): number {
+    const u = this.sim.units;
+    const speed = Math.hypot(u.x[j] - u.px[j], u.z[j] - u.pz[j]) / TICK_SEC;
+    if (speed > RUNNING && u.posture[j] === Posture.Stand) return 2;
+    return speed > 0.3 || this.sim.tied(j) ? 1 : 0;
+  }
+
+  /** How close stealthy unit j can come to a watcher from any side, seen or not, before they're heard. */
+  earshotOf(w: Watcher, j: number): number {
+    return w.senses ? EARSHOT[this.pace(j)] * EARSHOT_LOW[this.sim.units.posture[j]] * Math.min(1, this.sim.awareness.hush) : 0;
+  }
+
+  /** How far off a watcher notices stealthy unit j beside its field of view. */
+  sideReachOf(w: Watcher, j: number, reach: number): number {
+    return w.senses && this.pace(j) > 0 ? reach * SIDE_REACH : 0;
+  }
+
+  /** How far a watcher makes out stealthy unit j in front of it where it is now, in tiles. */
   reachOf(w: Watcher, j: number): number {
     const u = this.sim.units;
     const lit = this.lightAt(u.x[j], u.z[j]);
@@ -376,10 +415,44 @@ export class Vision {
     const low = u.posture[j] === Posture.Stand ? 1 : u.posture[j] === Posture.Kneel ? 0.8 : 0.65;
     // The dark hides people; standing in a light doesn't, but somebody still has to be looking.
     const hide = 1 - (1 - this.stealthOf(j) * (moving ? 1 : 0.7)) * dark;
-    return w.sight * (lit + dark * w.nv) * hide * low * (1 + (DAY_SIGHT - 1) * this.sim.cycle.daylight) * this.sim.haze;
+    const { haze } = this.sim;
+    const far = w.sight * (lit + dark * w.nv) * hide * low * (1 + (DAY_SIGHT - 1) * this.sim.cycle.daylight) * haze;
+    return w.senses ? Math.hypot(far, CLOSE[this.pace(j)] * CLOSE_LOW[u.posture[j]] * (0.5 + 0.5 * haze)) : far;
   }
 
-  /** Special forces: `team` builds up suspicion of unit j while anybody has it in view. Returns whether it's seen. */
+  /** Set by `noticing`: was that by ear? */
+  private byEar = 0;
+
+  /** How fast watcher w is making out stealthy unit j right now (1 = seen after a second; 0 = no idea they're there). */
+  noticing(w: Watcher, j: number): number {
+    const u = this.sim.units;
+    const x = u.x[j];
+    const z = u.z[j];
+    const dx = x - w.x;
+    const dz = z - w.z;
+    const d = Math.hypot(dx, dz);
+    const front = this.reachOf(w, j);
+    this.byEar = 0;
+    if (d > front && d > EARSHOT[2]) return 0;
+    const off = w.half >= Math.PI || d < 0.4 ? 0 : Math.acos(Math.max(-1, Math.min(1, (dx * Math.sin(w.facing) + dz * Math.cos(w.facing)) / d)));
+    const ahead = off <= w.half;
+    const reach = ahead ? front : off <= w.half + SIDE_VIEW ? this.sideReachOf(w, j, front) : 0;
+    const ear = this.earshotOf(w, j);
+    if (d > reach && d > ear) return 0;
+    const open = w.above || this.sightline(w.x, w.z, w.h, x, z, u.elev[j] + TARGET_H[u.posture[j]]);
+    let rate = 0;
+    if (d <= reach && open) {
+      const f = d / reach;
+      rate = (w.keen * CATCHES[this.pace(j)] * (ahead ? 1 : 0.7)) / (NOTICE_NEAR + (NOTICE_FAR - NOTICE_NEAR) * f * f);
+    }
+    // Whichever way they face, somebody too close is heard. (Not as far through a wall.)
+    const near = Math.hypot(d, u.elev[j] + EYE - w.h) / (ear * (open ? 1 : 0.5));
+    const heard = near < 1 ? w.keen * (0.5 + 1.1 * (1 - near)) : 0;
+    if (heard > rate) this.byEar = 1;
+    return Math.max(rate, heard);
+  }
+
+  /** Special forces: `team` builds up suspicion of unit j while anybody notices it. Returns whether it's seen. */
   private suspect(team: number, j: number, watchers: readonly Watcher[], given: boolean): boolean {
     const { sim } = this;
     const u = sim.units;
@@ -387,24 +460,15 @@ export class Vision {
     const was = n[j];
     const x = u.x[j];
     const z = u.z[j];
-    const speed = Math.hypot(x - u.px[j], z - u.pz[j]) / TICK_SEC;
-    const loud = speed > 2.2 && u.posture[j] === Posture.Stand ? 1 : speed > 0.3 ? 0.45 : 0;
-    const h = u.elev[j] + TARGET_H[u.posture[j]];
     let rate = 0;
     let best: Watcher | null = null;
+    let heard = 0;
     for (const w of watchers) {
-      const dx = x - w.x;
-      const dz = z - w.z;
-      const d = Math.hypot(dx, dz);
-      let r = 0;
-      const reach = this.reachOf(w, j);
-      if (d <= reach && (w.half >= Math.PI || d < 0.4 || (dx * Math.sin(w.facing) + dz * Math.cos(w.facing)) / d >= Math.cos(w.half)) && (w.above || this.sightline(w.x, w.z, w.h, x, z, h))) {
-        const f = d / reach;
-        r = (w.keen * (speed > 0.3 ? 1 : 0.7)) / (NOTICE_NEAR + (NOTICE_FAR - NOTICE_NEAR) * f * f);
-      } else if (w.unit >= 0 && d < EARSHOT * loud && u.layer[j] === u.layer[w.unit]) r = 0.8 * (1.3 - d / (EARSHOT * loud));
+      const r = this.noticing(w, j);
       if (r > rate) {
         rate = r;
         best = w;
+        heard = this.byEar;
       }
     }
     if (given) rate = Math.max(rate, 1e3);
@@ -412,6 +476,7 @@ export class Vision {
     n[j] = rate > 0 ? Math.min(NOTICE_MAX, was + rate * dt) : Math.max(0, was - dt / FORGET_SEC);
     if (best && (rate > 0 || this.eye[j] === -2)) {
       this.eye[j] = best.unit;
+      this.heard[j] = heard;
       this.eyeX[j] = best.x;
       this.eyeZ[j] = best.z;
     }

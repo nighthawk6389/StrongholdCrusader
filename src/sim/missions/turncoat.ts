@@ -1,6 +1,6 @@
 import { phaseStartSec } from '../clock';
 import { doorPosts, gatePosts, towerPosts, wallPosts } from '../stations';
-import { Order } from '../units';
+import { Order, Posture } from '../units';
 import { UnitKind } from '../unitTypes';
 import { centre, ENEMY, PLAYER, Site, type MissionScript } from './common';
 
@@ -134,7 +134,10 @@ export const turncoat: MissionScript = {
           [UnitKind.Marksman, 1],
           [UnitKind.Engineer, 1],
         ]);
-        for (const i of men) sim.vision.quiet.add(i);
+        for (const i of men) {
+          sim.vision.quiet.add(i);
+          u.posture[i] = Posture.Kneel;
+        }
         const lead = ops.find((i) => u.order[i] === Order.Control) ?? ops[0];
         if (lead !== undefined) sim.enqueue({ type: 'follow', owner: PLAYER, ids: men, leader: lead });
         sim.emit({ type: 'device', what: 'freed', kind: 'cell', id: cage, owner: PLAYER, x: at.x, z: at.z });

@@ -1313,6 +1313,12 @@ kbd {
   align-items: flex-start;
   gap: 6px;
 }
+/* Not under the panels in the middle, where there's little room beside them. */
+@media (min-width: 700px) {
+  .comms.in-control {
+    max-width: min(340px, calc(50vw - 190px));
+  }
+}
 
 .radio-feed {
   display: flex;

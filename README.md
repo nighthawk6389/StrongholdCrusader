@@ -178,9 +178,13 @@ Fight at night:
   gauge sits next to the resources.
 - **Being seen:** special forces are hidden until somebody looks their way: a soldier, a gun tower or a camera, within
   their field of view and close enough for the light there is. Standing in a lamp's light makes them easier to make
-  out, but nobody notices without eyes on them. The eye over an operator fills while that happens and empties when they
-  get out of view. Crouching helps, sand in the air helps a lot. Hidden operators hold their fire until you shoot,
-  they're shot at or they're spotted.
+  out, but nobody notices from afar without eyes on them. The eye over an operator fills while that happens and empties
+  when they get out of view. Crouching helps, sand in the air helps a lot. Hidden operators hold their fire until you
+  shoot, they're shot at or they're spotted.
+- **Too close:** a guard notices anybody near them, whichever way they face and however dark it is. From behind, that's
+  about four tiles for someone running, three walking and one creeping at a crouch; standing still two tiles away is too
+  near as well. In front they make you out from further off, and movement beside them catches their eye. The pale shape
+  round each guard shows it, and grows as you speed up. Your squad creeps when you do, and near enemies.
 - **Detection:**
   - **Motion sensors** catch anything that moves nearby, lit or not.
   - **K9 kennels** sniff out everyone close by, even operators lying still.

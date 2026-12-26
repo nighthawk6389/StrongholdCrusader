@@ -161,7 +161,7 @@ export interface ControlInfo {
   roped: boolean;
   crouched: boolean;
   /** Special forces: how close somebody is to spotting them, where that is (radians clockwise from where you look; null = nobody), and whether their squad holds its fire. */
-  stealth: { notice: number; bearing: number | null; gun: boolean; lit: number; tight: boolean } | null;
+  stealth: { notice: number; bearing: number | null; gun: boolean; heard: boolean; lit: number; tight: boolean } | null;
   /** Soldiers following you. */
   squad: number;
   /** Fireteam id of whoever you control (-1 = none). */

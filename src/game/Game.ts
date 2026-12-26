@@ -896,6 +896,7 @@ export class Game implements GameActions {
       notice: Math.min(1, vision.suspicion(c)),
       bearing: eye === -2 ? null : this.renderer.ots.yaw - Math.atan2(vision.eyeX[c] - u.x[c], vision.eyeZ[c] - u.z[c]),
       gun: eye === -1,
+      heard: vision.heard[c] === 1,
       lit: vision.lightAt(u.x[c], u.z[c]),
       tight: tick >= awareness.loose[c],
     };

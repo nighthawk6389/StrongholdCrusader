@@ -34,10 +34,10 @@ function beside(sim: Sim, i: number, s: Structure): void {
   sim.units.layer[i] = sim.units.goalLayer[i] = 0;
 }
 
-/** Use whatever is north of unit i, and stay at it until it's done. */
+/** Use whatever is north of unit i, down on one knee, and stay at it until it's done. */
 function hands(sim: Sim, i: number, run: (sec: number) => void): void {
   for (let k = 0; k < 100; k++) {
-    sim.enqueue({ type: 'control', owner: PLAYER, id: i, mx: 0, mz: 0, yaw: Math.PI, aim: false, fire: false, use: k === 0 });
+    sim.enqueue({ type: 'control', owner: PLAYER, id: i, mx: 0, mz: 0, yaw: Math.PI, aim: false, fire: false, crouch: true, use: k === 0 });
     run(0.05);
   }
 }
@@ -286,6 +286,8 @@ describe('missions', () => {
       const u = sim.units;
       const [a, b, c] = m.group('team');
       const drain = sim.structures.filter((s) => s.kind === 'hatch').sort((p, q) => p.tx - q.tx)[0];
+      // Out of the other end while the sand is blowing.
+      for (let k = 0; k < 80 && sim.haze > 0.3; k++) run(0.5);
       [a, b, c].forEach((i, k) => {
         u.x[i] = u.px[i] = drain.tx + 0.5 + k;
         u.z[i] = u.pz[i] = drain.tz + 0.5;
@@ -293,8 +295,6 @@ describe('missions', () => {
       sim.enqueue({ type: 'follow', owner: PLAYER, ids: [b, c], leader: a });
       run(0.1);
       expect(sim.offer(a)).toBe('Into the tunnel');
-      // Out of the other end while the sand is blowing.
-      for (let k = 0; k < 80 && sim.haze > 0.3; k++) run(0.5);
       hands(sim, a, run);
       run(3);
       // All three came through.
@@ -416,10 +416,15 @@ describe('missions', () => {
       const near = (o: number): number => m.group('guards').filter((g) => u.leader[g] === o || (u.leader[g] < 0 && Math.hypot(u.x[g] - u.x[o], u.z[g] - u.z[o]) < 1.8)).length;
       expect(m.group('officers').map(near).sort()).toEqual([0, 1, 2]);
       expect(near(colonelOf(m))).toBe(m.vars.men);
-      beside(sim, op, sim.structures.find((s) => s.kind === 'junction')!);
+      // Once the man on that side has turned his back.
+      const box = sim.structures.find((s) => s.kind === 'junction')!;
+      const beat = m.group('guards').find((g) => Math.abs(u.x[g] - 98) < 1)!;
+      for (let k = 0; k < 400 && !(u.z[beat] > box.tz + 5 && u.vz[beat] > 1); k++) run(0.05);
+      beside(sim, op, box);
       hands(sim, op, run);
       run(0.5);
       expect(m.stage).toBe(1);
+      expect(m.alarm).toBe(false);
       expect(m.status(sim).text).toContain(['nobody', 'one man', 'two men'][m.vars.men]);
       // Wait for the battery.
       for (let k = 0; k < 400 && !m.status(sim).note?.good; k++) run(0.05);
@@ -472,7 +477,8 @@ describe('missions', () => {
       const [a] = m.group('operators');
       for (const i of m.group('operators')) u.hp[i] = 1e6;
       const cell = sim.structures.find((s) => s.kind === 'cell')!;
-      kill(sim, m.group('garrison').filter((i) => Math.hypot(u.x[i] - cell.tx, u.z[i] - cell.tz) < 7));
+      // (Everyone with a view of the cage.)
+      kill(sim, m.group('garrison').filter((i) => Math.hypot(u.x[i] - cell.tx, u.z[i] - cell.tz) < 13));
       beside(sim, a, cell);
       hands(sim, a, run);
       run(0.5);

@@ -136,6 +136,113 @@ describe('spotting special forces', () => {
   });
 });
 
+describe('coming too close', () => {
+  type How = 'run' | 'walk' | 'creep';
+  /** Come at a guard from `from` (0 = in front, PI = behind) until they're seen: how far off that was (0 = never). */
+  function approach(from: number, how: How, startSec = 400): number {
+    const sim = field(startSec);
+    guard(sim, 32.5, 32.5, N);
+    const [dx, dz] = [Math.sin(from), Math.cos(from)];
+    const op = sim.spawnUnit(UnitKind.Operator, PLAYER, 32.5 + dx * 14, 32.5 + dz * 14);
+    const u = sim.units;
+    const far = (): number => Math.hypot(u.x[op] - 32.5, u.z[op] - 32.5);
+    const push = how === 'walk' ? 0.45 : 1;
+    while (far() > 1.2) {
+      sim.enqueue({ type: 'control', owner: PLAYER, id: op, mx: -dx * push, mz: -dz * push, yaw: from + S, fire: false, aim: false, crouch: how === 'creep' });
+      sim.step();
+      if (sim.vision.isSeen(ENEMY, op)) return far();
+    }
+    return 0;
+  }
+  /** Stay put this far off for a few seconds: seen? */
+  function stay(from: number, d: number, sec = 5): boolean {
+    const sim = field();
+    guard(sim, 32.5, 32.5, N);
+    const op = sim.spawnUnit(UnitKind.Operator, PLAYER, 32.5 + Math.sin(from) * d, 32.5 + Math.cos(from) * d);
+    let seen = false;
+    run(sim, sec, () => (seen ||= sim.vision.isSeen(ENEMY, op)));
+    return seen;
+  }
+
+  it('gives you away from any side, the more so the faster you move', () => {
+    for (const from of [S, S / 2]) {
+      const [fast, slow, low] = [approach(from, 'run'), approach(from, 'walk'), approach(from, 'creep')];
+      expect(fast).toBeGreaterThan(3.3);
+      expect(slow).toBeGreaterThan(2.5);
+      expect(slow).toBeLessThan(fast);
+      // Creeping, you can still get right up behind somebody.
+      expect(low).toBeLessThan(1.8);
+    }
+  });
+
+  it('even in the dark and standing still', () => {
+    expect(stay(0, 4)).toBe(true); // right in front
+    expect(stay(S, 1.8)).toBe(true); // breathing down his neck
+    expect(stay(S, 4)).toBe(false);
+    expect(stay(0, 9)).toBe(false);
+    // On the move you're made out from further off than that.
+    expect(approach(0, 'run')).toBeGreaterThan(6);
+    expect(approach(0, 'creep')).toBeLessThan(5);
+  });
+
+  it('is caught out of the corner of an eye by day, but not behind their back', () => {
+    expect(approach(S / 2, 'walk', 100)).toBeGreaterThan(7);
+    expect(approach(S, 'walk', 100)).toBeLessThan(4);
+  });
+
+  it("isn't noticed as far through a wall, nor by a camera behind its back", () => {
+    const sim = field();
+    for (let x = 24; x < 42; x++) sim.placeStructure('wall', ENEMY, x, 34);
+    guard(sim, 32.5, 32.5, S);
+    const op = sim.spawnUnit(UnitKind.Operator, PLAYER, 32.5, 35.7);
+    const u = sim.units;
+    let way = 1;
+    let seen = false;
+    run(sim, 6, () => {
+      if (Math.abs(u.x[op] - 32.5) > 2) way = u.x[op] > 32.5 ? -1 : 1;
+      sim.enqueue({ type: 'control', owner: PLAYER, id: op, mx: way * 0.45, mz: 0, yaw: N, fire: false, aim: false });
+      seen ||= sim.vision.isSeen(ENEMY, op);
+    });
+    expect(seen).toBe(false);
+
+    const cam = field();
+    cam.placeStructure('hq', ENEMY, 2, 50);
+    cam.placeStructure('generator', ENEMY, 8, 50);
+    cam.placeStructure('camera', ENEMY, 32, 32, N);
+    cam.economy.allocatePower();
+    const by = cam.spawnUnit(UnitKind.Operator, PLAYER, 32.5, 30.5);
+    run(cam, 3);
+    expect(cam.vision.suspicion(by)).toBe(0);
+  });
+
+  it('so your squad goes at a crouch when you do, or when the enemy is near', () => {
+    const sim = field();
+    const u = sim.units;
+    const [a, b] = [0, 1].map((k) => sim.spawnUnit(UnitKind.Operator, PLAYER, 10.5 + k * 2, 10.5));
+    const go = (sec: number, crouch: boolean): void => {
+      run(sim, sec, () => sim.enqueue({ type: 'control', owner: PLAYER, id: a, mx: 0, mz: 1, yaw: N, fire: false, aim: false, crouch }));
+    };
+    sim.enqueue({ type: 'follow', owner: PLAYER, ids: [b], leader: a });
+    go(2, false);
+    expect(u.posture[b]).toBe(Posture.Stand);
+    go(2, true);
+    expect(u.posture[b]).toBe(Posture.Kneel);
+    // Sent on their own, past a guard.
+    const lone = field();
+    guard(lone, 32.5, 40.5, N);
+    const op = lone.spawnUnit(UnitKind.Operator, PLAYER, 20.5, 33.5);
+    lone.enqueue({ type: 'move', owner: PLAYER, ids: [op], x: 44.5, z: 33.5 });
+    let low = 0;
+    let seen = false;
+    run(lone, 14, () => {
+      if (lone.units.posture[op] === Posture.Kneel) low++;
+      seen ||= lone.vision.isSeen(ENEMY, op);
+    });
+    expect(low).toBeGreaterThan(80);
+    expect(seen).toBe(false);
+  });
+});
+
 describe('special forces hold their fire', () => {
   function team(): { sim: Sim; ops: number[]; foes: number[] } {
     const sim = field();

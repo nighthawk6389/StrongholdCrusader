@@ -984,7 +984,7 @@ const SQUAD_ORDERS: { key: GroundOrder; name: string; short: string; title: stri
 /** Special forces: how close somebody is to making you out, and which way they are. */
 function StealthRing({ s }: { s: NonNullable<ControlInfo['stealth']> }) {
   const seen = s.notice >= 1;
-  const state = seen ? 'Spotted' : s.notice > 0.02 ? (s.gun ? 'A gun or camera is on you' : 'Somebody is looking') : s.lit > 0.45 ? 'Hidden · in the light' : 'Hidden';
+  const state = seen ? 'Spotted' : s.notice > 0.02 ? (s.gun ? 'A gun or camera is on you' : s.heard ? 'Too close: they hear you' : 'Somebody is looking') : s.lit > 0.45 ? 'Hidden · in the light' : 'Hidden';
   return (
     <>
       {s.bearing !== null && s.notice > 0.02 && (
@@ -1410,10 +1410,12 @@ function Help({ game }: { game: GameActions }) {
         </p>
         <p className="muted">
           <b>Staying hidden:</b> being in the light isn't being seen: somebody has to be looking your way, a guard, a gun
-          tower or a camera. The pale fans on the ground show what they can see. The eye over an operator fills while
+          tower or a camera. But come too close to a guard and they notice you whichever way they face, sooner if you're
+          moving and soonest if you're running. The pale shapes on the ground show how far they can see, and how near is
+          too near. The eye over an operator fills while
           they're being made out; get out of view and it empties again. Your operators hold their fire until you shoot,
           they're shot at or they're spotted. {s.isTouch ? <><b>Crouch</b> makes</> : <><b>C</b> crouches, which makes</>} you harder to
-          see. At a wall, {s.isTouch ? 'the prompt' : <b>Space</b>} throws a rope over it. Guards who find a rope cut it.
+          see and hear, and your squad keeps low with you. At a wall, {s.isTouch ? 'the prompt' : <b>Space</b>} throws a rope over it. Guards who find a rope cut it.
         </p>
         <p className="muted">
           <b>Things to use:</b> alarm boxes, breakers, locks, fuel drums, tunnels, even an enemy gun with nobody left at

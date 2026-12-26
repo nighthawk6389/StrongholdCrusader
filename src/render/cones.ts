@@ -1,9 +1,12 @@
 import * as THREE from 'three';
 import type { Sim } from '../sim/sim';
+import { SIDE_VIEW } from '../sim/vision';
 import { UNIT_TYPES } from '../sim/unitTypes';
 
-/** Rays per fan, fans at once, and how often they're worked out again (seconds). */
+/** Rays per fan (ahead, to each side and behind), fans at once, and how often they're worked out again (seconds). */
 const RAYS = 22;
+const SIDE_RAYS = 5;
+const BACK_RAYS = 12;
 const FANS = 16;
 const EVERY = 0.12;
 /** Only show who could matter soon: watchers this close to one of your special forces. */
@@ -11,7 +14,8 @@ const NEAR = 20;
 
 /**
  * What enemies near your special forces can see, drawn on the ground: a fan in front of every guard, gun and camera,
- * as far as they would make that soldier out in this light, cut off by whatever is in the way.
+ * as far as they would make that soldier out in this light, cut off by whatever is in the way. Round every guard is
+ * the ground they'd hear that soldier on, whichever way they face: small for someone creeping, wide for someone running.
  */
 export class ViewCones {
   readonly mesh: THREE.Mesh;
@@ -19,9 +23,11 @@ export class ViewCones {
   private col: THREE.BufferAttribute;
   private age = 1;
   private shown = false;
+  /** What's drawn eases toward what's true, so that a fan grows rather than jumps when somebody sets off. */
+  private drawn = new Map<number, [number, number, number]>();
 
   constructor(private sim: Sim) {
-    const n = FANS * RAYS * 6;
+    const n = FANS * (RAYS + 2 * SIDE_RAYS + BACK_RAYS) * 3;
     this.pos = new THREE.BufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage);
     this.col = new THREE.BufferAttribute(new Float32Array(n * 4), 4).setUsage(THREE.DynamicDrawUsage);
     const g = new THREE.BufferGeometry();
@@ -39,6 +45,7 @@ export class ViewCones {
     if (mine.length === 0 || strength <= 0) {
       this.mesh.visible = this.shown = false;
       this.age = 1;
+      this.drawn.clear();
       return;
     }
     if (this.age < EVERY && this.shown) return;
@@ -76,8 +83,19 @@ export class ViewCones {
           }
         }
         if (j < 0) continue;
-        const reach = vision.reachOf(w, j);
-        if (reach < 0.8) continue;
+        let reach = vision.reachOf(w, j);
+        let side = vision.sideReachOf(w, j, reach);
+        let ear = vision.earshotOf(w, j);
+        if (Math.max(reach, ear) < 0.8) continue;
+        if (w.unit >= 0) {
+          const was = this.drawn.get(w.unit);
+          if (was) {
+            reach = was[0] + (reach - was[0]) * 0.45;
+            side = was[1] + (side - was[1]) * 0.45;
+            ear = was[2] + (ear - was[2]) * 0.45;
+          }
+          this.drawn.set(w.unit, [reach, side, ear]);
+        }
         fans++;
         const n = vision.eye[j] === w.unit && (w.unit >= 0 || Math.hypot(vision.eyeX[j] - w.x, vision.eyeZ[j] - w.z) < 0.5) ? Math.min(1, vision.notice[owner][j]) : 0;
         const wary = w.unit >= 0 && sim.awareness.level[w.unit] > 0;
@@ -85,22 +103,29 @@ export class ViewCones {
         const [r, g, b] = n > 0.02 ? [1, 0.55 - 0.45 * n, 0.12] : wary ? [1, 0.75, 0.25] : [0.95, 0.95, 0.8];
         const a0 = (n > 0.02 ? 0.34 + 0.2 * n : 0.24) * strength;
         const half = Math.min(w.half, Math.PI * 0.98);
-        let px = 0;
-        let pz = 0;
-        for (let k = 0; k <= RAYS; k++) {
-          const a = w.facing - half + (2 * half * k) / RAYS;
-          const [sx, sz] = [Math.sin(a), Math.cos(a)];
-          const far = vision.clearRun(w.x, w.z, w.h, a, reach);
-          const x = Math.min(map.width - 0.1, Math.max(0.1, w.x + sx * far));
-          const z = Math.min(map.height - 0.1, Math.max(0.1, w.z + sz * far));
-          if (k > 0) {
-            const e = 0.12 * a0;
-            put(w.x, w.z, r, g, b, a0);
-            put(px, pz, r, g, b, e);
-            put(x, z, r, g, b, e);
+        const fan = (from: number, to: number, rays: number, far: number, near: number, edge: number): void => {
+          let px = 0;
+          let pz = 0;
+          for (let k = 0; k <= rays; k++) {
+            const a = w.facing + from + ((to - from) * k) / rays;
+            const d = Math.max(vision.clearRun(w.x, w.z, w.h, a, Math.max(far, near)), near / 2);
+            const x = Math.min(map.width - 0.1, Math.max(0.1, w.x + Math.sin(a) * d));
+            const z = Math.min(map.height - 0.1, Math.max(0.1, w.z + Math.cos(a) * d));
+            if (k > 0) {
+              put(w.x, w.z, r, g, b, a0);
+              put(px, pz, r, g, b, edge * a0);
+              put(x, z, r, g, b, edge * a0);
+            }
+            px = x;
+            pz = z;
           }
-          px = x;
-          pz = z;
+        };
+        fan(-half, half, RAYS, reach, ear, 0.12);
+        if (w.senses) {
+          const wide = Math.min(half + SIDE_VIEW, Math.PI);
+          fan(-wide, -half, SIDE_RAYS, side, ear, 0.3);
+          fan(half, wide, SIDE_RAYS, side, ear, 0.3);
+          fan(wide, 2 * Math.PI - wide, BACK_RAYS, 0, ear, 0.45);
         }
       }
     }

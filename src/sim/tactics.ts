@@ -35,6 +35,10 @@ const CALM = 8 * TICK_RATE;
 const SQUAD_TICKS = 5;
 const TEAM_TICKS = 10;
 const POSTURE_TICKS = 4;
+/** Special forces: how often they think about going at a crouch, how near an enemy has to be, and how fast that is. */
+const CREEP_TICKS = 5;
+const CREEP_RANGE = 12;
+export const CREEP_SPEED = 0.6;
 const ENLIST_TICKS = 40;
 /** A magazine this small belongs to a weapon whose rate of fire already includes reloading. */
 const MAG_MIN = 15;
@@ -206,6 +210,8 @@ export class Tactics {
   readonly rising = new Uint8Array(MAX_UNITS);
   /** Tick of the last posture change, near miss, target in sight, and choice of a firing position (0 = never). */
   readonly postureAt = new Int32Array(MAX_UNITS);
+  /** Special forces keeping low: they creep, so as not to be heard. */
+  readonly creeping = new Uint8Array(MAX_UNITS);
   readonly fireAt = new Int32Array(MAX_UNITS);
   readonly seenAt = new Int32Array(MAX_UNITS);
   readonly spotAt = new Int32Array(MAX_UNITS);
@@ -910,8 +916,42 @@ export class Tactics {
     for (let i = 0; i < u.count; i++) {
       if (!u.alive[i]) continue;
       if (this.rising[i] > 0) this.rising[i]--;
+      if ((tick + i) % CREEP_TICKS === 0) this.creeping[i] = this.shouldCreep(i) ? 1 : 0;
       if ((tick + i) % POSTURE_TICKS === 0 && this.eligible(i)) this.upkeep(i);
     }
+  }
+
+  /**
+   * Hidden special forces go at a crouch when whoever they follow does, and by themselves when there's an enemy they
+   * know of close by (unless told to run).
+   */
+  private shouldCreep(i: number): boolean {
+    const { sim } = this;
+    const u = sim.units;
+    if (!sim.vision.sneaks(i) || !sim.awareness.holding(i)) return false;
+    const l = u.order[i] === Order.Follow ? u.leader[i] : -1;
+    if (l >= 0) {
+      if (Math.hypot(u.x[l] - u.x[i], u.z[l] - u.z[i]) > 9) return false; // left behind: catch up
+      if (u.posture[l] !== Posture.Stand) return true;
+      if (Math.hypot(u.vx[l], u.vz[l]) > 1.9) return false;
+    } else if (u.order[i] === Order.Move && this.gait[i] === Gait.Run) return false;
+    for (let j = 0; j < u.count; j++) {
+      if (!u.alive[j] || u.owner[j] === u.owner[i] || u.owner[j] === 0) continue;
+      if (Math.abs(u.x[j] - u.x[i]) > CREEP_RANGE || Math.abs(u.z[j] - u.z[i]) > CREEP_RANGE) continue;
+      const t = UNIT_TYPES[u.kind[j]];
+      if (t.armed && !t.fly && sim.vision.isSeen(u.owner[i], j) && Math.hypot(u.x[j] - u.x[i], u.z[j] - u.z[i]) < CREEP_RANGE) return true;
+    }
+    return false;
+  }
+
+  /** Setting off: on your feet, or at a crouch if that's how it has to be. Returns how fast that is. */
+  setOff(i: number): number {
+    if (this.creeping[i]) {
+      this.crouch(i, true);
+      return CREEP_SPEED;
+    }
+    this.standUp(i);
+    return 1;
   }
 
   /** What a team knows about the enemy around it. */
@@ -1534,7 +1574,8 @@ export class Tactics {
     if (o === Order.Control) return;
     this.reloadInTurn(i);
     if (u.layer[i] === 1 || u.plantTimer[i] > 0) {
-      if (u.posture[i] !== Posture.Stand) this.standUp(i);
+      if (this.creeping[i] && u.plantTimer[i] <= 0) this.crouch(i, true);
+      else if (u.posture[i] !== Posture.Stand) this.standUp(i);
       return;
     }
     const l = this.leg[i];
@@ -1549,7 +1590,7 @@ export class Tactics {
     const p = u.posture[i];
     let want: number = Posture.Stand;
     if (shot || engaged) want = this.lowPosture(i, shot);
-    else if (l === Leg.Cover || (o === Order.Follow && this.watching(i))) want = Posture.Kneel;
+    else if (this.creeping[i] || l === Leg.Cover || (o === Order.Follow && this.watching(i))) want = Posture.Kneel;
     else {
       const last = Math.max(this.fireAt[i], this.seenAt[i]);
       if (last > 0 && tick - last < CALM) want = Math.max(p, Posture.Kneel);

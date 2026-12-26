@@ -340,7 +340,9 @@ cheating).
 - **Detection** is the observer's capability against the target's signature,
   given the light level and range. Special forces are the exception: suspicion
   of them builds up only while they're inside somebody's field of view
-  (`vision.ts`), and light sets how fast.
+  (`vision.ts`), and light sets how fast. Guards also notice whoever comes too
+  close, from any side and in any light: running carries furthest, then
+  walking, then standing still, and crouching roughly halves it.
 - **Noise pings:** unsuppressed fire and explosions reveal the shooter on the
   enemy minimap for a few seconds.
 - **Flares and illumination rounds** light an area for about 30 s.

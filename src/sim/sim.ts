@@ -12,7 +12,7 @@ import { Awareness } from './awareness';
 import { Devices } from './devices';
 import { Ropes, type RopeOffer } from './ropes';
 import type { RadioMessage } from './radio';
-import { Tactics, type Intent, type OrderKind } from './tactics';
+import { CREEP_SPEED, Tactics, type Intent, type OrderKind } from './tactics';
 import { UNIT_TYPES } from './unitTypes';
 import type { Mission, MissionViewKind } from './missions';
 import { ServiceRecords } from './service';
@@ -600,8 +600,7 @@ export class Sim {
       }
     }
 
-    this.tactics.standUp(i);
-    const speed = type.speed * speedMul * this.footing(i) * Math.min(1, 0.3 + dist / 1.0);
+    const speed = this.tactics.setOff(i) * type.speed * speedMul * this.footing(i) * Math.min(1, 0.3 + dist / 1.0);
     u.vx[i] = u.vx[i] * 0.35 + dirX * speed * 0.65;
     u.vz[i] = u.vz[i] * 0.35 + dirZ * speed * 0.65;
     const moved = this.moveWithCollision(i, u.vx[i] * TICK_SEC, u.vz[i] * TICK_SEC);
@@ -864,7 +863,7 @@ export class Sim {
         const k = len > 1 ? 1 / len : 1;
         if (!t.fly && !t.vehicle) this.tactics.crouch(id, !!c.crouch);
         const speed =
-          t.speed * (c.aim && !t.fly && !t.vehicle ? 0.5 : 1) * (u.posture[id] === Posture.Kneel ? 0.6 : 1) * (u.suppressed[id] > 0 ? 0.6 : 1) * (this.traps.onEnemyWire(id) ? WIRE_SLOW : 1);
+          t.speed * (c.aim && !t.fly && !t.vehicle ? 0.5 : 1) * (u.posture[id] === Posture.Kneel ? CREEP_SPEED : 1) * (u.suppressed[id] > 0 ? 0.6 : 1) * (this.traps.onEnemyWire(id) ? WIRE_SLOW : 1);
         u.vx[id] = u.plantTimer[id] > 0 ? 0 : c.mx * k * speed;
         u.vz[id] = u.plantTimer[id] > 0 ? 0 : c.mz * k * speed;
         u.heading[id] = wrapAngle(c.yaw);
@@ -1253,8 +1252,7 @@ export class Sim {
       // Close enough: drift toward the slot, don't crowd the leader.
       const d = Math.hypot(sx - u.x[i], sz - u.z[i]);
       if (d > 0.5 && this.map.walkableAt(sx, sz, u.layer[i], u.owner[i])) {
-        this.tactics.standUp(i);
-        const sp = UNIT_TYPES[u.kind[i]].speed * 0.8;
+        const sp = UNIT_TYPES[u.kind[i]].speed * 0.8 * this.tactics.setOff(i);
         u.vx[i] = ((sx - u.x[i]) / d) * sp;
         u.vz[i] = ((sz - u.z[i]) / d) * sp;
         this.moveWithCollision(i, u.vx[i] * TICK_SEC, u.vz[i] * TICK_SEC);

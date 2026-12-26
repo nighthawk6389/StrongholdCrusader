@@ -170,7 +170,8 @@ export const longshot: MissionScript = {
     });
     const place = (dx: number, dz: number, face: number, scan = 0.8) => ({ x: E.x + dx, z: E.z + dz, layer: 0, face, scan });
     m.station(sim, 'guards', ENEMY, [[UnitKind.Rifleman, m.many(4)]], [place(-10, -1.5, WEST), place(-10, 2, WEST), place(10.5, 2.5, EAST), place(5.5, -8.5, Math.PI), place(2.5, 11.5, 0), place(9.5, -4, EAST)]);
-    m.patrol(sim, 'guards', UnitKind.Rifleman, { x: E.x + 14, z: E.z - 13 }, { x: E.x + 14, z: E.z + 9 });
+    // (He turns back short of the telephone box: there's time to tap it while he's walking away.)
+    m.patrol(sim, 'guards', UnitKind.Rifleman, { x: E.x + 14, z: E.z - 5 }, { x: E.x + 14, z: E.z + 10 });
     m.patrol(sim, 'guards', UnitKind.Rifleman, { x: E.x - 7, z: E.z + 14 }, { x: E.x + 9, z: E.z + 14 });
     const battery = [-7, 8].flatMap((dz) => m.muster(sim, 'battery', ENEMY, { x: E.x + 21, z: E.z + dz }, EAST, [[UnitKind.Howitzer, 1]]));
     for (const g of battery) u.deploy[g] = 1;
