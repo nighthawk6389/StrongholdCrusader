@@ -1364,6 +1364,7 @@ export class Game implements GameActions {
           if (ownsSlot(this.instanceId)) clearGame(); // a finished match isn't worth resuming (but don't wipe another game's save)
           const stage = this.setup.trail;
           const going = stage !== null && e.result === 'victory' && TRAIL[stage + 1] ? this.sim.service.veterans(this.player) : [];
+          this.input.exitPointer(); // the mouse is needed for the buttons
           setHud({ result: { result: e.result, reason: e.reason, roll: this.rollCall(going) } });
           const m = this.sim.mission;
           if (m) {
