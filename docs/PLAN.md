@@ -662,6 +662,14 @@ docs/
     reach and ears are dulled (`DULLED`), and a sleeper can be taken from any side. `slack` in `WITS` sets how much of it
     there is per difficulty. Whoever mans a gun or a lookout (`Post.strict`) does none of it, and any alarm ends it.
     It runs off the clock and unit numbers, not `sim.rng`, so it never changes how a battle's dice fall.
+20. ~~**The first ten minutes**~~ Done. A main menu with the game itself on film behind it and one button for what comes
+    next (`src/ui/MainMenu.tsx`, `menuPages.ts`, `MenuBackdrop.tsx`); a short card before each battle, a field manual and
+    tips that come once, when they help (`src/ui/Guide.tsx`, `src/game/tips.ts`), in place of a page of text; training
+    that puts you in a soldier in the first minute. One set of drawn icons instead of emoji (`src/ui/icons.tsx`), two
+    typefaces, and panels that hang off the measured height of the top bar (`--under`), so they no longer cover each
+    other on any screen. Civilians differ in clothes, hats, skin and build (`src/render/looks.ts`) and spend their free
+    time all over the base, some in pairs, instead of in a heap by the hub.
+    Next on the way to a studio look: recorded sound and music, a playtest with strangers, an artist for the key pieces.
 
 ---
 

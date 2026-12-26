@@ -1,0 +1,29 @@
+/* Licence: fonts/OFL.txt. */
+@font-face {
+  font-family: 'Garrison Stencil';
+  src: url('./fonts/stencil-800.woff2') format('woff2');
+  font-weight: 800;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Barlow Semi Condensed';
+  src: url('./fonts/barlow-500.woff2') format('woff2');
+  font-weight: 400 500;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Barlow Semi Condensed';
+  src: url('./fonts/barlow-600.woff2') format('woff2');
+  font-weight: 600;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Barlow Semi Condensed';
+  src: url('./fonts/barlow-700.woff2') format('woff2');
+  font-weight: 700 900;
+  font-display: swap;
+}
+:root {
+  --font: 'Barlow Semi Condensed', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --stencil: 'Garrison Stencil', 'Barlow Semi Condensed', Impact, system-ui, sans-serif;
+}

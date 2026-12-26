@@ -8,15 +8,15 @@ Status of the 0.9.0 launch candidate. Items marked **You** need someone with acc
 | Area | State |
 | --- | --- |
 | Name and branding | Garrison Zero everywhere players see it: title screen wordmark, browser tab, installed-app name, emblem icon (SVG, 192/512 PNG, maskable, Apple touch icon), loading splash, link-preview image (`public/og-image.jpg`, 1200×630). |
-| Modes | Tutorial (14 steps), Commander's Trail (8 stages), Skirmish (8 commanders × 6 maps × 3 difficulties, random layouts), Hold the Line, Sandbox. |
+| Modes | Tutorial (16 steps), Commander's Trail (8 stages), Skirmish (8 commanders × 6 maps × 3 difficulties, random layouts), Hold the Line, Sandbox. |
 | Saving | Autosave every 30 s and when you leave; resume on return; one slot per browser, owned by the copy of the game played last (stale tabs and cached pages can't overwrite it). Trail, tutorial and settings progress kept locally. |
 | Offline / install | Service worker caches the game after the first visit; installable to phone home screens. |
-| Settings | Volumes, graphics quality, camera speeds, edge scrolling, look sensitivity and invert, help card. |
+| Settings | Volumes, graphics quality, camera speeds, edge scrolling, look sensitivity and invert, tips. |
 | Sound | Procedural effects and adaptive music (no audio files, nothing to license). |
 | Errors | Any uncaught error shows a "Something went wrong" screen with Reload / Main menu and the build id, instead of a frozen page. |
 | About | Version and build id, privacy note (no accounts, ads or tracking), credits, "Reset all progress". |
 | Caching | Hashed assets cached for a year; three.js and React in their own files, so game updates don't re-download them. The service worker is never cached by the CDN. |
-| Tests | 220+ automated tests (simulation, AI, maps, saves, tutorial, settings); browser checks on desktop, iPhone SE and iPhone 13 (landscape). |
+| Tests | 490+ automated tests (simulation, AI, maps, saves, tutorial, settings); browser checks on desktop, iPhone SE and iPhone 13 (landscape). |
 
 ## Performance (measured)
 

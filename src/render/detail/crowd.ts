@@ -62,7 +62,7 @@ export class Crowd {
     return this.rows >= CROWD;
   }
 
-  /** `matrices`: column-major skinning matrices, 16 floats per bone. `shade` darkens the clothes. */
+  /** `matrices`: column-major skinning matrices, 16 floats per bone. `shade` darkens the clothes; for civilians it's 2 and up, their looks. */
   add(models: readonly (string | null)[], matrices: Float32Array, tint: THREE.Color, shade: number): void {
     if (this.full) return;
     const r = this.rows++;

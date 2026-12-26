@@ -1,3 +1,4 @@
+import type { Look } from '../looks';
 import type * as THREE from 'three';
 import { Kit } from './kit';
 import { Surface as S } from './surfaces';
@@ -169,23 +170,39 @@ export function figureLeg(): THREE.BufferGeometry {
   return k.done();
 }
 
-/** Civilian: a loose shirt (tinted by job) and everything that isn't shirt. */
-export function figureCivilian(): { shirt: THREE.BufferGeometry; head: THREE.BufferGeometry } {
+/** Civilians: a loose shirt (tinted by job or person) and, for each of the looks, everything that isn't shirt. */
+export function figureCivilian(looks: readonly Look[]): { shirt: THREE.BufferGeometry; heads: THREE.BufferGeometry[] } {
   const a = kit(10);
   a.limb(S.Cloth, 0xffffff, [[0, 0.42, 0, 0.128], [0, 0.56, 0.004, 0.122], [0, 0.7, 0.004, 0.132], [0, 0.8, 0, 0.098]], { flat: 0.76 });
   for (const s of [-1, 1]) a.limb(S.Cloth, 0xf2f2f2, [[s * 0.14, 0.785, 0, 0.055], [s * 0.19, 0.67, 0.01, 0.05]]);
-  const b = kit(11);
-  for (const s of [-1, 1]) {
-    b.limb(S.Skin, SKIN, [[s * 0.187, 0.68, 0.01, 0.036], [s * 0.2, 0.57, 0.04, 0.031], [s * 0.175, 0.49, 0.1, 0.026]]);
-    b.ball(S.Skin, SKIN, 0.032, s * 0.17, 0.475, 0.115);
-  }
-  head(b, 0xb7a987);
-  // Headscarf held by a cord.
-  b.ball(S.Cloth, 0xd9cfb4, 0.1, 0, 0.955, -0.008, { sy: 0.92 });
-  b.limb(S.Cloth, 0xd9cfb4, [[0, 0.95, -0.05, 0.075], [0, 0.85, -0.075, 0.07], [0, 0.76, -0.075, 0.055]]);
-  b.ring(S.Cloth, 0x2a2622, 0.094, 0.011, 0, 0.99, -0.008, { rx: Math.PI / 2 });
-  b.cyl(S.Cloth, 0x5b4630, 0.105, 0.112, 0.04, 0, 0.49, 0.002);
-  return { shirt: a.done(), head: b.done() };
+  const heads = looks.map((l, i) => {
+    const b = kit(11 + i * 100);
+    for (const s of [-1, 1]) {
+      b.limb(S.Skin, l.skin, [[s * 0.187, 0.68, 0.01, 0.036], [s * 0.2, 0.57, 0.04, 0.031], [s * 0.175, 0.49, 0.1, 0.026]]);
+      b.ball(S.Skin, l.skin, 0.032, s * 0.17, 0.475, 0.115);
+    }
+    b.ball(S.Skin, l.skin, 0.084, 0, 0.915, 0.012, { sy: 1.15 });
+    b.cyl(S.Skin, l.skin, 0.045, 0.05, 0.07, 0, 0.84, 0);
+    if (l.beard) b.ball(S.Cloth, l.hair, 0.062, 0, 0.874, 0.044, { sy: 0.8 });
+    if (l.hat === 'scarf') {
+      // Held by a cord, hanging down the neck.
+      b.ball(S.Cloth, l.hatColor, 0.1, 0, 0.955, -0.008, { sy: 0.92 });
+      b.limb(S.Cloth, l.hatColor, [[0, 0.95, -0.05, 0.075], [0, 0.85, -0.075, 0.07], [0, 0.76, -0.075, 0.055]]);
+      b.ring(S.Cloth, 0x2a2622, 0.094, 0.011, 0, 0.99, -0.008, { rx: Math.PI / 2 });
+    } else {
+      b.ball(S.Cloth, l.hair, 0.088, 0, 0.94, -0.012, { sy: 1.02 });
+      if (l.hat === 'cap') {
+        b.ball(S.Cloth, l.hatColor, 0.096, 0, 0.972, -0.004, { sy: 0.72 });
+        b.box(S.Cloth, l.hatColor, 0.12, 0.014, 0.09, 0, 0.972, 0.115, { rx: 0.12 });
+      } else if (l.hat === 'wide') {
+        b.cyl(S.Cloth, l.hatColor, 0.17, 0.185, 0.016, 0, 0.985, 0);
+        b.cyl(S.Cloth, l.hatColor, 0.078, 0.095, 0.075, 0, 1.025, 0);
+      }
+    }
+    b.cyl(S.Cloth, 0x5b4630, 0.105, 0.112, 0.04, 0, 0.49, 0.002);
+    return b.done();
+  });
+  return { shirt: a.done(), heads };
 }
 
 /** Someone who has fallen, stretched out along z with the head at +z: 0 face down, 1 on the back, 2 on the side. */

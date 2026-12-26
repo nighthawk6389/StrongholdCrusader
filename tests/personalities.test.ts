@@ -4,7 +4,7 @@ import { TICK_RATE } from '../src/sim/clock';
 import { createScenario, ENEMY, PLAYER, type MatchOptions } from '../src/sim/scenario';
 import { loadSim, saveSim, type SimSave } from '../src/sim/save';
 import type { Sim, SimEvent } from '../src/sim/sim';
-import { UnitKind } from '../src/sim/unitTypes';
+import { UNIT_TYPES, UnitKind } from '../src/sim/unitTypes';
 import { maxHp } from '../src/sim/structures';
 
 function runSec(sim: Sim, sec: number, onEvent?: (e: SimEvent) => void): void {
@@ -45,10 +45,12 @@ describe('AI personalities', () => {
     const said = (e: SimEvent): void => {
       if (e.type === 'taunt' && e.owner === ENEMY) lines.push(e.text);
     };
-    // The player does nothing, so keep their HQ standing long enough for the motor pool to deliver.
+    // The player does nothing, so keep their HQ and Commander going long enough for the motor pool to deliver.
     const hold = (): void => {
       const hq = sim.economy.hqOf(PLAYER);
       if (hq) hq.hp = maxHp(hq);
+      const boss = sim.commanderOf(PLAYER);
+      if (boss >= 0) sim.units.hp[boss] = UNIT_TYPES[UnitKind.Commander].hp;
     };
     for (let t = 0; t < 900 && ai.namedTankId < 0; t += 10) {
       hold();

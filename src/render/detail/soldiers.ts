@@ -4,7 +4,7 @@ import { DIR_X, DIR_Z } from '../../sim/flowfield';
 import { UNIT_TYPES, UnitKind } from '../../sim/unitTypes';
 import { Task } from '../../sim/units';
 import { COMMANDER_TINT, TEAM_COLORS } from '../palette';
-import { IDLE_COLOR, JOB_COLORS } from '../units';
+import { buildOf, lookOf, shirtOf } from '../looks';
 import type { MoveSet } from './animator';
 import { Crowd } from './crowd';
 import { Crumple, groundTilt, lyingPose, LYING, poseMatrices, restingPose, type Pose } from './fallen';
@@ -36,7 +36,7 @@ const GEAR: Record<number, string | null> = {
   [UnitKind.AT]: 'gear5',
 };
 
-const scaleOf = (kind: number): number => (kind === UnitKind.Commander ? 1.15 : kind === UnitKind.Civilian ? 0.95 : 1);
+const scaleOf = (kind: number, id: number): number => (kind === UnitKind.Commander ? 1.15 : kind === UnitKind.Civilian ? buildOf(id) : 1);
 
 interface Actor {
   rig: SoldierRig;
@@ -74,6 +74,8 @@ export interface Fallen {
   z: number;
   yaw: number;
   owner: number;
+  /** Which unit it was (0 if not known): civilians keep their looks. */
+  who: number;
   kind: number;
   /** Which of the recorded ways to fall like this. */
   pick: number;
@@ -95,7 +97,7 @@ export class CloseSoldiers {
   onStep: ((x: number, z: number, heading: number, left: boolean) => void) | null = null;
   private actors = new Map<number, Actor>();
   /** Hit a moment ago and still going down. */
-  private crumples: { fall: Crumple; x: number; y: number; z: number; owner: number; kind: number }[] = [];
+  private crumples: { fall: Crumple; x: number; y: number; z: number; owner: number; kind: number; id: number }[] = [];
   private order: { id: number; px: number }[] = [];
   private lying: Pose[] = Array.from({ length: LYING }, (_, i) => lyingPose(i));
   private still = new Float32Array(BONES * 16);
@@ -182,9 +184,9 @@ export class CloseSoldiers {
       f.tilt = this.lean(f);
       how = { set, pick: f.pick, dx, dz, toY: f.y, tilt: f.tilt };
     }
-    const fall = new Crumple(a.rig, f.variant, x, y, z, u.heading[id], scaleOf(a.kind), how);
+    const fall = new Crumple(a.rig, f.variant, x, y, z, u.heading[id], scaleOf(a.kind, id), how);
     if (set) f.pose = fall.rest;
-    this.crumples.push({ fall, x: f.x, y, z: f.z, owner: a.owner, kind: a.kind });
+    this.crumples.push({ fall, x: f.x, y, z: f.z, owner: a.owner, kind: a.kind, id });
     return fall.sec;
   }
 
@@ -194,16 +196,16 @@ export class CloseSoldiers {
   }
 
   /** Put someone in the picture with the model that suits their size on screen. */
-  private draw(matrices: Float32Array, owner: number, kind: number, px: number, job = -1): void {
+  private draw(matrices: Float32Array, owner: number, kind: number, px: number, id: number, job = -1): void {
     const civ = kind === UnitKind.Civilian;
     let level = 'Far';
     if (px > HERO && !civ && this.hero < MAX_HERO) this.hero++, (level = 'Hero');
     else if (px > NEAR && this.near < MAX_NEAR) this.near++, (level = 'Near');
     if (civ) {
       const b = job >= 0 ? this.sim.structureById(job) : undefined;
-      this.col.setHex((b && JOB_COLORS[b.kind]) ?? IDLE_COLOR);
+      this.col.setHex(shirtOf(id, b?.kind ?? null));
     } else this.col.setHex((kind === UnitKind.Commander ? COMMANDER_TINT[owner] : TEAM_COLORS[owner]) ?? 0xaaaaaa);
-    this.crowd.add([(civ ? 'civilian' : 'soldier') + level, GEAR[kind] ?? null], matrices, this.col, kind === UnitKind.Operator ? 0.45 : 1);
+    this.crowd.add([(civ ? 'civilian' : 'soldier') + level, GEAR[kind] ?? null], matrices, this.col, civ ? 2 + lookOf(id) : kind === UnitKind.Operator ? 0.45 : 1);
   }
 
   /** Everyone on their feet and everyone going down. Follow with `lay` for the fallen, then `end`. */
@@ -259,14 +261,14 @@ export class CloseSoldiers {
         a.rig.muzzle.y += dy;
         a.rig.muzzle.z += dz;
         [a.x, a.y, a.z] = [p.x, p.y, p.z];
-        this.draw(m, u.owner[id], kind, px, kind === UnitKind.Civilian ? u.job[id] : -1);
+        this.draw(m, u.owner[id], kind, px, id, u.job[id]);
         continue;
       }
       [a.x, a.y, a.z] = [p.x, p.y, p.z];
       let dh = u.heading[id] - u.pheading[id];
       dh = Math.atan2(Math.sin(dh), Math.cos(dh));
       p.heading = u.pheading[id] + dh * v.alpha;
-      p.scale = scaleOf(kind);
+      p.scale = scaleOf(kind, id);
       p.hands = kind !== UnitKind.Civilian ? 'rifle' : u.carry[id] >= 0 ? 'load' : 'free';
       p.vx = (u.x[id] - u.px[id]) * 20;
       p.vz = (u.z[id] - u.pz[id]) * 20;
@@ -309,11 +311,11 @@ export class CloseSoldiers {
       a.fresh = false;
       a.dt = a.gameDt = 0;
       if (this.onStep && p.ground) for (const s of a.rig.steps) this.onStep(s.x, s.z, s.heading, s.left);
-      this.draw(a.rig.matrices, u.owner[id], kind, px, kind === UnitKind.Civilian ? u.job[id] : -1);
+      this.draw(a.rig.matrices, u.owner[id], kind, px, id, u.job[id]);
     }
     for (let k = this.crumples.length - 1; k >= 0; k--) {
       const c = this.crumples[k];
-      if (c.fall.update(v.gameDt)) this.draw(c.fall.matrices, c.owner, c.kind, this.view.scale(c.x, c.y, c.z));
+      if (c.fall.update(v.gameDt)) this.draw(c.fall.matrices, c.owner, c.kind, this.view.scale(c.x, c.y, c.z), c.id);
       else this.crumples.splice(k, 1);
     }
   }
@@ -382,9 +384,9 @@ export class CloseSoldiers {
       const h = f.yaw + f.hips.head;
       this.q.premultiply(this.turn.setFromAxisAngle(this.a.set(-Math.cos(h), 0, Math.sin(h)), f.lift));
     }
-    this.m.compose(this.a.set(f.x, f.y, f.z), this.q, this.s.setScalar(SOLDIER_SCALE * scaleOf(f.kind)));
+    this.m.compose(this.a.set(f.x, f.y, f.z), this.q, this.s.setScalar(SOLDIER_SCALE * scaleOf(f.kind, f.who)));
     poseMatrices(f.pose ?? (this.set ? this.rest(this.set, f) : this.lying[f.variant]), this.m, this.still);
-    this.draw(this.still, f.owner, f.kind, px);
+    this.draw(this.still, f.owner, f.kind, px, f.who);
     return true;
   };
 

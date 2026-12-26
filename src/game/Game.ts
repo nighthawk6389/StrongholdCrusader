@@ -23,6 +23,7 @@ import { RadioLog, openCalls } from './radioLog';
 import { aimedAt, nextInSquad, orderSquad, squadOf, successor, type GroundOrder } from './squad';
 import { getSettings, onSettings } from './settings';
 import { TUTORIAL_STEPS, Tutorial } from './tutorial';
+import { Tips, type TipFacts } from './tips';
 import { useHud } from '../ui/store';
 import { MAPS } from '../sim/maps';
 import { clearMission, missionSetup, missionTitle } from './missionProgress';
@@ -43,7 +44,6 @@ const MAX_STEPS_PER_FRAME = 8;
 /** A frame at full quality taking this long (ms) means even the lightest version of the detailed look would crawl. */
 const TOO_SLOW = 300;
 const NO_SELECTION: ReadonlySet<number> = new Set();
-const HELP_KEY = 'm5-help-seen';
 const SLOWMO_KEY = 'slowmo';
 /** Real seconds between autosaves while playing. */
 const AUTOSAVE_SEC = 30;
@@ -76,6 +76,11 @@ export interface GameActions {
   toggleFullscreen(): void;
   dismissHelp(): void;
   showHelp(): void;
+  openSettings(): void;
+  closeSettings(): void;
+  /** Off the start card and into it. */
+  begin(): void;
+  dismissTip(): void;
   requestPointerLock(): void;
   centerOnBase(): void;
   startPlacing(kind: StructureKind): void;
@@ -203,7 +208,15 @@ export class Game implements GameActions {
   private lastHit = { unit: -1, at: 0 };
   /** Tutorial mode: the step tracker and what it watches. */
   private tutorial: Tutorial | null = null;
-  private tut = { recruited: 0, moved: false, camStart: { x: 0, z: 0, yaw: 0, dist: 0 }, refresh: 0 };
+  private tut = { recruited: 0, moved: false, camStart: { x: 0, z: 0, yaw: 0, dist: 0 }, refresh: 0, looked: false };
+  /** The start card is up; the battle hasn't begun. */
+  private starting = false;
+  /** Paused only while the manual or the settings are open. */
+  private hushed = false;
+  private readonly tips = new Tips();
+  private playedSec = 0;
+  /** A saved game, not a fresh one. */
+  private cameBack = false;
   readonly seed: number;
   /** Campaign: who and what came along on this mission. */
   private readonly orders: CampaignOrders | undefined;
@@ -322,10 +335,8 @@ export class Game implements GameActions {
     this.renderer.rounds.heard = (e, offsets, every) => this.hearGun(e, offsets, every);
 
     const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
-    let seenHelp = false;
     try {
       this.slowMo = localStorage.getItem(SLOWMO_KEY) === '1';
-      seenHelp = localStorage.getItem(HELP_KEY) === '1';
     } catch {
       /* storage unavailable */
     }
@@ -345,7 +356,6 @@ export class Game implements GameActions {
       trail: setup.trail !== null ? { stage: setup.trail, title: TRAIL[setup.trail].title, next: null } : null,
       quality: quality.name,
       debug: params.has('debug'),
-      showHelp: !seenHelp && getSettings().showHints && mode !== 'tutorial' && mode !== 'mission',
       slowMo: this.slowMo,
     });
     window.addEventListener('resize', () => this.renderer.resize());
@@ -367,6 +377,13 @@ export class Game implements GameActions {
         setHud({ paused: true });
       }
       this.pushMission();
+    }
+    this.cameBack = !!resume && !loadFailed;
+    // A fresh start waits for you behind a card that says what it's about.
+    if (!this.cameBack && mode !== 'tutorial' && mode !== 'mission') {
+      this.starting = true;
+      this.paused = true;
+      setHud({ start: true, paused: true });
     }
     if (resume && !loadFailed) this.resumeFrom(resume);
     // Starting on an empty slot or resuming the saved game makes this the game to save. An old link or tab
@@ -394,7 +411,7 @@ export class Game implements GameActions {
       if (document.hidden) this.onLeave();
       else if (this.pausedForAway) {
         this.pausedForAway = false;
-        this.toast(isTouchDevice() ? 'Paused while you were away: tap ▶ to carry on' : 'Paused while you were away: press P to carry on', 4);
+        this.toast(isTouchDevice() ? 'Paused while you were away: tap the play button to carry on' : 'Paused while you were away: press P to carry on', 4);
       }
     });
     window.addEventListener('pagehide', () => this.onLeave());
@@ -417,8 +434,8 @@ export class Game implements GameActions {
     this.renderer.rts.setView(g.view.yaw, g.view.dist);
     this.speed = g.view.speed || 1;
     this.paused = true;
-    setHud({ speed: this.speed, paused: true, showHelp: false });
-    if (!this.pending) this.toast(isTouchDevice() ? 'Welcome back! Paused: tap ▶ to carry on' : 'Welcome back! Paused: press P to carry on', 5);
+    setHud({ speed: this.speed, paused: true });
+    if (!this.pending) this.toast(isTouchDevice() ? 'Welcome back! Paused: tap the play button to carry on' : 'Welcome back! Paused: press P to carry on', 5);
   }
 
   private onLeave(): void {
@@ -635,6 +652,7 @@ export class Game implements GameActions {
         setHud({ radio: this.radio.entries });
       }
       this.pushHud();
+      this.updateTips(0.2);
     }
     if (this.fpsTimer >= 1) {
       setHud({
@@ -1034,19 +1052,21 @@ export class Game implements GameActions {
       Math.hypot(r.target.x - c0.x, r.target.z - c0.z) > 6 || Math.abs(r.yaw - c0.yaw) > 0.4 || Math.abs(r.dist / c0.dist - 1) > 0.2;
     let selectedSoldiers = 0;
     for (const id of this.selected) if (UNIT_TYPES[u.kind[id]].armed) selectedSoldiers++;
-    const changed = t.update(
-      {
-        sim: this.sim,
-        player: this.player,
-        cameraMoved,
-        selectedSoldiers,
-        controlling: this.controlled >= 0,
-        moraleOpen: useHud.getState().moraleOpen,
-        recruited: this.tut.recruited,
-        moved: this.tut.moved,
-      },
-      dt,
-    );
+    const now = {
+      sim: this.sim,
+      player: this.player,
+      cameraMoved,
+      selectedSoldiers,
+      controlling: this.controlled >= 0,
+      moraleOpen: useHud.getState().moraleOpen,
+      recruited: this.tut.recruited,
+      moved: this.tut.moved,
+    };
+    if (!this.tut.looked) {
+      this.tut.looked = true;
+      if (this.cameBack) t.resume(now);
+    }
+    const changed = t.update(now, dt);
     this.tut.refresh -= dt;
     if (changed || this.tut.refresh <= 0) {
       this.tut.refresh = 0.5;
@@ -1062,8 +1082,8 @@ export class Game implements GameActions {
       tutorial: {
         index: Math.min(t.index, TUTORIAL_STEPS.length - 1),
         total: TUTORIAL_STEPS.length,
-        title: step?.title ?? 'Tutorial complete',
-        text: step ? (isTouchDevice() ? step.touch : step.desktop) : "You're ready. Try the Commander's Trail next.",
+        title: step?.title ?? 'Training complete',
+        text: step ? (isTouchDevice() ? step.touch : step.desktop) : "You're ready. The campaign is next: seven days, one squad.",
         done: t.celebrating,
         finished: t.finished,
       },
@@ -1498,9 +1518,9 @@ export class Game implements GameActions {
       storage = `Housing ${p.population} / ${p.housing} (all buildings)`;
     }
     if (def.power && def.power < 0) {
-      storage = s.powered ? `⚡ Powered (uses ${-def.power})` : `No power: build a Generator (needs ${-def.power})`;
+      storage = s.powered ? `Powered (uses ${-def.power})` : `No power: build a Generator (needs ${-def.power})`;
     } else if (def.power && def.power > 0 && s.kind === 'generator') {
-      storage = `⚡ Supplying ${s.workers.length ? def.power : 0} power · grid ${p.powerDemand}/${p.powerSupply}`;
+      storage = `Supplying ${s.workers.length ? def.power : 0} power · grid ${p.powerDemand}/${p.powerSupply}`;
     }
     const half = (n?: number): number => Math.floor((n ?? 0) / 2);
     const refund = def.buildable
@@ -1625,7 +1645,7 @@ export class Game implements GameActions {
     if (watching) return;
     this.lastAlertAt = now;
     audio.play('alert');
-    this.toast(`⚠ ${msg} ${isTouchDevice() ? '(tap ⚠ on the map)' : '(Tab to look)'}`, 3);
+    this.toast(`${msg} ${isTouchDevice() ? '(tap the warning on the map)' : '(Tab to look)'}`, 3);
     setHud({ alertAt: now });
   }
 
@@ -2475,13 +2495,129 @@ export class Game implements GameActions {
     setHud({ speed, paused: false });
   }
 
-  /** A briefing is up: nothing else listens to the keys. */
+  /** Something to read is up: nothing else listens to the keys. */
   get reading(): boolean {
-    return this.briefing;
+    return this.briefing || this.starting || useHud.getState().showHelp || useHud.getState().showSettings;
+  }
+
+  /** A key while reading: the ones that put it away. */
+  readingKey(code: string): void {
+    const { showHelp, showSettings } = useHud.getState();
+    if (showSettings) {
+      if (code === 'Escape') this.closeSettings();
+    } else if (showHelp) {
+      if (code === 'Escape') this.dismissHelp();
+    } else if (this.starting) {
+      if (code === 'Escape' || code === 'Enter' || code === 'Space') this.begin();
+    } else if (code === 'KeyM' || code === 'Escape') this.openBriefing();
+  }
+
+  begin(): void {
+    if (!this.starting) return;
+    this.starting = false;
+    this.paused = false;
+    setHud({ start: false, paused: false });
+  }
+
+  /** The battle waits while you read or change something. */
+  private hush(on: boolean): void {
+    if (on) {
+      if (this.paused) return;
+      this.hushed = true;
+      this.paused = true;
+      this.input.exitPointer();
+    } else {
+      if (!this.hushed) return;
+      this.hushed = false;
+      this.paused = false;
+    }
+    setHud({ paused: this.paused });
+  }
+
+  openSettings(): void {
+    this.hush(true);
+    setHud({ showSettings: true });
+  }
+
+  closeSettings(): void {
+    setHud({ showSettings: false });
+    this.hush(false);
+  }
+
+  dismissTip(): void {
+    this.tips.dismiss();
+    setHud({ tip: null });
+  }
+
+  /** The right tip for right now, if there is one. */
+  private updateTips(dt: number): void {
+    const hud = useHud.getState();
+    if (this.paused || this.sim.result || hud.placing || hud.targeting || hud.buildOpen) return;
+    if (!getSettings().showHints) {
+      if (hud.tip) this.dismissTip();
+      return;
+    }
+    this.playedSec += dt;
+    if (!this.tips.update(this.tipFacts(), dt)) return;
+    const t = this.tips.current;
+    setHud({ tip: t && { id: t.id, title: t.title, text: isTouchDevice() ? (t.touch ?? t.desktop) : t.desktop } });
+  }
+
+  private tipFacts(): TipFacts {
+    const { sim, player } = this;
+    const hud = useHud.getState();
+    const u = sim.units;
+    let manned = 0;
+    let followers = 0;
+    for (let i = 0; i < u.count; i++) {
+      if (!u.alive[i] || u.owner[i] !== player || !UNIT_TYPES[u.kind[i]].armed) continue;
+      if (u.layer[i] === 1) manned++;
+      if (this.controlled >= 0 && u.order[i] === Order.Follow) followers++;
+    }
+    let [walls, workplaces, floodlights] = [0, 0, 0];
+    for (const s of sim.structures) {
+      if (s.owner !== player) continue;
+      if (s.kind === 'wall') walls++;
+      else if (s.kind === 'floodlight') floodlights++;
+      else if (STRUCTURE_DEFS[s.kind].jobs && s.kind !== 'generator') workplaces++;
+    }
+    const kinds = new Set<number>();
+    let near = false;
+    for (const id of this.selected) {
+      if (!UNIT_TYPES[u.kind[id]].armed) continue;
+      kinds.add(u.kind[id]);
+      near ||= u.target[id] >= 0;
+    }
+    const c = this.controlled;
+    return {
+      mode: this.mode,
+      view: hud.view,
+      played: this.playedSec,
+      phase: sim.cycle.phase,
+      builds: hud.mission?.builds !== null,
+      idle: hud.eco.idle,
+      workplaces,
+      foodSeconds: hud.eco.foodSeconds,
+      morale: hud.eco.morale,
+      funds: hud.eco.funds,
+      walls,
+      manned,
+      floodlights,
+      generatorOk: hud.power.supply >= hud.power.demand,
+      selected: kinds.size ? this.selected.size : 0,
+      kinds,
+      building: hud.building && !hud.building.enemy ? hud.building.kind : null,
+      playing: c >= 0 ? u.kind[c] : null,
+      followers,
+      watched: c >= 0 && sim.vision.sneaks(c) && sim.vision.suspicion(c) > 0.08,
+      attacked: sim.timeSec - this.lastAlertAt < 6,
+      calls: hud.view === 'rts' ? openCalls(hud.radio, -1).length : 0,
+      enemiesNear: near,
+    };
   }
 
   togglePause(): void {
-    if (this.briefing) return;
+    if (this.reading) return;
     this.paused = !this.paused;
     setHud({ paused: this.paused });
   }
@@ -2540,14 +2676,11 @@ export class Game implements GameActions {
 
   dismissHelp(): void {
     setHud({ showHelp: false });
-    try {
-      localStorage.setItem(HELP_KEY, '1');
-    } catch {
-      /* storage unavailable */
-    }
+    this.hush(false);
   }
 
   showHelp(): void {
+    this.hush(true);
     setHud({ showHelp: true });
   }
 

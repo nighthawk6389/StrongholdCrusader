@@ -1,0 +1,339 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import type { GameActions } from '../game/Game';
+import { TRAIL } from '../game/setup';
+import { Icon } from './icons';
+import { useHud } from './store';
+
+/** What the start card says about a kind of game. */
+interface Opening {
+  title: string;
+  sub?: string;
+  text: string;
+  goal?: ReactNode;
+  moves: string[];
+}
+
+function useOpening(): Opening | null {
+  const mode = useHud((s) => s.gameMode);
+  const foe = useHud((s) => s.opponent);
+  const trail = useHud((s) => s.trail);
+  if (mode === 'hold') {
+    return {
+      title: 'Hold the Line',
+      text: 'Six waves come from the east, each bigger than the last. The first arrives in two and a half minutes. Two of them come at night.',
+      goal: (
+        <>
+          <b>You win</b> if you outlast all six. <b>You lose</b> if your HQ or your Commander falls.
+        </>
+      ),
+      moves: ['Get your soldiers up on the east wall.', 'Put idle people to work, so there is timber and concrete for repairs.', 'Shoot their engineers first: they blow walls open.'],
+    };
+  }
+  if (mode === 'sandbox') {
+    return {
+      title: 'Sandbox',
+      text: 'No waves and no hurry. Build what you like, try out your walls, and take on the outpost to the east when you feel like it.',
+      moves: ['Put idle people to work: timber, concrete, food.', 'Select a few soldiers and send them somewhere.', 'Step into one of them and see it from the ground.'],
+    };
+  }
+  if (mode !== 'skirmish' || !foe) return null;
+  return {
+    title: trail ? trail.title : foe.name,
+    sub: trail ? `Stage ${trail.stage + 1} of the Commander's Trail, against ${foe.name}` : `${foe.title}, ${foe.difficulty.toLowerCase()} difficulty, ${foe.map}`,
+    text: trail ? TRAIL[trail.stage].brief : foe.blurb,
+    goal: (
+      <>
+        <b>You win</b> by destroying their HQ or killing their Commander. <b>You lose</b> if they do it to you.
+      </>
+    ),
+    moves: ['Put idle people to work: a Lumber Camp by the trees, a Quarry against the rocks, and something to eat.', 'Wall in the east side, where they will come from.', 'Put riflemen on top of it before the first attack.'],
+  };
+}
+
+/** Before the clock starts: who you're up against, how it's won, and what to do first. */
+export function StartCard({ game }: { game: GameActions }) {
+  const open = useHud((s) => s.start);
+  const what = useOpening();
+  const go = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (open) go.current?.focus({ preventScroll: true });
+  }, [open]);
+  if (!open || !what) return null;
+  return (
+    <div className="start-card" role="dialog" aria-label={what.title}>
+      <div className="start-body">
+        <div className="start-head">
+          <h2>{what.title}</h2>
+          {what.sub && <p className="start-sub">{what.sub}</p>}
+        </div>
+        <div>
+          <p>{what.text}</p>
+          {what.goal && <p>{what.goal}</p>}
+        </div>
+        <div>
+          <h3>To begin with</h3>
+          <ol>
+            {what.moves.map((m) => (
+              <li key={m}>{m}</li>
+            ))}
+          </ol>
+        </div>
+        <div className="page-go">
+          <button ref={go} type="button" className="plate" onClick={() => game.begin()}>
+            Begin
+          </button>
+          <button type="button" className="linkish" onClick={() => game.toMenu()}>
+            Main menu
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** A tip for this moment. It goes away by itself. */
+export function TipCard({ game }: { game: GameActions }) {
+  const tip = useHud((s) => s.tip);
+  const hide = useHud((s) => s.buildOpen || !!s.placing || !!s.result || !!s.mission?.briefing || s.start || s.showHelp || s.showSettings);
+  if (!tip || hide) return null;
+  return (
+    <div className="panel tip-card" role="status">
+      <div className="tip-title">
+        <Icon name="tip" size={17} /> {tip.title}
+      </div>
+      <p>{tip.text}</p>
+      <button type="button" className="btn" onClick={() => game.dismissTip()}>
+        Got it
+      </button>
+    </div>
+  );
+}
+
+type Row = [keys: string, what: string];
+
+function Keys({ rows }: { rows: Row[] }) {
+  return (
+    <dl className="keys">
+      {rows.map(([k, what]) => (
+        <div key={what}>
+          <dt>
+            {k.split(' ').map((x, i) => (
+              <kbd key={i}>{x.replace(/_/g, ' ')}</kbd>
+            ))}
+          </dt>
+          <dd>{what}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+const ABOVE: Row[] = [
+  ['W A S D', 'Move the camera'],
+  ['Q E', 'Turn it (the wheel zooms)'],
+  ['B', 'Build'],
+  ['R', 'Turn what you are placing'],
+  ['Drag', 'Select soldiers, or draw a wall'],
+  ['Right-click', 'Move, attack, or man a wall top'],
+  ['X', 'Attack-move'],
+  ['J', 'Run'],
+  ['C', 'Patrol'],
+  ['Z', 'Hold fire'],
+  ['K', 'Hold position'],
+  ['Ctrl 1–9', 'Save a group (1–9 picks it again)'],
+  ['Tab', 'Go to the latest attack'],
+  ['Enter', 'Take over the team that called for help'],
+  ['F', 'Step into the selected soldier, drone, gun tower or searchlight'],
+  ['V', 'Fire a flare'],
+  ['Y', 'Set where new soldiers gather'],
+  ['P', 'Pause'],
+];
+
+const FOOT: Row[] = [
+  ['W A S D', 'Walk'],
+  ['Left_button', 'Fire'],
+  ['Right_button', 'Aim'],
+  ['R', 'Reload'],
+  ['B', 'Automatic or single shots'],
+  ['C', 'Crouch'],
+  ['Space', 'Use what is in front of you: a rope, a switch, a guard from behind'],
+  ['Q', 'Throw a stone'],
+  ['G', 'Plant a charge'],
+  ['N', 'Night vision'],
+  ['1 2 3', 'Squad: attack that, hold that, back to me'],
+  ['E', 'Become the next soldier'],
+  ['T', 'Slow motion'],
+  ['Esc', 'Back up to the whole battle'],
+];
+
+const TOUCH_ABOVE: Row[] = [
+  ['Drag', 'Move the camera (pinch zooms, two fingers turn)'],
+  ['Tap', 'Select a soldier or a building'],
+  ['Double-tap', 'Select every soldier of that kind'],
+  ['Box', 'Drag a box around soldiers'],
+  ['Tap_the_ground', 'Send them there (twice: run)'],
+  ['Tap_a_wall_top', 'Man it'],
+  ['Tap_an_enemy', 'Attack'],
+  ['Hold_1–4', 'Save a group (a tap picks it again)'],
+  ['The_map', 'Tap it to look somewhere else'],
+];
+
+const TOUCH_FOOT: Row[] = [
+  ['Left_thumb', 'Walk'],
+  ['Right_thumb', 'Look around'],
+  ['Fire', 'Hold to shoot'],
+  ['Aim', 'Look down the sights'],
+  ['The_prompt', 'Use what is in front of you: a rope, a switch, a guard from behind'],
+  ['Stone', 'Throw one to draw a guard away'],
+  ['Attack Hold On_me', 'Order your squad about'],
+  ['Swap', 'Become the next soldier'],
+  ['Exit', 'Back up to the whole battle'],
+];
+
+interface Section {
+  key: string;
+  name: string;
+  body: (touch: boolean) => ReactNode;
+}
+
+const Points = ({ list }: { list: [string, string][] }) => (
+  <ul className="points">
+    {list.map(([head, text]) => (
+      <li key={head}>
+        <b>{head}</b> {text}
+      </li>
+    ))}
+  </ul>
+);
+
+const SECTIONS: Section[] = [
+  {
+    key: 'controls',
+    name: 'Controls',
+    body: (touch) => (
+      <div className="key-cols">
+        <section>
+          <h3>From above</h3>
+          <Keys rows={touch ? TOUCH_ABOVE : ABOVE} />
+        </section>
+        <section>
+          <h3>On foot</h3>
+          <Keys rows={touch ? TOUCH_FOOT : FOOT} />
+        </section>
+      </div>
+    ),
+  },
+  {
+    key: 'base',
+    name: 'Your base',
+    body: () => (
+      <Points
+        list={[
+          ['People', 'do the work. Idle ones walk to any place with a free job. New ones arrive while morale is above 50 and there is a bed for them; below 50 they leave.'],
+          ['Morale', 'depends on food, taxes, crowding and how the fighting goes. Set rations and taxes under Morale in the top bar.'],
+          ['Materials.', 'Lumber Camps make timber, Quarries make concrete, a Scrap Yard makes steel, and a derrick on an oil patch makes fuel.'],
+          ['Soldiers', 'take an idle person, a weapon and funds. An Arms Factory turns steel into weapons, and the Armory keeps them.'],
+          ['Power.', 'Floodlights, searchlights and sensors need a Generator with somebody working it.'],
+          ['Money.', 'Taxes bring some in. A Trade Post sells what you have too much of, and a Contracts Office hires whole teams.'],
+          ['Upgrades.', 'Click a building to see what it can become.'],
+        ]}
+      />
+    ),
+  },
+  {
+    key: 'fighting',
+    name: 'Fighting',
+    body: () => (
+      <Points
+        list={[
+          ['Walls', 'keep people out, and soldiers on top of them see further, shoot further and are harder to hit. Stairs get them up there.'],
+          ['Engineers', 'blow holes in walls and gates. So do tanks, breachers and howitzers, given time.'],
+          ['Fireteams.', 'Soldiers sent out together form teams of about four. In the open one half covers while the other runs; under fire they take cover, fire back and work round the side.'],
+          ['The radio.', 'Team leaders report what they see. Pick a message to look there, or take the team over yourself when they call for help.'],
+          ['Gun towers', 'fire by themselves while a soldier is up top. Howitzers need a moment to set up, and a Mortar Pit answers theirs.'],
+          ['Veterans.', 'Soldiers earn ranks, and shoot better for it. The best come with you along the trail and through the campaign.'],
+        ]}
+      />
+    ),
+  },
+  {
+    key: 'night',
+    name: 'Night',
+    body: () => (
+      <Points
+        list={[
+          ['Sight.', 'In the dark you only see enemies who are close, lit or making noise. So do they.'],
+          ['Light.', 'Floodlights watch one direction and searchlights sweep. Flares light up a spot for a while. Any lamp can be shot out, but somebody may hear it.'],
+          ['Generators.', 'Destroy theirs and their lights go out. Guard yours.'],
+          ['Sensors and dogs', 'catch people who sneak.'],
+          ['SF Operators', 'have night vision, silenced guns, ropes for walls and one charge each.'],
+          ['The night shift', 'keeps people working after dark, and they like you less for it.'],
+        ]}
+      />
+    ),
+  },
+  {
+    key: 'unseen',
+    name: 'Staying unseen',
+    body: (touch) => (
+      <Points
+        list={[
+          ['Being seen', 'takes somebody looking your way: a guard, a gun tower or a camera. The eye over an operator fills while they make you out. Get out of view and it empties again.'],
+          ['Too close', 'and a guard notices you whichever way they face, sooner if you move and soonest if you run. The pale shapes on the ground show how far they see, and how near is too near.'],
+          ['From behind,', `a guard who suspects nothing can be taken down without a sound. ${touch ? 'Tap the prompt' : 'Press Space'}, then do the same again to drag the body into the dark.`],
+          ['A stone', 'makes the nearest guard come and look. They fall for that only so often.'],
+          ['Guards are people.', 'They smoke, talk and nod off, and hardly look around while they do. When the whistle goes they change shifts, and for a few seconds the posts are empty.'],
+          ['If they find you,', 'one of them runs for an alarm box. Stop that one and nobody else will know.'],
+          ['Your operators', 'hold their fire until you shoot, somebody shoots at them, or they are spotted.'],
+        ]}
+      />
+    ),
+  },
+  {
+    key: 'use',
+    name: 'Things to use',
+    body: (touch) => (
+      <>
+        <Points
+          list={[
+            ['On the map', 'you find alarm boxes, breakers, locks, fuel drums, tunnels, and sometimes an enemy gun with nobody left at it.'],
+            ['On foot,', `${touch ? 'tap the prompt' : 'press Space'} next to one.`],
+            ['From above,', `${touch ? 'tap' : 'right-click'} it with soldiers selected and one of them goes and does it. ${touch ? 'Tap' : 'Click'} twice to shoot at it instead.`],
+            ['Missions.', `${touch ? "Tap the mission's name on its card" : 'Press M'} to read the briefing again. Every stage is a checkpoint you can start again from.`],
+          ]}
+        />
+      </>
+    ),
+  },
+];
+
+/** The field manual, behind the question mark. The battle waits while it's open. */
+export function Manual({ game }: { game: GameActions }) {
+  const open = useHud((s) => s.showHelp);
+  const touch = useHud((s) => s.isTouch);
+  const [at, setAt] = useState(SECTIONS[0].key);
+  if (!open) return null;
+  const section = SECTIONS.find((s) => s.key === at)!;
+  return (
+    <div className="modal-backdrop" onClick={() => game.dismissHelp()}>
+      <div className="panel modal manual" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Field manual">
+        <header>
+          <h2>Field manual</h2>
+          <button type="button" className="btn close" onClick={() => game.dismissHelp()} aria-label="Close">
+            <Icon name="close" size={14} />
+          </button>
+        </header>
+        <div className="manual-tabs" role="tablist">
+          {SECTIONS.map((s) => (
+            <button key={s.key} type="button" role="tab" aria-selected={s.key === at} className={s.key === at ? 'on' : ''} onClick={() => setAt(s.key)}>
+              {s.name}
+            </button>
+          ))}
+        </div>
+        <div className="manual-body" role="tabpanel" key={at}>
+          {section.body(touch)}
+        </div>
+      </div>
+    </div>
+  );
+}

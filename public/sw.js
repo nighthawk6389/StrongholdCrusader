@@ -3,7 +3,7 @@
  * (their names change with every build). On install, the current build's assets are fetched up front;
  * on activate, assets from older builds are dropped. */
 const CACHE = 'siege-cache-v1';
-const SHELL = ['/', '/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png'];
+const SHELL = ['/', '/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png', '/menu/garrison-1.jpg'];
 let current = [];
 
 async function assetsOf(html) {

@@ -308,6 +308,9 @@ export interface HudState {
   playerUnits: number;
   enemyUnits: number;
   showHelp: boolean;
+  /** The card before the clock starts. */
+  start: boolean;
+  tip: { id: string; title: string; text: string } | null;
   showSettings: boolean;
   debug: boolean;
   quality: string;
@@ -369,6 +372,8 @@ export const useHud = create<HudState>(() => ({
   playerUnits: 0,
   enemyUnits: 0,
   showHelp: false,
+  start: false,
+  tip: null,
   showSettings: false,
   debug: false,
   quality: 'high',

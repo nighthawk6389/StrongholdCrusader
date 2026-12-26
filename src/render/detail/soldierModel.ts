@@ -704,6 +704,25 @@ function facePaint(x: number, y: number, z: number): Paint {
   return SKIN;
 }
 
+/**
+ * Parts of a civilian that differ from one to the next: painted plain here, and coloured per person by the
+ * material (a share of the team colour below zero says which part it is; see `Part`).
+ */
+export const Part = { Skin: -1, Hair: -2, Beard: -3, Hat: -4, Trousers: -5 } as const;
+const varied = (p: Paint, part: number): Paint => ({ ...p, team: part });
+const C_SKIN = varied(SKIN, Part.Skin);
+const C_HAIR = varied(HAIR, Part.Hair);
+const C_BEARD = varied(HAIR, Part.Beard);
+const C_HAT = varied(CAP, Part.Hat);
+const C_TROUSERS = varied(TROUSERS, Part.Trousers);
+
+/** Like `facePaint`, with hair on top too: not everyone wears a hat. */
+function civilianFace(x: number, y: number, z: number): Paint {
+  if (y > 1.722 - 0.02 * smooth(0.02, -0.03, z)) return C_HAIR;
+  const p = facePaint(x, y, z);
+  return p === SKIN ? C_SKIN : y < 1.63 && z > 0.02 ? C_BEARD : C_HAIR;
+}
+
 /** Someone who works at the garrison: shirt in the colour of their job, cap, no gun. */
 export function civilianSteps(detail: 'near' | 'far'): (() => Geo)[] {
   const k = detail === 'near' ? 2.6 : 4.4;
@@ -713,12 +732,12 @@ export function civilianSteps(detail: 'near' | 'far'): (() => Geo)[] {
     const g = sculpt(s > 0 ? (x, y, z) => handSdf(-x, y, z) : handSdf, [-0.085, -0.065, -0.06], [0.085, 0.13, 0.08], 0.0062 * k);
     g.rotateZ(s > 0 ? -(Math.PI - 0.61) : Math.PI - 0.61);
     g.translate(s * WR[0], WR[1], WR[2]);
-    return finish(g, SKIN, s > 0 ? Bone.HandL : Bone.HandR);
+    return finish(g, C_SKIN, s > 0 ? Bone.HandL : Bone.HandR);
   };
   return [
-    sculpted(uniformSdf, [-0.56, 0.18, -0.17], [0.56, 1.56, 0.17], 0.0105 * k, (_x, y) => (y > 0.93 ? SHIRT : TROUSERS), clothWeights),
-    sculpted(headSdf, [-0.1, 1.46, -0.12], [0.1, 1.79, 0.14], near ? 0.0095 : 0.024, facePaint, Bone.Head),
-    sculpted(capSdf, [-0.12, 1.62, -0.15], [0.12, 1.82, 0.18], near ? 0.012 : 0.026, CAP, Bone.Head),
+    sculpted(uniformSdf, [-0.56, 0.18, -0.17], [0.56, 1.56, 0.17], 0.0105 * k, (_x, y) => (y > 0.93 ? SHIRT : C_TROUSERS), clothWeights),
+    sculpted(headSdf, [-0.1, 1.46, -0.12], [0.1, 1.79, 0.14], near ? 0.0095 : 0.024, civilianFace, Bone.Head),
+    sculpted(capSdf, [-0.12, 1.62, -0.15], [0.12, 1.82, 0.18], near ? 0.012 : 0.026, C_HAT, Bone.Head),
     sculpted(bootSdf, [-0.18, 0.0, -0.11], [0.18, 0.34, 0.18], 0.0088 * k, BOOT, footWeights),
     hand(1),
     hand(-1),

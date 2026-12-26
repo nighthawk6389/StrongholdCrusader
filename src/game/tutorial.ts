@@ -38,7 +38,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     id: 'select',
     title: 'Select your soldiers',
     desktop: 'Drag a box around your soldiers (blue), or click one. Double-click picks every soldier of that type.',
-    touch: 'Tap a soldier (blue). Double-tap picks every soldier of that type, or use ▢ Box to drag-select.',
+    touch: 'Tap a soldier (blue). Double-tap picks every soldier of that type, or use Box to drag-select.',
     done: (c) => c.selectedSoldiers > 0,
   },
   {
@@ -49,10 +49,31 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     done: (c) => c.moved,
   },
   {
+    id: 'control',
+    title: 'Step into a soldier',
+    desktop: 'Now see it through their eyes: click one of your riflemen and press F.',
+    touch: 'Now see it through their eyes: tap one of your riflemen, then Take control.',
+    done: (c) => c.controlling,
+  },
+  {
+    id: 'shoot',
+    title: 'Blow up the fuel drums',
+    desktop: 'WASD walks, the mouse looks. Hold the right button to aim at the stack of drums out east, and left-click to fire.',
+    touch: 'Your left thumb walks, your right thumb looks. Find the stack of drums out east and hold Fire.',
+    done: (c) => !c.sim.structures.some((s) => s.kind === 'drums'),
+  },
+  {
+    id: 'back',
+    title: 'Back to the big picture',
+    desktop: 'Press Esc to go back up. You can step into anyone like that, at any time: your squad follows you and fights on.',
+    touch: 'Tap Exit to go back up. You can step into anyone like that, at any time: your squad follows you and fights on.',
+    done: (c) => !c.controlling,
+  },
+  {
     id: 'lumber',
     title: 'Cut timber',
     desktop: 'Press B (or Build), choose Lumber Camp and place it near trees. Civilians will chop and haul the logs.',
-    touch: 'Tap Build, choose Lumber Camp, tap near some trees and confirm with ✓.',
+    touch: 'Tap Build, choose Lumber Camp, tap near some trees and tap Place.',
     done: (c) => count(c, ['lumber']) > 0,
   },
   {
@@ -80,7 +101,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     id: 'gate',
     title: 'Add a gatehouse',
     desktop: 'Place a Gatehouse in your wall line (R turns it). It opens for your troops only.',
-    touch: 'Place a Gatehouse in your wall line (↻ turns it). It opens for your troops only.',
+    touch: 'Place a Gatehouse in your wall line (Rotate turns it). It opens for your troops only.',
     done: (c) => count(c, ['gate']) > 0,
   },
   {
@@ -100,13 +121,6 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     desktop: 'Click the Barracks and press +1 next to Rifleman. An idle civilian picks up a rifle from the Armory and trains.',
     touch: 'Tap the Barracks and press +1 next to Rifleman. An idle civilian picks up a rifle from the Armory and trains.',
     done: (c) => c.recruited > 0,
-  },
-  {
-    id: 'control',
-    title: 'Take direct control',
-    desktop: 'Select one soldier and press F. Aim with the mouse, left-click fires, right-click aims down the sights. Esc returns.',
-    touch: 'Select one soldier and tap Take control. Drag on the right to aim, tap Fire. ✕ Exit returns.',
-    done: (c) => c.controlling,
   },
   {
     id: 'morale',
@@ -132,6 +146,9 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     done: (c) => c.sim.result?.result === 'victory',
   },
 ];
+
+/** Steps that leave something behind in the world, so a saved game still shows they were done. */
+const LASTING = new Set(['shoot', 'lumber', 'quarry', 'food', 'walls', 'gate', 'garrison', 'light']);
 
 const DONE_KEY = 'siege-tutorial-done';
 
@@ -163,6 +180,15 @@ export class Tutorial {
 
   get step(): TutorialStep | null {
     return TUTORIAL_STEPS[this.index] ?? null;
+  }
+
+  /** Coming back to a saved game: carry on after the last thing already done. */
+  resume(c: TutorialContext): void {
+    for (let k = TUTORIAL_STEPS.length - 1; k >= 0; k--) {
+      if (!LASTING.has(TUTORIAL_STEPS[k].id) || !TUTORIAL_STEPS[k].done(c)) continue;
+      this.index = Math.max(this.index, k + 1);
+      return;
+    }
   }
 
   /** Returns true when the visible state changed. */

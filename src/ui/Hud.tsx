@@ -1,3 +1,5 @@
+import { Icon } from './icons';
+import { Manual, StartCard, TipCard } from './Guide';
 import { openCalls } from '../game/radioLog';
 import type { GroundOrder } from '../game/squad';
 import { missionTitle, nextMission } from '../game/missionProgress';
@@ -15,7 +17,7 @@ import {
   type BuildCategory,
   type StructureStatus,
 } from '../sim/structures';
-import { setHud, useHud, type ControlInfo, type EcoSnapshot, type RollCall, type RollEntry, type SoldierInfo } from './store';
+import { useHud, type ControlInfo, type EcoSnapshot, type RollCall, type RollEntry, type SoldierInfo } from './store';
 import { SettingsPanel } from './SettingsPanel';
 
 // ------------------------------------------------------------------ icons
@@ -35,57 +37,6 @@ function MoonIcon() {
   return (
     <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
       <path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" fill="currentColor" />
-    </svg>
-  );
-}
-
-const ICON_PATHS: Record<string, ReactNode> = {
-  funds: <path d="M12 3v18M16.5 7.5c0-1.7-2-3-4.5-3s-4.5 1.3-4.5 3 2 2.6 4.5 3 4.5 1.3 4.5 3-2 3-4.5 3-4.5-1.3-4.5-3" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />,
-  timber: (
-    <g fill="currentColor">
-      <rect x="3" y="6" width="18" height="4" rx="1" />
-      <rect x="3" y="11" width="18" height="4" rx="1" opacity="0.8" />
-      <rect x="3" y="16" width="18" height="4" rx="1" opacity="0.6" />
-    </g>
-  ),
-  concrete: (
-    <g fill="currentColor">
-      <rect x="3" y="12" width="8" height="8" rx="1" />
-      <rect x="13" y="12" width="8" height="8" rx="1" opacity="0.8" />
-      <rect x="8" y="4" width="8" height="7" rx="1" opacity="0.65" />
-    </g>
-  ),
-  food: (
-    <g fill="currentColor">
-      <circle cx="12" cy="14" r="7" />
-      <path d="M12 7c0-2 1-3.5 3-4" stroke="currentColor" strokeWidth="2" fill="none" />
-    </g>
-  ),
-  people: (
-    <g fill="currentColor">
-      <circle cx="9" cy="7.5" r="3.2" />
-      <path d="M3 20c0-4 2.7-6.5 6-6.5s6 2.5 6 6.5z" />
-      <circle cx="17" cy="9" r="2.6" opacity="0.7" />
-      <path d="M14.5 20c.3-2.8 1.5-5 4-5 2.3 0 3.5 2 3.5 5z" opacity="0.7" />
-    </g>
-  ),
-  steel: (
-    <g fill="currentColor">
-      <path d="M3 17l4-9h14l-4 9z" />
-      <path d="M5 21l3-3h12l-3 3z" opacity="0.7" />
-    </g>
-  ),
-  power: <path d="M13 2L4 14h6l-1 8 9-12h-6z" fill="currentColor" />,
-  fuel: <path d="M12 3c3.2 4.6 6 8 6 11.2a6 6 0 0 1-12 0C6 11 8.8 7.6 12 3z" fill="currentColor" />,
-  build: (
-    <path d="M14 4l6 6-2 2-2-2-7 7.5a2 2 0 0 1-3-3L13 7l-1-1z" fill="currentColor" />
-  ),
-};
-
-function Icon({ name, size = 16 }: { name: string; size?: number }) {
-  return (
-    <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true" className="icon">
-      {ICON_PATHS[name]}
     </svg>
   );
 }
@@ -134,12 +85,32 @@ function formatDuration(sec: number): string {
 
 // ------------------------------------------------------------------ top bar
 
+/** With `?debug` in the address: jump to another time of day. */
+function TimeJump({ game }: { game: GameActions }) {
+  return (
+    <>
+      {(['dawn', 'day', 'dusk', 'night'] as PhaseName[]).map((p) => (
+        <Btn key={p} onClick={() => game.skipToPhase(p)}>
+          {PHASE_LABEL[p]}
+        </Btn>
+      ))}
+    </>
+  );
+}
+
 function TopBar({ game }: { game: GameActions }) {
   const s = useHud();
-  const [timeOpen, setTimeOpen] = useState(false);
   const night = s.phase === 'night' || s.phase === 'dusk';
+  const bar = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = bar.current!;
+    const measure = (): void => document.documentElement.style.setProperty('--bar', `${el.offsetHeight}px`);
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
   return (
-    <div className="topbar">
+    <div className="topbar" ref={bar}>
       <div className="panel clock">
         <span className={`phase-icon ${s.phase}`}>{night ? <MoonIcon /> : <SunIcon />}</span>
         <span className="clock-time">{s.clock}</span>
@@ -149,7 +120,7 @@ function TopBar({ game }: { game: GameActions }) {
       </div>
       <div className="panel speed">
         <Btn onClick={() => game.togglePause()} active={s.paused} title="Pause (P)">
-          {s.paused ? '▶' : '❚❚'}
+          <Icon name={s.paused ? 'play' : 'pause'} size={14} />
         </Btn>
         {[1, 2, 3].map((v) => (
           <Btn key={v} className={`x${v}`} onClick={() => game.setSpeed(v)} active={!s.paused && s.speed === v}>
@@ -167,36 +138,17 @@ function TopBar({ game }: { game: GameActions }) {
         {s.opponent && <span className="opp-name">{s.opponent.name}</span>}
       </div>
       <div className="panel menu">
-        <div className="dropdown time-dropdown" hidden={!!s.mission}>
-          <Btn onClick={() => setTimeOpen(!timeOpen)} active={timeOpen} title="Jump the day/night clock (test)">
-            Time
-          </Btn>
-          {timeOpen && (
-            <div className="dropdown-menu panel">
-              {(['dawn', 'day', 'dusk', 'night'] as PhaseName[]).map((p) => (
-                <Btn
-                  key={p}
-                  onClick={() => {
-                    game.skipToPhase(p);
-                    setTimeOpen(false);
-                  }}
-                >
-                  {PHASE_LABEL[p]}
-                </Btn>
-              ))}
-            </div>
-          )}
-        </div>
+        {s.debug && <TimeJump game={game} />}
         {s.isTouch && (
           <Btn onClick={() => game.toggleFullscreen()} title="Fullscreen">
-            ⛶
+            <Icon name="fullscreen" />
           </Btn>
         )}
-        <Btn onClick={() => setHud({ showSettings: true })} title="Settings">
-          ⚙
+        <Btn onClick={() => game.openSettings()} title="Settings">
+          <Icon name="settings" />
         </Btn>
-        <Btn onClick={() => game.showHelp()} title="Controls">
-          ?
+        <Btn onClick={() => game.showHelp()} title="Field manual: controls and how things work">
+          <Icon name="book" />
         </Btn>
       </div>
       {s.debug && (
@@ -212,7 +164,7 @@ function ResourceBar({ game }: { game: GameActions }) {
   const eco = useHud((s) => s.eco);
   const moraleOpen = useHud((s) => s.moraleOpen);
   const food = eco.produce + eco.meat;
-  const trendArrow = eco.trend > 0.05 ? '▲' : eco.trend < -0.05 ? '▼' : '■';
+  const trendIcon = eco.trend > 0.05 ? 'up' : eco.trend < -0.05 ? 'down' : 'steady';
   return (
     <div className="panel resources">
       <span className="res" title="Funds">
@@ -261,7 +213,7 @@ function ResourceBar({ game }: { game: GameActions }) {
           {fmt(eco.morale)}
         </span>
         <span className="morale-trend" style={{ color: eco.trend >= 0 ? 'var(--good)' : 'var(--red)' }}>
-          {trendArrow}
+          <Icon name={trendIcon} size={9} />
         </span>
       </button>
       {moraleOpen && <MoralePanel game={game} />}
@@ -332,7 +284,7 @@ function MoralePanel({ game }: { game: GameActions }) {
           {eco.trend.toFixed(2)}/s · {eco.morale >= 50 ? 'people are arriving' : 'people are leaving'}
         </span>
         <Btn className="close" onClick={() => game.setMoraleOpen(false)}>
-          ✕
+          <Icon name="close" size={14} />
         </Btn>
       </div>
       <div className="meter">
@@ -397,7 +349,7 @@ function BuildMenu({ game }: { game: GameActions }) {
         ))}
         <div className="spacer" />
         <Btn className="close" onClick={() => game.setBuildOpen(false)}>
-          ✕
+          <Icon name="close" size={14} />
         </Btn>
       </div>
       <div className="build-grid">
@@ -470,15 +422,15 @@ function PlacementPanel({ game }: { game: GameActions }) {
         <div className="row">
           {isTouch && (
             <Btn className="primary" disabled={!placing.valid || (!!placing.wall && !placing.wall.ended)} onClick={() => game.confirmPlacing()}>
-              ✓ Place
+              <Icon name="check" /> Place
             </Btn>
           )}
           {placing.rotatable && (
             <Btn onClick={() => game.rotatePlacement()} title="Rotate (R)">
-              ⟲ Rotate{!isTouch && <kbd>R</kbd>}
+              <Icon name="rotate" /> Rotate{!isTouch && <kbd>R</kbd>}
             </Btn>
           )}
-          <Btn onClick={() => game.cancelPlacing()}>✕ Done</Btn>
+          <Btn onClick={() => game.cancelPlacing()}><Icon name="close" size={14} /> Done</Btn>
         </div>
       </div>
     </div>
@@ -588,7 +540,7 @@ function BuildingPanel({ game }: { game: GameActions }) {
         {b.contracts && b.contracts.every((ct) => ct.blocker) && <div className="muted small">{b.contracts[0].blocker}</div>}
         {b.turret && (
           <div className="small">
-            {b.turret.crewed ? '✓ Crewed: the gun fires on its own' : '✗ No crew: send a soldier up the tower (via stairs and walls)'} · belt {b.turret.ammo}/
+            {b.turret.crewed ? 'Crewed: the gun fires on its own' : 'No crew: send a soldier up the tower (via stairs and walls)'} · belt {b.turret.ammo}/
             {b.turret.mag}
           </div>
         )}
@@ -615,11 +567,11 @@ function BuildingPanel({ game }: { game: GameActions }) {
         {b.recruit && b.recruit.every((r) => r.blocker) && (
           <div className="muted small">{b.recruit[0].blocker}: weapons come from an Arms Factory (needs steel).</div>
         )}
-        {b.burning && <div className="small badge bad">🔥 Burning</div>}
+        {b.burning && <div className="small badge bad"><Icon name="fire" size={13} /> Burning</div>}
         {b.upgrade && !b.enemy && (
           <div className="upgrade-row">
             <Btn className="primary" disabled={!!b.upgrade.blocker} onClick={() => game.upgradeSelected()} title={b.upgrade.blocker ?? b.upgrade.description}>
-              ⬆ {b.upgrade.name}
+              <Icon name="upgrade" /> {b.upgrade.name}
             </Btn>
             <span className="small muted">
               {b.upgrade.description} · {b.upgrade.cost}
@@ -630,7 +582,7 @@ function BuildingPanel({ game }: { game: GameActions }) {
         <div className="row">
           {b.ignite && (
             <Btn className="danger" onClick={() => game.igniteSelected()} title="Set it alight (needs one of your soldiers nearby)">
-              🔥 Ignite
+              <Icon name="fire" /> Ignite
             </Btn>
           )}
           {b.controllable && (
@@ -640,12 +592,12 @@ function BuildingPanel({ game }: { game: GameActions }) {
           )}
           {b.rally !== null && (
             <Btn onClick={() => game.startOrder('rally')} title="New units head to a spot you pick (right-click the ground works too)">
-              ⚑ {b.rally ? 'Move rally point' : 'Set rally point'}
+              <Icon name="flag" /> {b.rally ? 'Move rally point' : 'Set rally point'}
               {!useHud.getState().isTouch && <kbd>Y</kbd>}
             </Btn>
           )}
           {b.rally && <Btn onClick={() => game.clearRally()}>Clear rally</Btn>}
-          {b.jobs > 0 && !b.enemy && <Btn onClick={() => game.toggleSelectedActive()}>{b.active ? '❚❚ Pause' : '▶ Resume'}</Btn>}
+          {b.jobs > 0 && !b.enemy && <Btn onClick={() => game.toggleSelectedActive()}><Icon name={b.active ? 'pause' : 'play'} size={13} /> {b.active ? 'Pause' : 'Resume'}</Btn>}
           {b.canDemolish && (
             <Btn className="danger" onClick={() => game.demolishSelected()} title={`Refund: ${b.refund}`}>
               Demolish
@@ -669,6 +621,7 @@ const TARGETING: Record<'flare' | 'rally' | 'patrol' | 'attackMove', { title: st
 function Minimap({ game }: { game: GameActions }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const alertAt = useHud((s) => s.alertAt);
+  const busy = useHud((s) => !!s.building);
   const isTouch = useHud((s) => s.isTouch);
   const [now, setNow] = useState(0);
   useEffect(() => {
@@ -692,7 +645,7 @@ function Minimap({ game }: { game: GameActions }) {
   };
   const recent = now - alertAt < 30;
   return (
-    <div className="minimap panel">
+    <div className={`minimap panel ${busy ? 'yield' : ''}`}>
       <canvas
         ref={ref}
         width={192}
@@ -707,7 +660,7 @@ function Minimap({ game }: { game: GameActions }) {
       />
       {recent && (
         <button type="button" className="minimap-alert" onClick={() => game.jumpToAlert()} title="Look at the latest attack (Tab)">
-          ⚠{!isTouch && <kbd>Tab</kbd>}
+          <Icon name="alert" />{!isTouch && <kbd>Tab</kbd>}
         </button>
       )}
     </div>
@@ -848,7 +801,7 @@ function RtsPanel({ game }: { game: GameActions }) {
             {s.isTouch ? `Tap ${info.where}` : `Click ${info.where} · Esc cancels`}
           </div>
           <div className="row">
-            <Btn onClick={() => game.cancelTargeting()}>✕ Cancel</Btn>
+            <Btn onClick={() => game.cancelTargeting()}><Icon name="close" size={14} /> Cancel</Btn>
           </div>
         </div>
       </div>
@@ -901,7 +854,7 @@ function RtsPanel({ game }: { game: GameActions }) {
                 disabled={s.flares <= 0}
                 title={s.flares > 0 ? `Fire an illumination flare (V) · ${s.flares} left` : 'No flares left: one more every minute'}
               >
-                🔦 Flare <span className="flare-count">{s.flares}</span>
+                <Icon name="flare" /> Flare <span className="flare-count">{s.flares}</span>
                 {!s.isTouch && <kbd>V</kbd>}
               </Btn>
               <Btn
@@ -910,28 +863,28 @@ function RtsPanel({ game }: { game: GameActions }) {
                 active={s.running}
                 title="Run the rest of the way instead of moving from cover to cover (J, or order them to the same spot twice)"
               >
-                » Run{!s.isTouch && <kbd>J</kbd>}
+                <Icon name="run" size={14} /> Run{!s.isTouch && <kbd>J</kbd>}
               </Btn>
               <Btn onClick={() => game.startOrder('attackMove')} title="Walk there, fighting anything on the way (X)">
-                ⚔ {s.isTouch ? 'Advance' : 'Attack-move'}
+                <Icon name="advance" /> {s.isTouch ? 'Advance' : 'Attack-move'}
                 {!s.isTouch && <kbd>X</kbd>}
               </Btn>
               <Btn onClick={() => game.startOrder('patrol')} title="Walk back and forth between here and a spot you pick, fighting on the way (C)">
-                ⇄ Patrol{!s.isTouch && <kbd>C</kbd>}
+                <Icon name="patrol" /> Patrol{!s.isTouch && <kbd>C</kbd>}
               </Btn>
               <Btn
                 onClick={() => game.toggleHoldFire()}
                 active={s.holdFire}
                 title="Hold fire: they won't shoot (and give themselves away) unless you order an attack (Z)"
               >
-                🤫 Hold fire{!s.isTouch && <kbd>Z</kbd>}
+                <Icon name="quiet" /> Hold fire{!s.isTouch && <kbd>Z</kbd>}
               </Btn>
               <Btn
                 onClick={() => game.toggleHoldPosition()}
                 active={s.holdPosition}
                 title="Hold position: they fight from where they are and don't move to cover, go round a flank or pull back (K)"
               >
-                ⚓ {s.isTouch ? 'Stay put' : 'Hold position'}{!s.isTouch && <kbd>K</kbd>}
+                <Icon name="hold" /> {s.isTouch ? 'Stay put' : 'Hold position'}{!s.isTouch && <kbd>K</kbd>}
               </Btn>
               <Btn onClick={() => game.deselect()} title="Deselect (Esc)">
                 Deselect
@@ -941,7 +894,7 @@ function RtsPanel({ game }: { game: GameActions }) {
               </Btn>
               {s.isTouch && (
                 <Btn onClick={() => game.setSelectMode(!s.selectMode)} active={s.selectMode} title="Drag to box-select">
-                  ▢ Box
+                  <Icon name="box" /> Box
                 </Btn>
               )}
             </div>
@@ -959,7 +912,7 @@ function RtsPanel({ game }: { game: GameActions }) {
               </Btn>
               {s.isTouch && (
                 <Btn onClick={() => game.setSelectMode(!s.selectMode)} active={s.selectMode} title="Drag to box-select">
-                  ▢ Box
+                  <Icon name="box" /> Box
                 </Btn>
               )}
               <Btn onClick={() => game.centerOnBase()} title="Center on base (H)">
@@ -1033,6 +986,23 @@ function ControlOverlay({ game }: { game: GameActions }) {
         return `WASD move · LMB fire · RMB aim · R reload · B auto/single · C crouch${c.toss !== null ? ' · Q throw a stone' : ''}${c.charges ? ' · G plant charge' : ''} · V flare${c.nvgAvailable ? ' · N night vision' : ''} · T slow-mo · Esc exit`;
     }
   };
+  const orders = c?.orders && (
+    <div className={`panel squad-orders ${s.isTouch ? 'touch' : ''}`} role="group" aria-label="Orders to your squad">
+      <span className="squad-who">
+        {c.orders.teams && <b>{c.orders.teams}</b>} {c.orders.count}
+      </span>
+      {SQUAD_ORDERS.map((o, k) => (
+        <Btn key={o.key} onClick={() => game.orderSquad(o.key)} active={c.orders!.last === o.key} title={o.title}>
+          {s.isTouch ? o.short : o.name}
+          {!s.isTouch && <kbd>{k + 1}</kbd>}
+        </Btn>
+      ))}
+      <Btn onClick={() => game.switchSoldier()} title="Become the next soldier of your squad">
+        {s.isTouch ? 'Swap' : 'Switch soldier'}
+        {!s.isTouch && <kbd>E</kbd>}
+      </Btn>
+    </div>
+  );
   return (
     <>
       {scoped ? <div className="scope" /> : <div className={`crosshair ${c?.kind === 'light' ? 'light' : c && c.mag > 0 ? 'gun' : ''}`}>{c && c.mag > 0 && c.kind !== 'light' && [0, 1, 2, 3].map((k) => <i key={k} />)}</div>}
@@ -1053,7 +1023,7 @@ function ControlOverlay({ game }: { game: GameActions }) {
           </div>
           {c?.battery !== null && c?.battery !== undefined && (
             <div className={`battery ${c.battery < 0.2 ? 'low' : ''}`}>
-              <span>🔋 {c.batterySec}s</span>
+              <span><Icon name="battery" size={14} /> {c.batterySec}s</span>
               <div className="hpbar">
                 <div className="hpfill battery-fill" style={{ width: `${c.battery * 100}%` }} />
               </div>
@@ -1062,7 +1032,7 @@ function ControlOverlay({ game }: { game: GameActions }) {
           {c?.kind === 'turret' && !c.crewed && <div className="badge bad">Needs a soldier up top to fire</div>}
         </div>
         <Btn onClick={() => game.exitControl()} className="exit" title="Return to command view (Esc)">
-          ✕ Exit
+          <Icon name="close" size={14} /> Exit
         </Btn>
       </div>
       {c && c.mag > 0 && (
@@ -1072,11 +1042,11 @@ function ControlOverlay({ game }: { game: GameActions }) {
           {c.charges > 0 &&
             (c.dozer ? (
               <span className="charges" title="Assault ramps left">
-                ◢ {c.charges}
+                <Icon name="ramp" size={14} /> {c.charges}
               </span>
             ) : (
               <span className="charges" title="Breach charges">
-                💣 {c.charges}
+                <Icon name="charge" size={14} /> {c.charges}
               </span>
             ))}
           {c.reload !== null && (
@@ -1101,23 +1071,7 @@ function ControlOverlay({ game }: { game: GameActions }) {
           </div>
         </div>
       )}
-      {c?.orders && (
-        <div className={`panel squad-orders ${s.isTouch ? 'touch' : ''}`} role="group" aria-label="Orders to your squad">
-          <span className="squad-who">
-            {c.orders.teams && <b>{c.orders.teams}</b>} {c.orders.count}
-          </span>
-          {SQUAD_ORDERS.map((o, k) => (
-            <Btn key={o.key} onClick={() => game.orderSquad(o.key)} active={c.orders!.last === o.key} title={o.title}>
-              {s.isTouch ? o.short : o.name}
-              {!s.isTouch && <kbd>{k + 1}</kbd>}
-            </Btn>
-          ))}
-          <Btn onClick={() => game.switchSoldier()} title="Become the next soldier of your squad">
-            {s.isTouch ? 'Swap' : 'Switch soldier'}
-            {!s.isTouch && <kbd>E</kbd>}
-          </Btn>
-        </div>
-      )}
+      {s.isTouch && orders}
       {c?.use && !c.roped && (
         <Btn onClick={() => game.use()} className="use-prompt" title="Use what's in front of you (Space)">
           {!s.isTouch && <kbd>Space</kbd>}
@@ -1195,7 +1149,10 @@ function ControlOverlay({ game }: { game: GameActions }) {
         </div>
       ) : (
         <>
-          <div className="panel control-hint">{hint().split(' · ').map((h) => h.replace(/ /g, '\u00a0')).join(' · ')}</div>
+          <div className="control-foot">
+            {orders}
+            <div className="panel control-hint">{hint().split(' · ').map((h) => h.replace(/ /g, '\u00a0')).join(' · ')}</div>
+          </div>
           {!s.pointerLocked && (
             <button type="button" className="panel lock-prompt" onClick={() => game.requestPointerLock()}>
               Click to aim with the mouse
@@ -1243,7 +1200,7 @@ function TauntRadio() {
   if (!taunt) return null;
   return (
     <div className="panel taunt" role="status">
-      <span className="taunt-name">📻 {taunt.name}</span>
+      <span className="taunt-name"><Icon name="radio" size={14} /> {taunt.name}</span>
       <span className="taunt-text">“{taunt.text}”</span>
     </div>
   );
@@ -1274,7 +1231,7 @@ function RadioFeed({ game }: { game: GameActions }) {
           </button>
           {calls.includes(m) && !(view === 'control' && !isTouch && m.id !== latest) && (
             <button type="button" className="radio-take" onClick={() => game.answerCall(m.id)} title="Step in as the leader of this fireteam (Enter: the latest call)">
-              Take over{!isTouch && m.id === latest && <kbd>⏎</kbd>}
+              Take over{!isTouch && m.id === latest && <kbd>Enter</kbd>}
             </button>
           )}
         </div>
@@ -1285,21 +1242,20 @@ function RadioFeed({ game }: { game: GameActions }) {
 
 function TutorialCard({ game }: { game: GameActions }) {
   const t = useHud((s) => s.tutorial);
-  const view = useHud((s) => s.view);
   const busy = useHud((s) => !!s.building || s.buildOpen || !!s.placing);
   const [hidden, setHidden] = useState(false);
   if (!t || t.finished) return null;
-  // Small screens: tuck the card away while a panel or direct control needs the room.
-  const cramped = typeof matchMedia !== 'undefined' && matchMedia('(max-height: 500px)').matches && (busy || view === 'control');
+  // Small screens: tuck the card away while a panel needs the room.
+  const cramped = typeof matchMedia !== 'undefined' && matchMedia('(max-height: 500px)').matches && busy;
   if (hidden || cramped) {
     return (
-      <button type="button" className={`panel tutorial-tab ${view === 'control' ? 'in-control' : ''}`} onClick={() => setHidden(false)}>
-        📘 {t.index + 1}/{t.total}
+      <button type="button" className="panel tutorial-tab" onClick={() => setHidden(false)}>
+        <Icon name="book" size={14} /> {t.index + 1}/{t.total}
       </button>
     );
   }
   return (
-    <div className={`panel tutorial-card ${t.done ? 'done' : ''} ${view === 'control' ? 'in-control' : ''}`} role="status">
+    <div className={`panel tutorial-card ${t.done ? 'done' : ''}`} role="status">
       <div className="tut-head">
         <span className="tut-step">
           Tutorial {t.index + 1}/{t.total}
@@ -1308,7 +1264,7 @@ function TutorialCard({ game }: { game: GameActions }) {
           –
         </button>
       </div>
-      <div className="tut-title">{t.done ? `✓ ${t.title}` : t.title}</div>
+      <div className="tut-title">{t.done && <Icon name="check" size={15} />} {t.title}</div>
       {!t.done && <div className="tut-text">{t.text}</div>}
       <div className="tut-bar">
         <div style={{ width: `${((t.index + (t.done ? 1 : 0)) / t.total) * 100}%` }} />
@@ -1391,152 +1347,6 @@ function ResultOverlay({ game }: { game: GameActions }) {
 
 // ------------------------------------------------------------------ help & misc
 
-function Help({ game }: { game: GameActions }) {
-  const s = useHud();
-  return (
-    <div className="modal-backdrop" onClick={() => game.dismissHelp()}>
-      <div className="panel modal" onClick={(e) => e.stopPropagation()}>
-        <h2>
-          {s.gameMode === 'hold'
-            ? 'Hold the Line'
-            : s.mission
-              ? s.mission.name
-              : s.gameMode === 'tutorial'
-              ? 'Tutorial'
-              : s.trail
-              ? `Commander's Trail ${s.trail.stage + 1}: ${s.trail.title}`
-              : s.gameMode === 'skirmish'
-                ? `Skirmish vs ${s.opponent?.name ?? 'AI'}`
-                : 'Sandbox'}
-        </h2>
-        {s.opponent && (
-          <p className="small">
-            <b>{s.opponent.name}</b> ({s.opponent.title}, {s.opponent.difficulty}) on <b>{s.opponent.map}</b>: {s.opponent.blurb}
-          </p>
-        )}
-        <p className="muted">
-          {s.gameMode === 'hold'
-            ? 'Six waves will attack from the east, two of them at night. Keep your HQ and Commander alive. '
-            : s.gameMode === 'skirmish'
-              ? `${s.opponent?.name} is building a fortress in the east and will attack once their army is ready. Destroy their HQ or kill their Commander, and protect yours. A Trade Post lets you sell surplus for funds; a Contracts Office hires ready-made teams. `
-              : s.mission
-                ? `${s.mission.text} `
-                : 'No waves: build at your own pace. '}
-          Put troops <b>on the walls</b>: they get range and cover. Engineers can blow holes in walls and gates.
-          To train more soldiers, idle civilians, weapons from the <b>Armory</b> and funds are needed. Weapons are made at an{' '}
-          <b>Arms Factory</b> from steel (<b>Scrap Yard</b>).
-        </p>
-        <p className="muted">
-          <b>At night</b> you only see enemies that are close, lit or making noise. <b>Floodlights</b> and{' '}
-          <b>searchlights</b> need power from a <b>Generator</b>. <b>Flares</b> light up an area. Motion sensors and
-          dogs catch sneaking troops. <b>SF Operators</b> (night-ops kits) see in the dark, fire silenced, throw
-          ropes over walls and carry a demolition charge. Destroy the enemy's generators and their lights go dark.
-        </p>
-        <p className="muted">
-          <b>Staying hidden:</b> being in the light isn't being seen: somebody has to be looking your way, a guard, a gun
-          tower or a camera. But come too close to a guard and they notice you whichever way they face, sooner if you're
-          moving and soonest if you're running. The pale shapes on the ground show how far they can see, and how near is
-          too near. The eye over an operator fills while
-          they're being made out; get out of view and it empties again. Your operators hold their fire until you shoot,
-          they're shot at or they're spotted. {s.isTouch ? <><b>Crouch</b> makes</> : <><b>C</b> crouches, which makes</>} you harder to
-          see and hear, and your squad keeps low with you. At a wall, {s.isTouch ? 'the prompt' : <b>Space</b>} throws a rope over it. Guards who find a rope cut it.
-        </p>
-        <p className="muted">
-          <b>Without a shot:</b> creep up behind a guard who has no idea and {s.isTouch ? 'tap the prompt' : <>press <b>Space</b></>} to
-          take them down without a sound. Operators need about a second for it, others nearly two, and only somebody who is
-          looking (or standing right there) notices. Then <b>drag the body away</b>: in the dark and tucked in beside a wall or
-          a rock nobody finds it. {s.isTouch ? <><b>Stone</b> throws one</> : <><b>Q</b> throws a stone</>} where you're aiming, and the nearest guard walks
-          over to look. They fall for that only so often. On Hard, guards see further and catch on sooner; on Easy they are slow and easily fooled.
-        </p>
-        <p className="muted">
-          <b>Things to use:</b> alarm boxes, breakers, locks, fuel drums, tunnels, even an enemy gun with nobody left at
-          it. On foot, {s.isTouch ? 'tap the prompt' : <>press <b>Space</b></>} next to one. From above, send soldiers to it with a{' '}
-          {s.isTouch ? 'tap' : 'right-click'} on it or its label; {s.isTouch ? 'tap' : 'click'} twice to shoot at it
-          instead. Lamps can be shot out, but somebody may hear it. A guard who finds you runs for the alarm: stop him in time and nobody
-          else knows.
-        </p>
-        <p className="muted">
-          <b>Missions:</b> {s.isTouch ? <>tap the mission's name on its card</> : <>press <b>M</b></>} to read the briefing and see the map again. Every new
-          stage is a checkpoint: if it goes wrong you can start again from there.
-        </p>
-        <p className="muted">
-          <b>Direct control:</b> take over any soldier and the rest of the selection follows you. Every gun handles
-          differently: automatic ones climb while you hold the trigger, so fire in bursts, aim, or crouch to steady them
-          {s.isTouch ? '' : <> (<b>B</b> switches to single shots)</>}; engineers carry a shotgun, marksmen a bolt-action. One round to the head is usually enough. <b>Gun Towers</b> fire on their own while a soldier is
-          up top, or aim them yourself. A <b>Drone Bay</b> launches recon drones (thermal eyes in the sky) and strike
-          drones that dive onto a target.
-        </p>
-        <p className="muted">
-          <b>Fireteams:</b> soldiers sent out together form teams of about four. In the open they move by turns, one half
-          covering while the other runs to the next cover; under fire they take cover, fire back and work round a flank.{' '}
-          {s.isTouch ? 'Tap' : 'Click'} the same spot <b>twice</b> (or press <b>Run</b>) to skip that and just run there.
-          Leaders report by radio: {s.isTouch ? 'tap' : 'click'} a message to look at the place.
-        </p>
-        {s.isTouch ? (
-          <ul>
-            <li>
-              <b>Build</b> → pick → <b>tap</b> to position → <b>✓ Place</b>. Walls: tap the start, tap the end, place.
-            </li>
-            <li>
-              Tap the <b>Barracks</b> to recruit. Tap a building for its status, or <b>Morale</b> for rations and taxes.
-            </li>
-            <li>
-              Tap soldiers to select (double-tap for the squad). Tap ground to move, a <b>wall top</b> to man it, an{' '}
-              <b>enemy</b> to attack. <b>Run</b>, <b>Advance</b>, <b>Patrol</b>, <b>Hold fire</b> and{' '}
-              <b>Stay put</b> are in the bar; hold a{' '}
-              <b>1–4</b> button to save a group.
-            </li>
-            <li>
-              Tap the <b>map</b> (top right) to look somewhere; <b>⚠</b> jumps to where you're being attacked.
-            </li>
-            <li>
-              <b>Take over</b> on a radio call puts you in charge of that fireteam. On foot, <b>Attack</b>, <b>Hold</b> and <b>On me</b>{' '}
-              order your squad about, and <b>Swap</b> makes you the next soldier. <b>Take control</b> of a soldier, drone, gun tower or searchlight: left thumb moves, right thumb aims, hold{' '}
-              <b>Fire</b>. Side buttons reload, plant charges and switch night vision.
-            </li>
-          </ul>
-        ) : (
-          <ul>
-            <li>
-              <b>B</b> builds. <b>Drag</b> to draw walls. <b>R</b> rotates gatehouses. Right-click or Esc stops placing.
-            </li>
-            <li>
-              Click the <b>Barracks</b> to recruit. Click a building for status, or <b>Morale</b> for rations and taxes.
-            </li>
-            <li>
-              Drag to select soldiers. <b>Right-click</b>: ground = move, wall top = man it, enemy = attack. <b>X</b>{' '}
-              attack-move, <b>J</b> run, <b>C</b> patrol, <b>Z</b> hold fire, <b>K</b> hold position. <b>Ctrl+1–9</b> saves a group, <b>1–9</b> recalls it.
-            </li>
-            <li>
-              The <b>map</b> (top right): click to look somewhere. When you're attacked you'll hear an alarm: <b>Tab</b>{' '}
-              jumps there. With a Barracks or Motor Pool selected, right-click (or <b>Y</b>) sets its rally point.
-            </li>
-            <li>
-              <b>Enter</b> takes over the fireteam that called for help last. On foot, <b>1</b> sends your squad to attack what you aim
-              at, <b>2</b> has them hold it, <b>3</b> calls them back to you, and <b>E</b> switches soldier. <b>F</b> takes direct control of a soldier, drone, gun tower or searchlight: WASD + mouse, <b>LMB</b> fire,{' '}
-              <b>RMB</b> aim, <b>R</b> reload, <b>G</b> plant a charge, <b>V</b> flare, <b>N</b> night vision, <b>T</b>{' '}
-              slow motion, <b>Esc</b> exit. <b>P</b> pauses.
-            </li>
-          </ul>
-        )}
-        <div className="test-tools">
-          <span className="muted small">Test tools: jump the clock to</span>
-          {(['dawn', 'day', 'dusk', 'night'] as PhaseName[]).map((p) => (
-            <Btn key={p} onClick={() => game.skipToPhase(p)}>
-              {PHASE_LABEL[p]}
-            </Btn>
-          ))}
-        </div>
-        <div className="row end">
-          <Btn className="primary" onClick={() => game.dismissHelp()}>
-            Deploy
-          </Btn>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 function PortraitHint() {
   const isTouch = useHud((s) => s.isTouch);
   const [portrait, setPortrait] = useState(false);
@@ -1550,7 +1360,7 @@ function PortraitHint() {
   if (!isTouch || !portrait || dismissed) return null;
   return (
     <div className="panel portrait-hint" onClick={() => setDismissed(true)}>
-      Rotate your phone to landscape for the best view ✕
+      Rotate your phone to landscape for the best view <Icon name="close" size={12} />
     </div>
   );
 }
@@ -1558,13 +1368,22 @@ function PortraitHint() {
 export function Hud({ game }: { game: GameActions }) {
   const view = useHud((s) => s.view);
   const toast = useHud((s) => s.toast);
-  const showHelp = useHud((s) => s.showHelp);
   const showSettings = useHud((s) => s.showSettings);
   const buildOpen = useHud((s) => s.buildOpen);
   const placing = useHud((s) => s.placing);
   const canBuild = useHud((s) => s.mission?.builds !== null);
   const result = useHud((s) => s.result);
   const isTouch = useHud((s) => s.isTouch);
+  const start = useHud((s) => s.start);
+  const selected = useHud((s) => s.selectionCount > 0);
+  const busy = useHud((s) => !!s.building);
+  if (start) {
+    return (
+      <div className="hud">
+        <StartCard game={game} />
+      </div>
+    );
+  }
   return (
     <div className="hud">
       <TopBar game={game} />
@@ -1574,7 +1393,7 @@ export function Hud({ game }: { game: GameActions }) {
           {!placing && canBuild && (
             <button
               type="button"
-              className={`btn build-fab ${buildOpen ? 'active' : ''}`}
+              className={`btn build-fab ${buildOpen ? 'active' : ''} ${selected || busy ? 'yield' : ''}`}
               onClick={() => game.setBuildOpen(!buildOpen)}
               title="Build (B)"
             >
@@ -1590,17 +1409,20 @@ export function Hud({ game }: { game: GameActions }) {
       )}
       {toast && <div className={`toast panel ${view === 'control' ? 'low' : ''}`}>{toast}</div>}
       <NvgOverlay />
-      {!buildOpen && (
-        <div className={`comms ${view === 'control' ? 'in-control' : ''}`}>
-          <TauntRadio />
-          <RadioFeed game={game} />
-        </div>
-      )}
-      <TutorialCard game={game} />
+      <div className={`comms ${view === 'control' ? 'in-control' : ''} ${busy ? 'yield' : ''}`}>
+        <TutorialCard game={game} />
+        {!buildOpen && (
+          <>
+            <TipCard game={game} />
+            <TauntRadio />
+            <RadioFeed game={game} />
+          </>
+        )}
+      </div>
       <MissionCard game={game} />
       <Briefing game={game} />
-      {showHelp && <Help game={game} />}
-      {showSettings && <SettingsPanel onClose={() => setHud({ showSettings: false })} />}
+      <Manual game={game} />
+      {showSettings && <SettingsPanel onClose={() => game.closeSettings()} />}
       {result && <ResultOverlay game={game} />}
       <PortraitHint />
     </div>

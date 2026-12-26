@@ -1,3 +1,4 @@
+import { Icon } from './icons';
 import { useEffect, useState } from 'react';
 import type { GameActions } from '../game/Game';
 import { BRIEFINGS, LEVELS } from '../game/briefings';
@@ -25,7 +26,7 @@ export function Stars({ bits }: { bits: number }) {
     <span className="stars" role="img" aria-label={`${n} of 3 bonus goals`}>
       {[0, 1, 2].map((i) => (
         <span key={i} className={i < n ? 'on' : ''}>
-          ★
+          <Icon name="star" size={14} />
         </span>
       ))}
     </span>
@@ -45,7 +46,9 @@ export function MissionCard({ game }: { game: GameActions }) {
   useEffect(() => {
     setFolded(false);
     if (stage < 0) return;
-    const t = setTimeout(() => setFolded(true), READ_SEC * 1000);
+    // On foot on the smallest screens it would sit on the buttons: the title alone, from the start.
+    const cramped = view === 'control' && typeof matchMedia !== 'undefined' && matchMedia('(max-height: 380px)').matches;
+    const t = setTimeout(() => setFolded(true), cramped ? 0 : READ_SEC * 1000);
     return () => clearTimeout(t);
   }, [stage, view]);
   if (!m || m.briefing || over) return null;
@@ -82,7 +85,7 @@ export function MissionCard({ game }: { game: GameActions }) {
       <div className="tut-head">
         <button type="button" className="tut-step mission-brief" onClick={() => game.openBriefing()} title="Read the briefing again (M)">
           {small && control ? 'Goal' : m.name} {m.stage + 1}/{m.stages}
-          <span aria-hidden="true"> ⓘ</span>
+          <Icon name="info" size={13} />
         </button>
         {m.timer !== null ? <span className="mission-timer">{clock(m.timer)}</span> : way}
         <button type="button" className="tut-x" onClick={() => setHidden(true)} title="Hide">
@@ -114,7 +117,7 @@ function Goals() {
     <ul className="mission-goals">
       {m.bonus.map((b) => (
         <li key={b.text} className={b.state}>
-          <span aria-hidden="true">{b.state === 'lost' ? '✕' : '★'}</span> {b.text}
+          <Icon name={b.state === 'lost' ? 'close' : 'star'} size={13} /> {b.text}
         </li>
       ))}
     </ul>
@@ -273,26 +276,22 @@ export function MissionOutcome({ win }: { win: boolean }) {
 }
 
 /** The menu's list of missions. */
-export function MissionsMenu({ progress, onPlay }: { progress: MissionProgress; onPlay: (key: MissionKey) => void }) {
+export function MissionsPage({ progress, onPlay }: { progress: MissionProgress; onPlay: (key: MissionKey) => void }) {
   return (
-    <div className="mode-card missions-card">
-      <span className="mode-title">Missions</span>
-      <span className="mode-desc">Seven battles where you are the soldier and the commander, each with something of its own to use: alarms, breakers, tunnels, telephone lines, falling rock. They use the difficulty you pick under Skirmish.</span>
-      <div className="mission-list">
-        {MISSION_KEYS.map((k) => {
-          const bits = progress[k];
-          return (
-            <button key={k} type="button" className={`mission-entry ${bits !== undefined ? 'done' : ''}`} onClick={() => onPlay(k)}>
-              <span className="mission-entry-head">
-                <span className="trail-title">{MISSIONS[k].title}</span>
-                <Stars bits={bits ?? 0} />
-              </span>
-              <span className="mission-entry-brief">{MISSIONS[k].brief}</span>
-              <span className="trail-sub">{MISSIONS[k].views}</span>
-            </button>
-          );
-        })}
-      </div>
+    <div className="mission-list">
+      {MISSION_KEYS.map((k) => {
+        const bits = progress[k];
+        return (
+          <button key={k} type="button" className={`mission-entry ${bits !== undefined ? 'done' : ''}`} onClick={() => onPlay(k)}>
+            <span className="mission-entry-head">
+              <span className="trail-title">{MISSIONS[k].title}</span>
+              <Stars bits={bits ?? 0} />
+            </span>
+            <span className="mission-entry-brief">{MISSIONS[k].brief}</span>
+            <span className="trail-sub">{MISSIONS[k].views}</span>
+          </button>
+        );
+      })}
     </div>
   );
 }

@@ -2,10 +2,11 @@ import * as THREE from 'three';
 import type { Sim } from '../sim/sim';
 import { UNIT_TYPES, UnitKind } from '../sim/unitTypes';
 import { CARRY_LOG, MAX_UNITS, Posture } from '../sim/units';
-import { Res, type StructureKind } from '../sim/structures';
+import { Res } from '../sim/structures';
 import { box, cylinder, merge, sphere } from './geometry';
 import { COLORS, COMMANDER_TINT, TEAM_COLORS } from './palette';
 import { detailMaterial } from './detail/detailMaterial';
+import { buildOf, IDLE_COLOR, LOOKS, lookOf, shirtOf } from './looks';
 import { figureCivilian, figureGear, figureLeg, figureLoad, figureRifle, figureTeam } from './detail/figures';
 
 const HIP_Y = 0.46;
@@ -185,29 +186,31 @@ function vehicleTeamParts(): THREE.BufferGeometry[] {
   ];
 }
 
+/** Half the looks are plenty for the simple figures: one of each hat. */
+const SIMPLE_LOOKS = LOOKS.slice(0, 4);
+
 const VEHICLE_VARIANT: Record<number, number> = { [UnitKind.ArmoredCar]: 0, [UnitKind.Tank]: 1, [UnitKind.Howitzer]: 2, [UnitKind.Breacher]: 3, [UnitKind.Truck]: 4 };
 
-/** Civilian: shirt (tinted per job), head + hair. Legs are shared with soldiers. */
-function civilianParts(): { shirt: THREE.BufferGeometry; head: THREE.BufferGeometry } {
+/** Civilians: shirt (tinted per job or person) and a head for each of the looks. Legs are shared with soldiers. */
+function civilianParts(): { shirt: THREE.BufferGeometry; heads: THREE.BufferGeometry[] } {
   const shirt = merge([
     box(0.32, 0.38, 0.2, 0, 0.64, 0, 0xffffff),
     box(0.08, 0.32, 0.09, -0.2, 0.62, 0.02, 0xf0f0f0),
     box(0.08, 0.32, 0.09, 0.2, 0.62, 0.02, 0xf0f0f0),
   ]);
-  const head = merge([
-    box(0.17, 0.17, 0.17, 0, 0.92, 0, COLORS.skin),
-    box(0.19, 0.06, 0.19, 0, 1.02, -0.01, 0x3b2a1e),
-  ]);
-  return { shirt, head };
+  const heads = SIMPLE_LOOKS.map((l) =>
+    merge([
+      box(0.17, 0.17, 0.17, 0, 0.92, 0, l.skin),
+      ...(l.beard ? [box(0.172, 0.06, 0.05, 0, 0.865, 0.064, l.hair)] : []),
+      ...(l.hat === 'none' ? [] : [box(0.18, 0.09, 0.06, 0, 0.95, -0.07, l.hair)]),
+      l.hat === 'wide' ? box(0.34, 0.03, 0.34, 0, 1.01, 0, l.hatColor) : box(0.19, 0.06, 0.19, 0, 1.02, -0.01, l.hatColor),
+      ...(l.hat === 'wide' ? [box(0.17, 0.08, 0.17, 0, 1.05, 0, l.hatColor)] : []),
+      ...(l.hat === 'scarf' ? [box(0.19, 0.2, 0.06, 0, 0.9, -0.09, l.hatColor)] : []),
+      ...(l.hat === 'cap' ? [box(0.15, 0.02, 0.08, 0, 1.0, 0.11, l.hatColor)] : []),
+    ]),
+  );
+  return { shirt, heads };
 }
-
-export const JOB_COLORS: Partial<Record<StructureKind, number>> = {
-  lumber: 0x8a5a2b,
-  quarry: 0x7d8288,
-  orchard: 0x5f8a3a,
-  ranch: 0xa0522d,
-};
-export const IDLE_COLOR = 0xd8cfb8;
 
 /** Which gear mesh each unit kind wears. */
 const GEAR_VARIANT: Record<number, number> = {
@@ -259,7 +262,7 @@ export class UnitRenderer {
   private legL: THREE.InstancedMesh;
   private legR: THREE.InstancedMesh;
   private civShirt: THREE.InstancedMesh;
-  private civHead: THREE.InstancedMesh;
+  private civHeads: THREE.InstancedMesh[];
   private cargo: THREE.InstancedMesh;
   private rings: THREE.InstancedMesh;
   private barBg: THREE.InstancedMesh;
@@ -312,10 +315,10 @@ export class UnitRenderer {
 
     const civ = civilianParts();
     this.civShirt = new THREE.InstancedMesh(civ.shirt, mat, cap);
-    this.civHead = new THREE.InstancedMesh(civ.head, mat, cap);
+    this.civHeads = civ.heads.map((h) => new THREE.InstancedMesh(h, mat, cap));
     const cargoGeo = new THREE.BoxGeometry(0.3, 0.22, 0.24);
     this.cargo = new THREE.InstancedMesh(cargoGeo, new THREE.MeshLambertMaterial({ color: 0xffffff }), cap);
-    for (const im of [this.civShirt, this.civHead, this.cargo]) {
+    for (const im of [this.civShirt, ...this.civHeads, this.cargo]) {
       im.frustumCulled = false;
       im.castShadow = castShadows;
       im.count = 0;
@@ -412,7 +415,7 @@ export class UnitRenderer {
       im.material = mat;
       im.receiveShadow = true;
     };
-    const civ = figureCivilian();
+    const civ = figureCivilian(SIMPLE_LOOKS);
     const leg = figureLeg();
     set(this.team, figureTeam());
     figureGear().forEach((g, i) => set(this.gear[i], g));
@@ -420,7 +423,7 @@ export class UnitRenderer {
     set(this.legR, leg.clone().scale(-1, 1, 1));
     flip(this.legR.geometry);
     set(this.civShirt, civ.shirt);
-    set(this.civHead, civ.head);
+    this.civHeads.forEach((im, i) => set(im, civ.heads[i]));
     set(this.cargo, figureLoad());
     set(this.rifles, figureRifle());
   }
@@ -474,6 +477,7 @@ export class UnitRenderer {
     const gearN = [0, 0, 0, 0, 0, 0, 0];
     let n = 0; // soldiers
     let c = 0; // civilians
+    const heads = SIMPLE_LOOKS.map(() => 0);
     let legs = 0;
     let cargo = 0;
     let rings = 0;
@@ -500,7 +504,7 @@ export class UnitRenderer {
       const kind = u.kind[i];
       const isCiv = kind === UnitKind.Civilian;
       const isCmd = kind === UnitKind.Commander;
-      const k = isCmd ? 1.15 : isCiv ? 0.95 : 1;
+      const k = isCmd ? 1.15 : isCiv ? buildOf(i) : 1;
       if (UNIT_TYPES[kind].vehicle) {
         const v = VEHICLE_VARIANT[kind] ?? 0;
         if (s.motor) s.motor.vehicle(i, x, y, z, heading);
@@ -584,9 +588,10 @@ export class UnitRenderer {
       if (isCiv) {
         if (body) {
           this.civShirt.setMatrixAt(c, this.trunk);
-          this.civHead.setMatrixAt(c, this.trunk);
+          const h = lookOf(i) % SIMPLE_LOOKS.length;
+          this.civHeads[h].setMatrixAt(heads[h]++, this.trunk);
           const job = u.job[i] >= 0 ? this.sim.structureById(u.job[i]) : undefined;
-          this.civShirt.setColorAt(c, this.col.setHex((job && JOB_COLORS[job.kind]) ?? IDLE_COLOR));
+          this.civShirt.setColorAt(c, this.col.setHex(shirtOf(i, job?.kind ?? null)));
           c++;
         }
         const carry = u.carry[i];
@@ -644,13 +649,14 @@ export class UnitRenderer {
     }
     this.team.count = n;
     this.gear.forEach((im, k) => (im.count = gearN[k]));
-    this.civShirt.count = this.civHead.count = c;
+    this.civShirt.count = c;
+    this.civHeads.forEach((im, k) => (im.count = heads[k]));
     this.legL.count = this.legR.count = legs;
     this.cargo.count = cargo;
     this.rifles.count = rifles;
     this.rifles.visible = rifles > 0;
     this.rifles.instanceMatrix.needsUpdate = rifles > 0;
-    for (const im of [this.team, ...this.gear, this.legL, this.legR, this.civShirt, this.civHead, this.cargo]) {
+    for (const im of [this.team, ...this.gear, this.legL, this.legR, this.civShirt, ...this.civHeads, this.cargo]) {
       im.instanceMatrix.needsUpdate = true;
       if (im.instanceColor) im.instanceColor.needsUpdate = true;
     }

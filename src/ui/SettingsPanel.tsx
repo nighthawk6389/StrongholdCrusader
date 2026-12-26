@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { audio } from '../audio/AudioEngine';
 import { setWeak } from '../render/device';
+import { forgetTips } from '../game/tips';
 import { DEFAULT_SETTINGS, getSettings, updateSettings, type Settings } from '../game/settings';
 
 function Slider({
@@ -43,6 +44,7 @@ const times = (v: number): string => `${v.toFixed(1)}×`;
 
 /** Settings: sound, graphics, camera, direct control, hints. Changes apply (and save) at once. */
 export function SettingsPanel({ onClose }: { onClose: () => void }) {
+  const [again, setAgain] = useState(false);
   const [s, setS] = useState<Settings>(getSettings());
   const set = (patch: Partial<Settings>): void => setS(updateSettings(patch));
   const touch = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
@@ -108,7 +110,18 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
         <Toggle label="Show what enemies near your special forces can see" value={s.cones} onChange={(v) => set({ cones: v })} />
         {!touch && <Toggle label="Right-click switches aiming on and off (instead of holding it)" value={s.aimToggle} onChange={(v) => set({ aimToggle: v })} />}
         <h3>Help</h3>
-        <Toggle label="Show the help card when a game starts" value={s.showHints} onChange={(v) => set({ showHints: v })} />
+        <Toggle label="Show tips while I play" value={s.showHints} onChange={(v) => set({ showHints: v })} />
+        <button
+          type="button"
+          className="linkish"
+          disabled={!s.showHints}
+          onClick={() => {
+            forgetTips();
+            setAgain(true);
+          }}
+        >
+          {again ? 'You will see every tip again.' : 'Show the tips I have already seen again'}
+        </button>
         <div className="row end">
           <button type="button" className="btn" onClick={() => set({ ...DEFAULT_SETTINGS })}>
             Reset to defaults

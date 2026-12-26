@@ -6,10 +6,13 @@ import { agoText, clearCheckpoint, clearGame, metaSetup, readCheckpoint, readGam
 import { campaignSetup, checkPicks, isToday, loadCampaign, newCampaign, ordersFor, saveCampaign } from './game/campaign';
 import { MATCH_PARAMS, sameMatch, setupFromParams, setupQuery, trailCleared, type MatchSetup } from './game/setup';
 import { Hud } from './ui/Hud';
+import { useHud } from './ui/store';
 import { CampaignScreen } from './ui/CampaignScreen';
 import { MainMenu, savedText } from './ui/MainMenu';
 import type { Difficulty } from './sim/ai';
+import './ui/fonts.css';
 import './ui/hud.css';
+import './ui/menu.css';
 
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 const hudRoot = document.getElementById('hud-root') as HTMLElement;
@@ -91,7 +94,9 @@ function go(query: string): void {
   for (const k of MATCH_PARAMS) keep.delete(k);
   const next = new URLSearchParams(query);
   keep.forEach((v, k) => next.set(k, v));
-  location.search = next.toString();
+  const q = next.toString();
+  // (Not `location.search`: that would keep which page of the menu was open, #skirmish and so on.)
+  location.assign(location.pathname + (q ? `?${q}` : ''));
 }
 
 /**
@@ -167,6 +172,7 @@ if (setup && !stale) {
   // Expose for debugging in the console during development.
   (window as unknown as { game: Game; audio: typeof audio }).game = game;
   (window as unknown as { audio: typeof audio }).audio = audio;
+  (window as unknown as { __hud: typeof useHud }).__hud = useHud;
 } else if (params.get('campaign') === '1' && openCampaign()) {
   // (Shown.)
   watchHistory();

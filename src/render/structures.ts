@@ -673,6 +673,25 @@ export function footprintBase(sim: Sim, tx: number, tz: number, w: number, h: nu
   return y;
 }
 
+const BEAM_LENGTH = 24;
+
+/** Light in dusty air: brightest at the lamp, gone at the far end, and soft at the sides (no edge to it). */
+function beamMaterial(): THREE.MeshBasicMaterial {
+  const m = new THREE.MeshBasicMaterial({ color: 0xfff3c8, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSide;\nvarying vec3 vEye;\nvarying float vAlong;')
+      .replace('#include <project_vertex>', `#include <project_vertex>\nvSide = normalMatrix * normal;\nvEye = -mvPosition.xyz;\nvAlong = position.z / ${BEAM_LENGTH.toFixed(1)};`);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSide;\nvarying vec3 vEye;\nvarying float vAlong;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        float facing = abs(dot(normalize(vSide), normalize(vEye)));
+        float left = 1.0 - clamp(vAlong, 0.0, 1.0);
+        diffuseColor.a *= smoothstep(0.0, 0.9, facing) * (left * left * 0.85 + left * 0.15 + 0.7 * pow(left, 14.0));`);
+  };
+  return m;
+}
+
 /** Renders structures and keeps them in sync with sim add/remove events. */
 export class StructureRenderer {
   readonly group = new THREE.Group();
@@ -698,17 +717,10 @@ export class StructureRenderer {
   private searchlights: Searchlight[] = [];
   private guns: GunMount[] = [];
   private lampOff = new THREE.MeshLambertMaterial({ color: 0x3a3a3a });
-  private beamMat = new THREE.MeshBasicMaterial({
-    color: 0xfff3c8,
-    transparent: true,
-    opacity: 0,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-  });
+  private beamMat = beamMaterial();
   private beamGeo = (() => {
-    const g = new THREE.ConeGeometry(4.1, 24, 20, 1, true);
-    g.translate(0, -12, 0);
+    const g = new THREE.ConeGeometry(4.1, BEAM_LENGTH, 32, 1, true);
+    g.translate(0, -BEAM_LENGTH / 2, 0);
     g.rotateX(-Math.PI / 2);
     return g;
   })();
@@ -1027,7 +1039,7 @@ export class StructureRenderer {
       if (halo) halo.visible = powered && lightsOn > 0.02;
     }
     this.haloMat.opacity = 0.55 * lightsOn;
-    this.beamMat.opacity = 0.16 * lightsOn;
+    this.beamMat.opacity = 0.34 * lightsOn;
     for (const sl of this.searchlights) {
       const s = this.sim.structureById(sl.id);
       if (!s) continue;

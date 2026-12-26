@@ -28,10 +28,10 @@ world (high quality only). `?scale=1` turns off the adaptive resolution. `?seed=
 
 ## Game modes
 
-- **Tutorial:** fourteen short guided steps, from moving the camera to storming an enemy outpost: build an
-  economy, wall in, man the walls, train a soldier, take direct control, set rations and taxes, light up for the
-  night. Each step completes when you do it (or skip it). A card shows the current step; on small phones it tucks
-  away while a panel is open.
+- **Tutorial:** sixteen short guided steps. In the first minute you step into a soldier and blow something up; then
+  you build an economy, wall in, man the walls, train a soldier, set rations and taxes, light up for the night and
+  storm an enemy outpost. Each step completes when you do it (or skip it). A card shows the current step; on small
+  phones it tucks away while a panel is open.
 - **Campaign, Seven Days East:** the seven missions as one story, with one squad of named soldiers. Before each day you
   hear how things stand, pick who goes and what they carry; soldiers from other units fill the places left over. Whoever
   falls is gone, whoever is badly hurt sits a day out, survivors from other units ask to join, and people lost far from
@@ -101,7 +101,10 @@ world (high quality only). `?scale=1` turns off the adaptive resolution. `?seed=
   or your Commander and it's over.
 - **Sandbox:** no waves. Build at your own pace and skirmish with the hostile patrol.
 
-The start screen picks the mode. You can also link straight to a match: `?mode=skirmish&ai=jackal&map=pass&difficulty=hard`
+The main menu has one big button for what you most likely want next (the training the first time, later the campaign
+or your saved game), and a page for each mode. Every battle opens on a short card: who you're up against, how you win
+and three things to do first. After that, tips come up one at a time, each once, at the moment they help; the **field
+manual** (the book in the top bar) has everything else. Reading pauses the game. You can also link straight to a match: `?mode=skirmish&ai=jackal&map=pass&difficulty=hard`
 (`ai`: sarge, jackal, engineer, broker, nightshade, varga, quartermaster, warden; `map`: basin, dunes, pass, oilfields), a trail stage with
 `?mode=skirmish&trail=0` (0–7), a mission with
 `?mode=mission&mission=blackout` (or `relief`, `homecoming`), the campaign's screen with `?campaign=1`, the tutorial with `?mode=tutorial`, `?mode=hold` or `?mode=sandbox`.
@@ -113,11 +116,11 @@ The start screen picks the mode. You can also link straight to a match: `?mode=s
   are placed in stereo and fade with distance from where the camera is looking (or from the soldier you're
   controlling). Background music shifts from a warm day pad to a darker night one and a pulse rises with the
   fighting. Sound starts on your first click or tap (browsers require it).
-- **Settings** (**⚙** on the start screen and in game): master, effects and music volume; radio chatter (all, important only, off); graphics quality
+- **Settings** (in the main menu, and the gear in game): master, effects and music volume; radio chatter (all, important only, off); graphics quality
   (auto, low, high) and, on high, lighting effects (ambient occlusion, glow, colour grading), the detailed world
   (buildings, vehicles, people, nature), and "Keep it smooth", which draws a little less sharply while the game
   runs slowly; camera pan and rotate speed; edge scrolling; look sensitivity and inverted look for direct
-  control; and whether the help card shows when a game starts. Settings are saved in your browser.
+  control; and whether tips show while you play (or all of them once more). Settings are saved in your browser.
 - **Offline and install:** after one visit the game is cached and loads without a network. On phones, use "Add
   to Home Screen" (or the browser's install option) to get a full-screen app icon.
 
@@ -133,7 +136,8 @@ won't overwrite it unless you go back and actually play that one.
 ## How to play
 
 Grow your outpost:
-- **Arrivals:** civilians arrive while **morale** is above 50 and there's free housing.
+- **Arrivals:** civilians arrive while **morale** is above 50 and there's free housing. Those without work stand about
+  the homes and stores in their own clothes; workers wear the colour of their trade.
 - **Production:** build lumber camps (near trees), a quarry (touching rock), orchards (on fertile ground by
   oases) and goat ranches.
 - **Where to build:** farms, work sites (lumber camps, quarries, scrap yards, oil derricks) and stores (depots,
@@ -293,8 +297,8 @@ Take direct control:
 | Flare | **V** or **Flare** with soldiers selected, then click (Esc cancels) | **Flare**, then tap |
 | Advanced orders | **X** attack-move (fight anything on the way), **C** patrol (back and forth, fighting), **Z** hold fire (stay hidden until you order an attack), **J** run the rest of the way, **K** hold position (fight from where they stand) | **Advance**, **Patrol**, **Hold fire**, **Run**, **Stay put** in the selection bar |
 | Rally points | Select a Barracks, Motor Pool or Contracts Office, then right-click the ground (or **Y**) | Tap the building, **Set rally point**, tap the ground |
-| Map and alerts | The map (top right): click or drag to look. An alarm and a ping when you're attacked; **Tab** jumps there (again for older ones) | Tap the map; tap **⚠** to jump to the attack |
-| Other | Ctrl+1–9 saves a group, 1–9 recalls it, Space centers, H returns to base, P pauses | **1–4** group buttons under the map (tap to recall, hold to save), **Base**, **All**, **Time** |
+| Map and alerts | The map (top right): click or drag to look. An alarm and a ping when you're attacked; **Tab** jumps there (again for older ones) | Tap the map; tap the warning beside it to jump to the attack |
+| Other | Ctrl+1–9 saves a group, 1–9 recalls it, Space centers, H returns to base, P pauses | **1–4** group buttons under the map (tap to recall, hold to save), **Base**, **All** |
 
 ## Scripts
 
@@ -325,7 +329,9 @@ src/render/detail/  The detailed world of the high quality setting: buildings, d
               water, each as a full and a light model; sculpted people drawn as one crowd; wrecks, rubble and
               the fallen. Models are generated in web workers at start-up
 src/input/    Mouse / keyboard / touch → camera and commands; virtual joystick
-src/ui/       React HUD (zustand store)
+src/ui/       React HUD and menus (zustand store), icons, typefaces (Barlow Semi Condensed and Big Shoulders Stencil, both
+              under the SIL Open Font License, see fonts/OFL.txt)
+public/menu/  The film behind the main menu, recorded from the game itself, and its first frame
 src/game/     Game loop wiring sim + render + input + HUD
 tests/        Vitest specs
 docs/         Plan and design docs

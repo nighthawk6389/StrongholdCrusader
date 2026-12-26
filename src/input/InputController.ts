@@ -650,7 +650,7 @@ export class InputController {
     else this.keys.delete(e.code);
     if (!down || this.game.loading) return;
     if (this.game.reading) {
-      if ((e.code === 'KeyM' || e.code === 'Escape') && !e.repeat) this.game.openBriefing();
+      if (!e.repeat) this.game.readingKey(e.code);
       return;
     }
     if (e.code === 'KeyM' && !e.repeat) {

@@ -256,61 +256,53 @@ export function CampaignScreen({
   );
 }
 
-/** The campaign's place in the main menu. */
-export function CampaignCard({ campaign, onOpen, onNew }: { campaign: Campaign | null; onOpen: () => void; onNew: (d: Difficulty) => void }) {
-  const [diff, setDiff] = useState<Difficulty>(campaign?.difficulty ?? 'normal');
+/** The campaign's page in the menu: what it is, and starting it, going on, or starting again. */
+export function CampaignPage({ campaign: c, onOpen, onNew }: { campaign: Campaign | null; onOpen: () => void; onNew: (d: Difficulty) => void }) {
+  const [diff, setDiff] = useState<Difficulty>(c?.difficulty ?? 'normal');
   const [again, setAgain] = useState(false);
-  const c = campaign;
-  const choosing = !c || again;
   const key = c && missionOf(c);
   return (
-    <div className="mode-card primary campaign-card">
-      <span className="mode-title">Campaign: {CAMPAIGN_TITLE}</span>
-      <span className="mode-desc">{CAMPAIGN_BLURB}</span>
-      {c && (
-        <span className="mode-desc">
-          <b>{key ? `Day ${c.day + 1} of ${DAYS.length}: ${missionTitle(key)}` : 'Finished'}</b> · {DIFF[c.difficulty]} · {c.squad.length} in the squad
-          {c.lost.length ? `, ${c.lost.length} lost` : ''}
-        </span>
-      )}
-      {choosing && (
+    <>
+      <p className="page-lead">{CAMPAIGN_BLURB}</p>
+      {c && !again && (
         <>
-          <span className="menu-label">Difficulty</span>
+          <p>
+            <b>{key ? `Day ${c.day + 1} of ${DAYS.length}: ${missionTitle(key)}` : 'You finished it.'}</b> {DIFF[c.difficulty]} difficulty, {c.squad.length} in the squad
+            {c.lost.length ? `, ${c.lost.length} lost` : ''}.
+          </p>
+          <div className="page-go">
+            <button type="button" className="plate" onClick={onOpen}>
+              {key ? (c.day ? `Go on with day ${c.day + 1}` : 'Go on with day 1') : 'Look back'}
+            </button>
+            <button type="button" className="linkish" onClick={() => setAgain(true)}>
+              Start again from day 1
+            </button>
+          </div>
+        </>
+      )}
+      {(!c || again) && (
+        <>
+          <h3>Difficulty</h3>
           <div className="segmented">
             {(Object.keys(DIFF) as Difficulty[]).map((d) => (
-              <button key={d} type="button" className={`seg ${diff === d ? 'active' : ''}`} onClick={() => setDiff(d)}>
+              <button key={d} type="button" className={`seg ${diff === d ? 'active' : ''}`} aria-pressed={diff === d} onClick={() => setDiff(d)}>
                 {DIFF[d]}
               </button>
             ))}
           </div>
-        </>
-      )}
-      {!c ? (
-        <button type="button" className="btn primary start-btn" onClick={() => onNew(diff)}>
-          Start the campaign
-        </button>
-      ) : again ? (
-        <>
-          <span className="mode-desc">This replaces the campaign you have now, and everyone in it.</span>
-          <div className="row">
-            <button type="button" className="btn" onClick={() => setAgain(false)}>
-              Keep it
+          {again && <p className="page-warn">This replaces the campaign you have now, and everyone in it.</p>}
+          <div className="page-go">
+            <button type="button" className="plate" onClick={() => onNew(diff)}>
+              {again ? 'Start again from day 1' : 'Start the campaign'}
             </button>
-            <button type="button" className="btn primary" onClick={() => onNew(diff)}>
-              Start from day 1
-            </button>
+            {again && (
+              <button type="button" className="linkish" onClick={() => setAgain(false)}>
+                Keep the one I have
+              </button>
+            )}
           </div>
         </>
-      ) : (
-        <div className="row">
-          <button type="button" className="btn primary start-btn" onClick={onOpen}>
-            {key ? (c.day ? `Go on: day ${c.day + 1}` : 'Go on') : 'Look back'}
-          </button>
-          <button type="button" className="btn" onClick={() => setAgain(true)}>
-            Start again
-          </button>
-        </div>
       )}
-    </div>
+    </>
   );
 }

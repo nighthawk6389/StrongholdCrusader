@@ -184,6 +184,8 @@ function createTutorial(seed: number): Scenario {
     const kind = i < 2 ? UnitKind.Engineer : UnitKind.Rifleman;
     sim.spawnUnit(kind, PLAYER, playerBase.x + 2.6 + Math.floor(i / 4) * 0.8, playerBase.z - 1.5 + (i % 4) * 0.8, Math.PI / 2);
   }
+  // Something to shoot at, for the first time in somebody's boots: well clear of the base and everyone in it.
+  for (const [x, z] of [[46, 63], [47, 63], [46, 64], [47, 64]]) sim.placeStructure('drums', 0, x, z);
   // The outpost: a small walled camp with a gatehouse facing you, a handful of guards and their Commander.
   const E = enemyBase;
   const outpostHq = sim.placeStructure('hq', ENEMY, E.x - 1, E.z - 2)!;

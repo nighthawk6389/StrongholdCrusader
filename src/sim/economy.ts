@@ -69,6 +69,8 @@ const CHOP_SEC = 3;
 const ARRIVE_R = 1.25;
 /** Fraction of cost refunded on demolish. */
 const REFUND = 0.5;
+/** Where people with nothing to do spend their time. */
+const HAUNTS = new Set<StructureKind>(['hub', 'hq', 'house', 'rations', 'market', 'depot']);
 const DEFENSE_KINDS: StructureKind[] = ['wall', 'tower', 'gate', 'stairs', 'guntower'];
 
 export interface MoraleFactor {
@@ -848,11 +850,13 @@ export class Economy {
     if (!hub) return;
     const d = this.door(hub);
     for (let k = 0; k < n; k++) {
+      // Those who already live here when it all begins are out and about; later ones come in at the gate house.
+      const at = this.sim.tick === 0 ? this.loiter(owner) : null;
       const id = this.sim.spawnUnit(
         UnitKind.Civilian,
         owner,
-        d.x + (this.sim.rng.next() - 0.5) * 0.6,
-        d.z + (this.sim.rng.next() - 0.5) * 0.6,
+        at?.x ?? d.x + (this.sim.rng.next() - 0.5) * 0.6,
+        at?.z ?? d.z + (this.sim.rng.next() - 0.5) * 0.6,
         this.sim.rng.next() * Math.PI * 2,
       );
       if (id >= 0) this.sim.emit({ type: 'arrived', owner, unit: id });
@@ -1194,14 +1198,55 @@ export class Economy {
     if (u.order[i] !== Order.Idle) return;
     u.taskTimer[i] -= TICK_SEC;
     if (u.taskTimer[i] > 0) return;
-    u.taskTimer[i] = 4 + this.sim.rng.next() * 6;
-    const hub = this.hubOf(u.owner[i]);
-    if (!hub) return;
-    const d = this.door(hub);
-    const a = this.sim.rng.next() * Math.PI * 2;
-    const r = 0.8 + this.sim.rng.next() * 2.4;
-    const x = d.x + Math.cos(a) * r;
-    const z = d.z + Math.sin(a) * r;
-    if (this.sim.map.isWalkable(x, z)) this.sim.goTo(i, x, z);
+    u.taskTimer[i] = 7 + this.sim.rng.next() * 11;
+    const to = this.sim.rng.next() < 0.35 ? this.beside(i) : this.loiter(u.owner[i], i);
+    if (to) this.sim.goTo(i, to.x, to.z);
+  }
+
+  /** Somewhere to be with nothing to do: outside the homes, the stores or the headquarters, and not on top of anyone. */
+  private loiter(owner: number, who = -1): { x: number; z: number } | null {
+    const { rng, map } = this.sim;
+    const hub = this.hubOf(owner);
+    if (!hub) return null;
+    const places = this.sim.structures.filter((s) => s.owner === owner && HAUNTS.has(s.kind) && Math.hypot(s.doorX - hub.doorX, s.doorZ - hub.doorZ) < 12);
+    for (let k = 0; k < 6; k++) {
+      const d = this.door(places[Math.floor(rng.next() * places.length)] ?? hub);
+      const a = rng.next() * Math.PI * 2;
+      const r = 0.7 + rng.next() * 2.6;
+      const x = d.x + Math.cos(a) * r;
+      const z = d.z + Math.sin(a) * r;
+      if (map.isWalkable(x, z) && !this.taken(owner, x, z, who)) return { x, z };
+    }
+    return null;
+  }
+
+  /** Is another civilian standing there, or on the way there? */
+  private taken(owner: number, x: number, z: number, who: number): boolean {
+    const u = this.sim.units;
+    for (let j = 0; j < u.count; j++) {
+      if (j === who || !u.alive[j] || u.owner[j] !== owner || u.kind[j] !== UnitKind.Civilian) continue;
+      const moving = u.order[j] === Order.Move;
+      if (Math.hypot((moving ? u.goalX[j] : u.x[j]) - x, (moving ? u.goalZ[j] : u.z[j]) - z) < 1) return true;
+    }
+    return false;
+  }
+
+  /** Up to someone else who has nothing to do, for a word: they end up face to face, an arm's length apart. */
+  private beside(i: number): { x: number; z: number } | null {
+    const u = this.sim.units;
+    let best = -1;
+    let near = 9;
+    for (let j = 0; j < u.count; j++) {
+      if (j === i || !u.alive[j] || u.owner[j] !== u.owner[i] || u.kind[j] !== UnitKind.Civilian || u.job[j] >= 0 || u.order[j] !== Order.Idle) continue;
+      const d = Math.hypot(u.x[j] - u.x[i], u.z[j] - u.z[i]);
+      if (d < near) [best, near] = [j, d];
+    }
+    if (best < 0 || near < 0.1) return null;
+    const x = u.x[best] + ((u.x[i] - u.x[best]) / near) * 0.75;
+    const z = u.z[best] + ((u.z[i] - u.z[best]) / near) * 0.75;
+    if (!this.sim.map.isWalkable(x, z)) return null;
+    u.heading[best] = Math.atan2(u.x[i] - u.x[best], u.z[i] - u.z[best]);
+    u.taskTimer[best] = Math.max(u.taskTimer[best], 8);
+    return { x, z };
   }
 }

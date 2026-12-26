@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { HATS, LOOKS } from '../looks';
 import { NOISE_LOOKUP, noiseUniform } from '../noise';
 import { shadowMaterial } from '../shadowShaders';
 import { addSky } from './sky';
@@ -47,13 +48,41 @@ void readBones() {
   }
 }
 `;
-const BONE_MOVE = /* glsl */ `transformed = vec3(dot(bone0, vec4(position, 1.0)), dot(bone1, vec4(position, 1.0)), dot(bone2, vec4(position, 1.0)));`;
+const boneMove = (p: string): string => `transformed = vec3(dot(bone0, vec4(${p}, 1.0)), dot(bone1, vec4(${p}, 1.0)), dot(bone2, vec4(${p}, 1.0)));`;
+
+/**
+ * Civilians: which of the looks someone has comes in on top of their tint's fourth number (2 and up), and which
+ * part of them this is in `aMat.y` below zero (see `Part`). Their hat is one shape, pulled into the kind they wear.
+ */
+const LOOK_PARTS = 5;
+const LOOK_GLSL = /* glsl */ `
+uniform vec4 uLooks[${LOOKS.length * LOOK_PARTS}];
+vec4 lookPart(float part) { return uLooks[int(aTint.a - 1.5) * ${LOOK_PARTS} + int(part + 0.5) - 1]; }
+vec3 hatShape(vec3 p, float hat) {
+  float low = smoothstep(1.735, 1.695, p.y);
+  if (hat > 2.5) {
+    p.z = min(p.z, 0.105);
+    p.xz *= 1.0 + 0.85 * low;
+  } else if (hat > 1.5) p = mix(p, vec3(0.0, 1.69, -0.01), 0.5);
+  else if (hat > 0.5) {
+    p.z = min(p.z, 0.088);
+    p.y -= 0.15 * low * smoothstep(0.03, -0.05, p.z);
+  }
+  return p;
+}
+`;
+/** The looks as numbers for the graphics card: skin, hair, beard, hat (with its kind), trousers. */
+function lookColors(): THREE.Vector4[] {
+  const c = new THREE.Color();
+  const v = (hex: number, w = 0): THREE.Vector4 => (c.setHex(hex), new THREE.Vector4(c.r, c.g, c.b, w));
+  return LOOKS.flatMap((l) => [v(l.skin), v(l.hair), v(l.beard ? l.hair : l.skin), v(l.hatColor, HATS.indexOf(l.hat)), v(l.trousers)]);
+}
 
 type Bones = { value: THREE.Texture };
 
 /** What the crowd draws into the shadow map. */
 export function soldierShadow(bones: Bones): THREE.Material {
-  return shadowMaterial(BONE_PARS.replace(/^attribute/gm, 'in'), `readBones();\n${BONE_MOVE}`, { tBones: bones });
+  return shadowMaterial(BONE_PARS.replace(/^attribute/gm, 'in'), `readBones();\n${boneMove('position')}`, { tBones: bones });
 }
 
 /**
@@ -63,14 +92,17 @@ export function soldierShadow(bones: Bones): THREE.Material {
  */
 export function soldierMaterial(bones: Bones, bold: { value: number }): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0 });
+  const looks = { value: lookColors() };
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.tNoise = noiseUniform;
     shader.uniforms.tBones = bones;
     shader.uniforms.uBold = bold;
+    shader.uniforms.uLooks = looks;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\nattribute vec2 aMat;\nattribute vec4 aTint;\nvarying vec2 vMat;\nvarying vec3 vRest;\nvarying vec4 vTint;\n${BONE_PARS}`)
+      .replace('#include <common>', `#include <common>\nattribute vec2 aMat;\nattribute vec4 aTint;\nvarying vec2 vMat;\nvarying vec3 vRest;\nvarying vec4 vTint;\n${BONE_PARS}\n${LOOK_GLSL}`)
+      .replace('#include <color_vertex>', '#include <color_vertex>\nif (aMat.y < -0.5) vColor.rgb = lookPart(-aMat.y).rgb;')
       .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nreadBones();\nobjectNormal = vec3(dot(bone0.xyz, objectNormal), dot(bone1.xyz, objectNormal), dot(bone2.xyz, objectNormal));')
-      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvMat = aMat;\nvRest = position;\nvTint = aTint;\n${BONE_MOVE}`);
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvMat = vec2(aMat.x, max(aMat.y, 0.0));\nvRest = position;\nvTint = vec4(aTint.rgb, aTint.a > 1.5 ? 1.0 : aTint.a);\nvec3 worn = position;\nif (aMat.y < -3.5 && aMat.y > -4.5) worn = hatShape(position, lookPart(4.0).w);\n${boneMove('worn')}`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\nvarying vec2 vMat;\nvarying vec3 vRest;\nvarying vec4 vTint;\nuniform float uBold;\n${NOISE_GLSL}`)
       .replace(

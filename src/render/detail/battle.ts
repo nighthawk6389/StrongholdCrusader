@@ -3,7 +3,7 @@ import type { Sim, SimEvent } from '../../sim/sim';
 import { UNIT_TYPES, UnitKind } from '../../sim/unitTypes';
 import { Posture } from '../../sim/units';
 import { TEAM_COLORS } from '../palette';
-import { IDLE_COLOR } from '../units';
+import { shirtOf } from '../looks';
 import { detailMaterial } from './detailMaterial';
 import { FALL_SEC, LYING } from './fallen';
 import { figureFallen } from './figures';
@@ -205,22 +205,22 @@ export class BattleDetail {
     // Someone lying down stays on his face, and nobody running forward lands on his back.
     const run = Math.hypot(u.x[e.unit] - u.px[e.unit], u.z[e.unit] - u.pz[e.unit]) * 20 > 1.2;
     const variant = u.posture[e.unit] === Posture.Prone ? 0 : run ? [0, 0, 2][h % 3] : h % LYING;
-    const d = this.place(variant, e, u.heading[e.unit] ?? 0, Math.floor(h / LYING));
+    const d = this.place(variant, e, u.heading[e.unit] ?? 0, Math.floor(h / LYING), e.unit);
     d.acted = this.act?.(e.unit, d) ?? 0;
     if (d.acted) this.put(variant, d.slot, ZERO, false);
   }
 
-  private place(variant: number, at: { x: number; y: number; z: number; owner: number; kind: number; body: number }, yaw: number, pick: number): Down {
+  private place(variant: number, at: { x: number; y: number; z: number; owner: number; kind: number; body: number }, yaw: number, pick: number, who = 0): Down {
     const f = this.fallen[variant];
     const slot = f.next++ % (FALLEN / LYING);
-    f.team.setColorAt(slot, this.col.setHex(at.kind === UnitKind.Civilian ? IDLE_COLOR : (TEAM_COLORS[at.owner] ?? 0xffffff)).multiplyScalar(0.8));
+    f.team.setColorAt(slot, this.col.setHex(at.kind === UnitKind.Civilian ? shirtOf(who, null) : (TEAM_COLORS[at.owner] ?? 0xffffff)).multiplyScalar(0.8));
     if (f.team.instanceColor) f.team.instanceColor.needsUpdate = true;
     this.down = this.down.filter((o) => {
       const gone = o.variant === variant && o.slot === slot;
       if (gone) this.known.delete(o.body);
       return !gone;
     });
-    const d: Down = { variant, slot, body: at.body, x: at.x, y: at.y, z: at.z, yaw, owner: at.owner, kind: at.kind, pick, t: 0, acted: 0, state: 'falling', d: 0, moving: 0 };
+    const d: Down = { variant, slot, body: at.body, x: at.x, y: at.y, z: at.z, yaw, owner: at.owner, kind: at.kind, who, pick, t: 0, acted: 0, state: 'falling', d: 0, moving: 0 };
     this.down.push(d);
     if (at.body) this.known.set(at.body, d);
     return d;
