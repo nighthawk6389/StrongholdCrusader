@@ -14,6 +14,8 @@ export interface MatchSetup {
   trail: number | null;
   /** Which mission (mission mode only). */
   mission?: MissionKey | null;
+  /** The mission is today's in the campaign. */
+  campaign?: boolean;
 }
 
 export const DEFAULT_SEED = 1337;
@@ -98,7 +100,7 @@ export const TRAIL: TrailStage[] = [
 ];
 
 /** URL parameters that pick a match (everything else in the address is kept when switching). */
-export const MATCH_PARAMS = ['mode', 'difficulty', 'seed', 'ai', 'map', 'trail', 'mission'];
+export const MATCH_PARAMS = ['mode', 'difficulty', 'seed', 'ai', 'map', 'trail', 'mission', 'campaign'];
 
 const TRAIL_KEY = 'siege-trail';
 
@@ -147,6 +149,7 @@ export function setupFromParams(params: URLSearchParams): MatchSetup | null {
     map: isMapKey(map) ? map : 'basin',
     trail: null,
     ...(mode === 'mission' && isMissionKey(mission) ? { mission } : {}),
+    ...(mode === 'mission' && params.get('campaign') === '1' ? { campaign: true } : {}),
   };
 }
 
@@ -161,6 +164,7 @@ export function setupQuery(s: MatchSetup): string {
   if (s.mode === 'mission') {
     p.set('mission', s.mission ?? 'blackout');
     p.set('difficulty', s.difficulty);
+    if (s.campaign) p.set('campaign', '1');
   }
   if (s.mode === 'skirmish') {
     p.set('difficulty', s.difficulty);
@@ -174,7 +178,7 @@ export function setupQuery(s: MatchSetup): string {
 /** Same match? (Used to decide whether the autosave belongs to the game this link opens.) */
 export function sameMatch(a: MatchSetup, b: MatchSetup): boolean {
   if (a.mode !== b.mode || a.seed !== b.seed) return false;
-  if (a.mode === 'mission') return a.mission === b.mission && a.difficulty === b.difficulty;
+  if (a.mode === 'mission') return a.mission === b.mission && a.difficulty === b.difficulty && !a.campaign === !b.campaign;
   if (a.mode !== 'skirmish') return true;
   return a.difficulty === b.difficulty && a.opponent === b.opponent && a.map === b.map && a.trail === b.trail;
 }

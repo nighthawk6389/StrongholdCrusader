@@ -216,6 +216,22 @@ const EXTRA: Record<MissionKey, { marks?: (Mark & { until?: number })[]; routes?
   },
 };
 
+/** Where their patrols walk. */
+export function patrolRounds(sim: Sim): Route[] {
+  const u = sim.units;
+  const routes: Route[] = [];
+  for (let i = 0; i < u.count; i++) {
+    if (!u.alive[i] || u.owner[i] !== ENEMY || u.kind[i] === UnitKind.Commander) continue;
+    const p = sim.awareness.posts.get(i);
+    const line = p?.beat ? [{ x: p.x, z: p.z }, p.beat] : u.order[i] === Order.Patrol ? [{ x: u.patrolX[i], z: u.patrolZ[i] }, { x: u.goalX[i], z: u.goalZ[i] }] : null;
+    if (!line) continue;
+    const mid = [(line[0].x + line[1].x) / 2, (line[0].z + line[1].z) / 2];
+    if (routes.some((r) => Math.hypot((r.points[0].x + r.points[1].x) / 2 - mid[0], (r.points[0].z + r.points[1].z) / 2 - mid[1]) < 3)) continue;
+    routes.push({ kind: 'rounds', points: line });
+  }
+  return routes;
+}
+
 /** Everything known about the ground, at this point of the mission. `you`: whoever you control, or where you start. */
 export function briefingMap(sim: Sim, key: MissionKey, difficulty: string, player: number, you: { x: number; z: number }): BriefingMap {
   const m = sim.mission!;
@@ -252,18 +268,8 @@ export function briefingMap(sim: Sim, key: MissionKey, difficulty: string, playe
   const goal = marks.filter((o) => o.kind === 'goal');
   for (let k = marks.length - 1; k >= 0; k--) if (marks[k].kind !== 'goal' && marks[k].kind !== 'maybe' && goal.some((g) => Math.hypot(g.x - marks[k].x, g.z - marks[k].z) < 1.2)) marks.splice(k, 1);
 
-  const rounds = difficulty !== 'hard' && !guessing;
-  if (rounds) {
-    for (let i = 0; i < u.count; i++) {
-      if (!u.alive[i] || u.owner[i] !== ENEMY || u.kind[i] === UnitKind.Commander) continue;
-      const p = sim.awareness.posts.get(i);
-      const line = p?.beat ? [{ x: p.x, z: p.z }, p.beat] : u.order[i] === Order.Patrol ? [{ x: u.patrolX[i], z: u.patrolZ[i] }, { x: u.goalX[i], z: u.goalZ[i] }] : null;
-      if (!line) continue;
-      const mid = [(line[0].x + line[1].x) / 2, (line[0].z + line[1].z) / 2];
-      if (routes.some((r) => Math.hypot((r.points[0].x + r.points[1].x) / 2 - mid[0], (r.points[0].z + r.points[1].z) / 2 - mid[1]) < 3)) continue;
-      routes.push({ kind: 'rounds', points: line });
-    }
-  }
+  const rounds = (difficulty !== 'hard' || m.has('schedule')) && !guessing;
+  if (rounds) routes.push(...patrolRounds(sim));
   routes.push(...(EXTRA[key].routes ?? []));
   marks.push({ kind: 'you', x: you.x, z: you.z });
 

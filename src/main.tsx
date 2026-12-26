@@ -2,10 +2,13 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { audio } from './audio/AudioEngine';
 import { Game } from './game/Game';
-import { clearGame, metaSetup, readGame, readMeta } from './game/saveSlot';
+import { agoText, clearCheckpoint, clearGame, metaSetup, readCheckpoint, readGame, readMeta } from './game/saveSlot';
+import { campaignSetup, checkPicks, isToday, loadCampaign, newCampaign, ordersFor, saveCampaign } from './game/campaign';
 import { MATCH_PARAMS, sameMatch, setupFromParams, setupQuery, trailCleared, type MatchSetup } from './game/setup';
 import { Hud } from './ui/Hud';
-import { MainMenu } from './ui/MainMenu';
+import { CampaignScreen } from './ui/CampaignScreen';
+import { MainMenu, savedText } from './ui/MainMenu';
+import type { Difficulty } from './sim/ai';
 import './ui/hud.css';
 
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
@@ -91,7 +94,66 @@ function go(query: string): void {
   location.search = next.toString();
 }
 
-if (setup) {
+/**
+ * Back to the menu with the browser's back button or gesture: browsers often show the copy of this page they kept from
+ * before, with an out-of-date Continue card. Load it afresh instead.
+ */
+function watchHistory(): void {
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted) location.reload();
+  });
+}
+
+/** Begin a campaign: anything left of the one before goes. */
+function beginCampaign(difficulty: Difficulty): void {
+  if (readMeta()?.campaign) clearGame();
+  clearCheckpoint();
+  if (saveCampaign(newCampaign(1 + Math.floor(Math.random() * 0x7ffffffe), difficulty))) go('campaign=1');
+  else alert("The campaign can't start: this browser isn't letting the game store data.");
+}
+
+/** Out of today's mission, to the squad. */
+function openCampaign(): boolean {
+  const c = loadCampaign();
+  if (!c) return false;
+  const meta = readMeta();
+  const today = campaignSetup(c);
+  const saved = meta && today && meta.campaign && sameMatch(metaSetup(meta), today) ? meta : null;
+  // Keep what's chosen as it's chosen; what's on screen is the latest.
+  let now = c;
+  const setOut = (): void => {
+    now = { ...now, picks: checkPicks(now, now.picks) };
+    saveCampaign(now);
+    // The checkpoint of an earlier go is only good for the same people and gear.
+    const cp = readCheckpoint(today!);
+    if (cp && JSON.stringify(cp.save.opts?.campaign) !== JSON.stringify(ordersFor(now))) clearCheckpoint();
+    clearGame();
+    go(setupQuery(today!));
+  };
+  root.render(
+    <StrictMode>
+      <CampaignScreen
+        campaign={c}
+        saved={saved && agoText(saved.savedAt)}
+        replaces={meta && !saved ? savedText(meta) : null}
+        onPicks={(picks) => {
+          now = { ...now, picks };
+          saveCampaign(now);
+        }}
+        onGo={setOut}
+        onResume={() => go(setupQuery(today!))}
+        onNew={() => beginCampaign(c.difficulty)}
+        onMenu={() => go('')}
+      />
+    </StrictMode>,
+  );
+  return true;
+}
+
+// A day of the campaign that isn't today's (already won, or an old link): back to the squad.
+const stale = !!setup?.campaign && !isToday(setup);
+
+if (setup && !stale) {
   // Coming back to the same game (reload, or the browser dropped the tab while you were away): resume it.
   const meta = readMeta();
   const resume = meta && sameMatch(metaSetup(meta), setup) ? readGame() : null;
@@ -105,6 +167,10 @@ if (setup) {
   // Expose for debugging in the console during development.
   (window as unknown as { game: Game; audio: typeof audio }).game = game;
   (window as unknown as { audio: typeof audio }).audio = audio;
+} else if (params.get('campaign') === '1' && openCampaign()) {
+  // (Shown.)
+  watchHistory();
+  hideBoot();
 } else {
   const start = (s: MatchSetup): void => {
     clearGame(); // a new game replaces the saved one
@@ -116,14 +182,10 @@ if (setup) {
     const now = readMeta();
     if (now) go(setupQuery(metaSetup(now)));
   };
-  // Back to the menu with the browser's back button or gesture: browsers often show the copy of this page
-  // they kept from before, with an out-of-date Continue card. Load it afresh instead.
-  window.addEventListener('pageshow', (e) => {
-    if (e.persisted) location.reload();
-  });
+  watchHistory();
   root.render(
     <StrictMode>
-      <MainMenu onStart={start} saved={saved} onContinue={resume} trailDone={trailCleared()} />
+      <MainMenu onStart={start} saved={saved} onContinue={resume} trailDone={trailCleared()} campaign={loadCampaign()} onCampaign={() => go('campaign=1')} onNewCampaign={beginCampaign} />
     </StrictMode>,
   );
   hideBoot();

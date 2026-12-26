@@ -1,6 +1,7 @@
 import { openCalls } from '../game/radioLog';
 import type { GroundOrder } from '../game/squad';
 import { missionTitle, nextMission } from '../game/missionProgress';
+import { DayChanges } from './CampaignScreen';
 import { Briefing, MissionCard, MissionOutcome } from './MissionUi';
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import type { GameActions } from '../game/Game';
@@ -1328,14 +1329,18 @@ function ResultOverlay({ game }: { game: GameActions }) {
   const win = result.result === 'victory';
   const mission = useHud((s) => s.mission?.key ?? null);
   const checkpoint = useHud((s) => s.mission?.checkpoint ?? null);
-  const after = mission && win ? nextMission(mission) : null;
+  const campaign = useHud((s) => !!s.mission?.campaign);
+  const day = useHud((s) => s.campaignDay);
+  const after = mission && win && !campaign ? nextMission(mission) : null;
   return (
     <div className="modal-backdrop">
       <div className={`panel modal result ${win ? 'win' : 'lose'}`}>
         <h2>{win ? (mode === 'tutorial' ? 'Tutorial complete' : 'Victory') : 'Defeat'}</h2>
         <p>{result.reason}</p>
-        <RollCallList roll={result.roll} />
+        {!campaign && <RollCallList roll={result.roll} />}
         <MissionOutcome win={win} />
+        {day && <DayChanges report={day.report} />}
+        {campaign && !win && <p className="small">Nobody is lost until the day is won. Try it again, or take other people.</p>}
         {mode === 'tutorial' && win && (
           <p className="small">You know the basics. The Commander's Trail is next: eight commanders, each tougher than the last.</p>
         )}
@@ -1350,7 +1355,12 @@ function ResultOverlay({ game }: { game: GameActions }) {
         )}
         <div className="row end">
           <Btn onClick={() => game.restart()}>Main menu</Btn>
-          {trail?.next ? (
+          {campaign && !win && <Btn onClick={() => game.toCampaign()}>Back to the squad</Btn>}
+          {campaign && win ? (
+            <Btn className="primary" onClick={() => game.toCampaign()}>
+              {day?.next ? `Next: ${day.next}` : day ? 'The way home' : 'Back to the squad'}
+            </Btn>
+          ) : trail?.next ? (
             <Btn className="primary" onClick={() => game.playTrail(trail.next!.stage)}>
               Next stage
             </Btn>

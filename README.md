@@ -32,6 +32,11 @@ world (high quality only). `?scale=1` turns off the adaptive resolution. `?seed=
   economy, wall in, man the walls, train a soldier, take direct control, set rations and taxes, light up for the
   night. Each step completes when you do it (or skip it). A card shows the current step; on small phones it tucks
   away while a panel is open.
+- **Campaign, Seven Days East:** the seven missions as one story, with one squad of named soldiers. Before each day you
+  hear how things stand, pick who goes and what they carry; soldiers from other units fill the places left over. Whoever
+  falls is gone, whoever is badly hurt sits a day out, survivors from other units ask to join, and people lost far from
+  home may turn up again. Bonus goals change later days: take the convoy's command truck and you know where their
+  patrols walk, down the radar and its mortar and the helicopters come early. A lost day costs nothing: play it again.
 - **Commander's Trail:** eight stages against tougher and tougher commanders, each on its own map: Boot Camp
   (Old Sarge, Easy), Open Sands (Jackal), Black Gold (The Broker), The Pass (The Engineer), Lights Out
   (Nightshade), Iron Duchess (Duchess Varga, Hard), The Long Siege (The Quartermaster, Hard) and The Fortress
@@ -98,7 +103,7 @@ world (high quality only). `?scale=1` turns off the adaptive resolution. `?seed=
 The start screen picks the mode. You can also link straight to a match: `?mode=skirmish&ai=jackal&map=pass&difficulty=hard`
 (`ai`: sarge, jackal, engineer, broker, nightshade, varga, quartermaster, warden; `map`: basin, dunes, pass, oilfields), a trail stage with
 `?mode=skirmish&trail=0` (0–7), a mission with
-`?mode=mission&mission=blackout` (or `relief`, `homecoming`), the tutorial with `?mode=tutorial`, `?mode=hold` or `?mode=sandbox`.
+`?mode=mission&mission=blackout` (or `relief`, `homecoming`), the campaign's screen with `?campaign=1`, the tutorial with `?mode=tutorial`, `?mode=hold` or `?mode=sandbox`.
 
 ## Sound, settings and offline play
 

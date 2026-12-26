@@ -1,0 +1,316 @@
+import { useState } from 'react';
+import {
+  checkPicks,
+  DAYS,
+  EDGE_INFO,
+  gearAllowed,
+  isOver,
+  KIT_INFO,
+  kitFor,
+  missionOf,
+  placesFor,
+  ROLES,
+  type Campaign,
+  type DayReport,
+  type Member,
+  type Picks,
+} from '../game/campaign';
+import { missionTitle, starCount } from '../game/missionProgress';
+import { CAMPAIGN_BLURB, CAMPAIGN_TITLE, scene } from '../game/story';
+import type { Difficulty } from '../sim/ai';
+import { MISSIONS, type KitKey } from '../sim/missions';
+import { rankedName, rankFor, RANKS, soldierName } from '../sim/service';
+import { UNIT_TYPES } from '../sim/unitTypes';
+import { Stars } from './MissionUi';
+
+const DIFF: Record<Difficulty, string> = { easy: 'Easy', normal: 'Normal', hard: 'Hard' };
+
+const nameOf = (m: { who: number; xp: number }): string => rankedName(m.who, rankFor(m.xp));
+const roleOf = (kind: number): string => UNIT_TYPES[kind].name;
+const many = (n: number, what: string): string => `${n} ${what}${n === 1 ? '' : 's'}`;
+const list = (all: { who: number; kind: number; xp: number }[]): string => all.map((m) => `${nameOf(m)} (${roleOf(m.kind)})`).join(', ');
+
+/** What a day has changed. */
+export function DayChanges({ report }: { report: DayReport }) {
+  const dead = report.lost.filter((l) => l.how === 'killed');
+  const missing = report.lost.filter((l) => l.how === 'missing');
+  const rows: { key: string; cls: string; head: string; text: string }[] = [];
+  if (dead.length) rows.push({ key: 'dead', cls: 'bad', head: 'Fallen', text: list(dead) });
+  if (missing.length) rows.push({ key: 'missing', cls: 'bad', head: 'Missing', text: `${list(missing)}. Nobody saw what became of them.` });
+  if (report.hurt.length) rows.push({ key: 'hurt', cls: 'warn', head: 'Badly hurt', text: `${report.hurt.map(soldierName).join(', ')}: out for the next mission.` });
+  if (report.found.length) rows.push({ key: 'found', cls: 'good', head: 'Found alive', text: list(report.found) });
+  if (report.joined.length) rows.push({ key: 'joined', cls: 'good', head: 'Joined you', text: list(report.joined) });
+  if (report.rose.length) rows.push({ key: 'rose', cls: 'good', head: 'Promoted', text: report.rose.map((r) => `${soldierName(r.who)}, now ${RANKS[r.rank].name}`).join('; ') });
+  for (const k of report.edge) rows.push({ key: k, cls: 'won', head: EDGE_INFO[k].name, text: EDGE_INFO[k].text });
+  if (!dead.length && !missing.length) rows.unshift({ key: 'all', cls: 'good', head: 'Everyone came back', text: 'Nobody from your squad was lost.' });
+  return (
+    <dl className="day-changes">
+      {rows.map((r) => (
+        <div key={r.key} className={r.cls}>
+          <dt>{r.head}</dt>
+          <dd>{r.text}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function Trooper({ m, going, onToggle }: { m: Member; going: boolean; onToggle: () => void }) {
+  const why = m.hurt ? 'Wounded: sits this one out' : going ? 'Going' : 'Staying behind';
+  return (
+    <button type="button" className={`trooper ${going ? 'going' : ''} ${m.hurt ? 'hurt' : ''}`} aria-pressed={going} disabled={!!m.hurt} onClick={onToggle}>
+      <span className="trooper-name">{nameOf(m)}</span>
+      <span className="trooper-sub">
+        {m.battles ? `${many(m.battles, 'battle')} · ${many(m.kills, 'kill')}` : 'New'}
+      </span>
+      <span className="trooper-state">{why}</span>
+    </button>
+  );
+}
+
+/** Between the missions: what's being said, who is left, who goes next and what they carry. */
+export function CampaignScreen({
+  campaign,
+  saved,
+  replaces,
+  onPicks,
+  onGo,
+  onResume,
+  onNew,
+  onMenu,
+}: {
+  campaign: Campaign;
+  /** Today's mission is under way: when it was saved, in words. */
+  saved: string | null;
+  /** Another game is saved, which setting out would replace. */
+  replaces: string | null;
+  onPicks: (p: Picks) => void;
+  onGo: () => void;
+  onResume: () => void;
+  onNew: () => void;
+  onMenu: () => void;
+}) {
+  const c = campaign;
+  const key = missionOf(c);
+  const over = isOver(c);
+  const [picks, setPicks] = useState<Picks>(() => checkPicks(c, c.picks));
+  const said = scene(c);
+  const change = (p: Picks): void => {
+    const ok = checkPicks(c, p);
+    setPicks(ok);
+    onPicks(ok);
+  };
+  const toggleMan = (who: number): void => {
+    if (picks.men.includes(who)) return change({ ...picks, men: picks.men.filter((w) => w !== who) });
+    // All places taken: they swap with the least experienced of those going.
+    const { kind } = c.squad.find((m) => m.who === who)!;
+    const same = picks.men.filter((w) => c.squad.some((m) => m.who === w && m.kind === kind));
+    const out = same.length >= placesFor(key!, kind) ? same[same.length - 1] : -1;
+    change({ ...picks, men: [...picks.men.filter((w) => w !== out), who] });
+  };
+  const toggleKit = (k: KitKey): void => change({ ...picks, kit: picks.kit.includes(k) ? picks.kit.filter((x) => x !== k) : [...picks.kit, k] });
+  const helps = key ? c.edge.filter((e) => EDGE_INFO[e].on.includes(key)) : [];
+  const allowed = gearAllowed(c);
+  const roles = key ? ROLES.map((r) => ({ ...r, places: placesFor(key, r.kind), men: c.squad.filter((m) => m.kind === r.kind).sort((a, b) => b.xp - a.xp || a.who - b.who) })) : [];
+  const needed = roles.filter((r) => r.places > 0);
+  const idle = roles.filter((r) => r.places === 0 && r.men.length > 0);
+  return (
+    <div className="menu-screen campaign-screen">
+      <div className="panel campaign">
+        <header className="campaign-head">
+          <div>
+            <h1>{CAMPAIGN_TITLE}</h1>
+            <span className="muted">
+              {DIFF[c.difficulty]} · {c.squad.length} in the squad
+            </span>
+          </div>
+          <ol className="campaign-days" aria-label="The seven days">
+            {DAYS.map((k, d) => (
+              <li key={k} className={d < c.day ? 'done' : d === c.day ? 'now' : ''} aria-current={d === c.day ? 'step' : undefined}>
+                <span className="day-num">Day {d + 1}</span>
+                <span className="day-name">{d <= c.day ? missionTitle(k) : ''}</span>
+                {d < c.day && <Stars bits={c.stars[d] ?? 0} />}
+              </li>
+            ))}
+          </ol>
+        </header>
+        <div className="campaign-body">
+          <section className="campaign-story">
+            <h2>{said.title}</h2>
+            <dl className="talk">
+              {said.lines.map((l, k) => (
+                <div key={k}>
+                  <dt>{l.who}</dt>
+                  <dd>{l.text}</dd>
+                </div>
+              ))}
+            </dl>
+            {c.last && (
+              <>
+                <h3>{over ? 'The last day' : 'Yesterday'}</h3>
+                <DayChanges report={c.last} />
+              </>
+            )}
+          </section>
+          <section className="campaign-squad">
+            {over ? (
+              <>
+                <h3>Home</h3>
+                <p className="campaign-names">{c.squad.length ? list([...c.squad].sort((a, b) => b.xp - a.xp)) : 'Nobody.'}</p>
+                <h3>Bonus goals</h3>
+                <p>{c.stars.reduce((n, b) => n + starCount(b), 0)} of 21</p>
+              </>
+            ) : (
+              <>
+                {needed.map((r) => {
+                  const going = r.men.filter((m) => picks.men.includes(m.who)).length;
+                  const spare = r.places - going;
+                  return (
+                    <div key={r.kind} className="campaign-role">
+                      <h3>
+                        {r.name}{' '}
+                        <span className="muted">
+                          {going} of {r.places} {r.places === 1 ? 'place' : 'places'}
+                          {spare > 0 && key !== 'turncoat' ? `, ${spare} filled by others` : ''}
+                        </span>
+                      </h3>
+                      {r.men.length > 0 && (
+                        <div className="troopers">
+                          {r.men.map((m) => (
+                            <Trooper key={m.who} m={m} going={picks.men.includes(m.who)} onToggle={() => toggleMan(m.who)} />
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+                {idle.length > 0 && <p className="muted small">Not needed today: {list(idle.flatMap((r) => r.men))}.</p>}
+                <h3>
+                  Gear{' '}
+                  <span className="muted">
+                    {picks.kit.length} of {allowed}
+                  </span>
+                </h3>
+                <div className="kits">
+                  {kitFor(key!).map((k) => {
+                    const on = picks.kit.includes(k);
+                    return (
+                      <button key={k} type="button" className={`kit ${on ? 'going' : ''}`} aria-pressed={on} disabled={!on && picks.kit.length >= allowed} onClick={() => toggleKit(k)}>
+                        <span className="trooper-name">{KIT_INFO[k].name}</span>
+                        <span className="trooper-sub">{KIT_INFO[k].text}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                {helps.length > 0 && (
+                  <>
+                    <h3>Won earlier, and it helps today</h3>
+                    <dl className="day-changes">
+                      {helps.map((e) => (
+                        <div key={e} className="won">
+                          <dt>{EDGE_INFO[e].name}</dt>
+                          <dd>{EDGE_INFO[e].text}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </>
+                )}
+              </>
+            )}
+            {c.lost.length > 0 && (
+              <>
+                <h3>{over ? 'Not home' : 'Lost so far'}</h3>
+                <p className="campaign-names muted">
+                  {c.lost.map((l) => `${nameOf(l)} (${roleOf(l.kind)}, day ${l.day + 1}${l.how === 'missing' ? ', missing' : ''})`).join(', ')}
+                </p>
+              </>
+            )}
+          </section>
+        </div>
+        <footer className="campaign-foot">
+          <button type="button" className="btn" onClick={onMenu}>
+            Main menu
+          </button>
+          <span className="muted campaign-hint">{saved ? `Saved ${saved}.` : replaces ? `Setting out replaces your saved game: ${replaces}.` : key ? MISSIONS[key].views : ''}</span>
+          {over ? (
+            <button type="button" className="btn primary" onClick={onNew}>
+              Start a new campaign
+            </button>
+          ) : saved ? (
+            <>
+              <button type="button" className="btn" onClick={onGo}>
+                Start the day over
+              </button>
+              <button type="button" className="btn primary" onClick={onResume}>
+                Continue the mission
+              </button>
+            </>
+          ) : (
+            <button type="button" className="btn primary" onClick={onGo}>
+              Day {c.day + 1}: {missionTitle(key)}
+            </button>
+          )}
+        </footer>
+      </div>
+    </div>
+  );
+}
+
+/** The campaign's place in the main menu. */
+export function CampaignCard({ campaign, onOpen, onNew }: { campaign: Campaign | null; onOpen: () => void; onNew: (d: Difficulty) => void }) {
+  const [diff, setDiff] = useState<Difficulty>(campaign?.difficulty ?? 'normal');
+  const [again, setAgain] = useState(false);
+  const c = campaign;
+  const choosing = !c || again;
+  const key = c && missionOf(c);
+  return (
+    <div className="mode-card primary campaign-card">
+      <span className="mode-title">Campaign: {CAMPAIGN_TITLE}</span>
+      <span className="mode-desc">{CAMPAIGN_BLURB}</span>
+      {c && (
+        <span className="mode-desc">
+          <b>{key ? `Day ${c.day + 1} of ${DAYS.length}: ${missionTitle(key)}` : 'Finished'}</b> · {DIFF[c.difficulty]} · {c.squad.length} in the squad
+          {c.lost.length ? `, ${c.lost.length} lost` : ''}
+        </span>
+      )}
+      {choosing && (
+        <>
+          <span className="menu-label">Difficulty</span>
+          <div className="segmented">
+            {(Object.keys(DIFF) as Difficulty[]).map((d) => (
+              <button key={d} type="button" className={`seg ${diff === d ? 'active' : ''}`} onClick={() => setDiff(d)}>
+                {DIFF[d]}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+      {!c ? (
+        <button type="button" className="btn primary start-btn" onClick={() => onNew(diff)}>
+          Start the campaign
+        </button>
+      ) : again ? (
+        <>
+          <span className="mode-desc">This replaces the campaign you have now, and everyone in it.</span>
+          <div className="row">
+            <button type="button" className="btn" onClick={() => setAgain(false)}>
+              Keep it
+            </button>
+            <button type="button" className="btn primary" onClick={() => onNew(diff)}>
+              Start from day 1
+            </button>
+          </div>
+        </>
+      ) : (
+        <div className="row">
+          <button type="button" className="btn primary start-btn" onClick={onOpen}>
+            {key ? (c.day ? `Go on: day ${c.day + 1}` : 'Go on') : 'Look back'}
+          </button>
+          <button type="button" className="btn" onClick={() => setAgain(true)}>
+            Start again
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

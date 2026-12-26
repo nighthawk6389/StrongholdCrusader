@@ -6,7 +6,7 @@ import { UnitKind } from './unitTypes';
 import { AiCommander, DIFFICULTY, PERSONALITIES, isOpponentKey, type Difficulty, type OpponentKey } from './ai';
 import { MAPS, isMapKey, type MapKey } from './maps';
 import { ringBlueprint, type Side } from './blueprint';
-import { createMission, isMissionKey, type MissionKey } from './missions';
+import { createMission, isMissionKey, type CampaignOrders, type MissionKey } from './missions';
 import { campPosts, doorPosts, forwardPosts, gatePosts, manPosts } from './stations';
 import { WITS } from './vision';
 import { WaveDirector, type Wave } from './waves';
@@ -23,6 +23,8 @@ export interface MatchOptions {
   /** Soldiers who come along from the last Commander's Trail battle: they take the place of the starting riflemen. */
   veterans?: Veteran[];
   mission?: MissionKey;
+  /** The mission is a day of a campaign. */
+  campaign?: CampaignOrders;
 }
 
 export interface Scenario {
@@ -204,7 +206,7 @@ export function createScenario(mode: GameMode, seed = 1337, difficulty: Difficul
   if (mode === 'skirmish') return createSkirmish(seed, difficulty, opts);
   if (mode === 'tutorial') return createTutorial(seed);
   if (mode === 'mission') {
-    const { sim, base, foe } = createMission(isMissionKey(opts.mission) ? opts.mission : 'blackout', difficulty);
+    const { sim, base, foe } = createMission(isMissionKey(opts.mission) ? opts.mission : 'blackout', difficulty, opts.campaign);
     return { sim, mode, ai: null, player: PLAYER, playerBase: base, enemyBase: foe };
   }
   const playerBase = { x: 28, z: 64 };

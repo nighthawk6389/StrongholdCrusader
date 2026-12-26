@@ -23,6 +23,7 @@ export interface SaveMeta {
   map?: MapKey;
   trail?: number | null;
   mission?: MissionKey | null;
+  campaign?: boolean;
   /** In-game time when saved, e.g. "Day 2 · 21:40". */
   label: string;
   /** Wall-clock time of the save (ms since epoch). */
@@ -51,6 +52,7 @@ export function metaSetup(m: SaveMeta): MatchSetup {
     map: m.map ?? 'basin',
     trail: m.trail ?? null,
     mission: m.mission ?? null,
+    ...(m.campaign ? { campaign: true } : {}),
   };
 }
 

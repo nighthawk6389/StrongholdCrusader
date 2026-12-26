@@ -54,6 +54,11 @@ export const relief: MissionScript = {
     eco.stock[Res.Steel] = 30;
     eco.stock[Res.Fuel] = 10;
     eco.stock[Res.Produce] = 60;
+    if (m.kit.includes('supplies')) {
+      eco.funds += 250;
+      eco.stock[Res.Concrete] += 40;
+      eco.stock[Res.Steel] += 30;
+    }
     sim.spawnUnit(UnitKind.Commander, PLAYER, P.x - 3.5, P.z + 0.5, EAST);
     m.muster(sim, 'garrison', PLAYER, { x: P.x + 4, z: P.z }, EAST, [
       [UnitKind.Rifleman, 10],

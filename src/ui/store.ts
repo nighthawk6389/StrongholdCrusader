@@ -1,3 +1,4 @@
+import type { DayReport } from '../game/campaign';
 import type { GroundOrder } from '../game/squad';
 import type { MissionKey, MissionStatus } from '../sim/missions';
 import { create } from 'zustand';
@@ -189,6 +190,8 @@ export interface MissionHud extends MissionStatus {
   plan: { title: string; text: string }[];
   /** The last stage that can be started again from its beginning (null = none yet). */
   checkpoint: { stage: number; title: string } | null;
+  /** A day of the campaign: who of the squad is on it, their gear and what earlier days won. */
+  campaign: { day: number; squad: { role: string; names: string[] }[]; extras: { name: string; text: string }[] } | null;
   /** From the soldier you control to the marker: tiles, and radians clockwise from where you're looking. */
   distance: number | null;
   bearing: number | null;
@@ -261,6 +264,8 @@ export interface HudState {
   tutorial: { index: number; total: number; title: string; text: string; done: boolean; finished: boolean } | null;
   /** Commander's Trail stage being played; `next` is set after a win that unlocks another stage. */
   trail: { stage: number; title: string; next: { stage: number; title: string } | null } | null;
+  /** Campaign: what the day just won has changed, and the mission after it (null = that was the last). */
+  campaignDay: { report: DayReport; next: string | null } | null;
   /** Latest radio message from the opponent. */
   taunt: { name: string; text: string } | null;
   /** Your fireteam leaders' latest messages, oldest first. */
@@ -332,6 +337,7 @@ export const useHud = create<HudState>(() => ({
   result: null,
   opponent: null,
   trail: null,
+  campaignDay: null,
   mission: null,
   tutorial: null,
   taunt: null,

@@ -1,12 +1,13 @@
 import type { Difficulty } from '../ai';
 import { TICK_SEC } from '../clock';
 import type { Controller, Sim, SimEvent } from '../sim';
-import { serves } from '../service';
+import { serves, type Veteran } from '../service';
 import { manPosts } from '../stations';
 import type { Post } from '../awareness';
 import { STRUCTURE_DEFS, type StructureKind } from '../structures';
-import { UNIT_TYPES } from '../unitTypes';
+import { UNIT_TYPES, UnitKind } from '../unitTypes';
 import { blackout } from './blackout';
+import { outfitFor, type CampaignOrders, type EdgeKey, type KitKey } from './orders';
 import { ENEMY, PLAYER, type MissionInfo, type MissionKey, type MissionScript, type Point } from './common';
 import { convoy } from './convoy';
 import { homecoming } from './homecoming';
@@ -75,13 +76,34 @@ export class Mission implements Controller {
   sites: Point[] = [];
   vars: Record<string, number> = {};
   ready = false;
+  /** Campaign: named soldiers still waiting for their place, those who may turn up as prisoners, and who has set out. */
+  waiting: Veteran[] = [];
+  missing: Veteran[] = [];
+  sent: number[] = [];
+  private readonly others: number[];
+  readonly kit: KitKey[];
+  readonly edge: EdgeKey[];
+  readonly campaign: boolean;
 
   constructor(
     readonly key: MissionKey,
     readonly difficulty: Difficulty,
     readonly base: Point,
     readonly foe: Point,
-  ) {}
+    orders?: CampaignOrders,
+  ) {
+    this.campaign = !!orders;
+    this.waiting = (orders?.men ?? []).filter((v) => serves(v.kind)).map((v) => ({ ...v }));
+    this.missing = (orders?.missing ?? []).filter((v) => serves(v.kind)).map((v) => ({ ...v }));
+    this.others = [...(orders?.others ?? [])];
+    this.kit = [...(orders?.kit ?? [])];
+    this.edge = [...(orders?.edge ?? [])];
+  }
+
+  /** Won on an earlier day of the campaign. */
+  has(edge: EdgeKey): boolean {
+    return this.edge.includes(edge);
+  }
 
   private get script(): MissionScript {
     return SCRIPTS[this.key];
@@ -174,6 +196,10 @@ export class Mission implements Controller {
     this.timer = null;
     this.note = null;
     this.clue = '';
+    if (stage > 0 && this.kit.includes('dressings')) {
+      const u = sim.units;
+      for (let i = 0; i < u.count; i++) if (u.alive[i] && u.owner[i] === PLAYER && serves(u.kind[i])) u.hp[i] = Math.max(u.hp[i], 0.8 * UNIT_TYPES[u.kind[i]].hp);
+    }
     sim.emit({ type: 'mission', stage, view, units: [...units], groups: groups.map((g) => [...g]), x: at.x, z: at.z });
   }
 
@@ -221,11 +247,27 @@ export class Mission implements Controller {
         const t = map.nearestOnLayer(Math.floor(at.x + Math.cos(k * 2.399) * r), Math.floor(at.z + Math.sin(k * 2.399) * r), 0, owner, 8);
         if (t < 0) continue;
         const id = sim.spawnUnit(kind, owner, (t % map.width) + 0.5, Math.floor(t / map.width) + 0.5, heading);
-        if (id >= 0) ids.push(id);
+        if (id < 0) continue;
+        ids.push(id);
+        if (owner === PLAYER) this.enlist(sim, id, group);
       }
     }
     this.groups[group] = [...(this.groups[group] ?? []), ...ids];
     return ids;
+  }
+
+  /** One of the named squad takes this place, if there's one of that kind left. (The camp guard isn't going anywhere.) */
+  private enlist(sim: Sim, i: number, group: string): void {
+    if (!this.campaign || group === 'camp') return;
+    const u = sim.units;
+    const from = group === 'prisoners' ? this.missing : this.waiting;
+    const k = from.findIndex((v) => v.kind === u.kind[i]);
+    if (k >= 0) {
+      const [v] = from.splice(k, 1);
+      sim.service.enlist(i, v);
+      this.sent.push(v.who);
+    }
+    if (this.kit.includes('charges') && (u.kind[i] === UnitKind.Operator || u.kind[i] === UnitKind.Engineer)) u.charges[i]++;
   }
 
   /** The same, each at their own post. */
@@ -236,8 +278,9 @@ export class Mission implements Controller {
     return ids;
   }
 
-  /** A pair walking back and forth between two places. */
+  /** A pair walking back and forth between two places. (One man, once they've run short.) */
   patrol(sim: Sim, group: string, kind: number, a: Point, b: Point, n = 2): number[] {
+    if (this.has('shortages')) n = 1;
     const ids = this.muster(sim, group, ENEMY, a, Math.atan2(b.x - a.x, b.z - a.z), [[kind, n]]);
     const u = sim.units;
     ids.forEach((i) => sim.awareness.post(i, { x: u.x[i], z: u.z[i], layer: 0, face: u.heading[i], scan: 0.5, beat: { x: b.x + (u.x[i] - a.x), z: b.z + (u.z[i] - a.z) } }));
@@ -275,6 +318,10 @@ export class Mission implements Controller {
   }
 
   setUp(sim: Sim): void {
+    if (this.campaign) {
+      sim.outfit = outfitFor(PLAYER, this.kit);
+      sim.service.taken = [...[...this.waiting, ...this.missing].map((v) => v.who), ...this.others];
+    }
     this.script.setUp(this, sim);
   }
 }

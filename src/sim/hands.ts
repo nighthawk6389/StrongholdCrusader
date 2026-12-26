@@ -133,7 +133,8 @@ export class Hands {
   }
 
   private sec(i: number): number {
-    return this.sim.vision.sneaks(i) ? GRAB_SEC : GRAB_SEC_OTHERS;
+    const { outfit, units } = this.sim;
+    return (this.sim.vision.sneaks(i) ? GRAB_SEC : GRAB_SEC_OTHERS) * (units.owner[i] === outfit.owner ? outfit.grip : 1);
   }
 
   // ------------------------------------------------------------------ doing it

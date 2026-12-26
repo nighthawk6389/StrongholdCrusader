@@ -653,6 +653,10 @@ docs/
 17. ~~**Quiet work without a gun** (takedowns, moving bodies, stones), **guards as sharp as the difficulty**, **mission
     checkpoints** and **full briefings with a map**; a round fired under direct control does what it does otherwise.~~
     Done.
+18. ~~**Campaign: Seven Days East**~~ Done. The seven missions in story order (relief, convoy, homecoming, storm,
+    blackout, longshot, turncoat). Rules and storage in `src/game/campaign.ts`, words in `src/game/story.ts`, screens in
+    `src/ui/CampaignScreen.tsx`. A mission gets its named soldiers, gear and earlier wins as `CampaignOrders`
+    (`src/sim/missions/orders.ts`); without them it is the single mission it always was.
 
 ---
 

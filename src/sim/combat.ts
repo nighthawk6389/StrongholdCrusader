@@ -3,6 +3,7 @@ import { gunOf, KNEEL_SPREAD, TOWER_GUN, type Gun } from './guns';
 import { Block } from './map';
 import { Nav, turnToward, wrapAngle, type Sim } from './sim';
 import { STRUCTURE_DEFS, structureTop, upgradeMul, type MortarSpec, type Structure } from './structures';
+import { serves } from './service';
 import { UNIT_TYPES, UnitKind } from './unitTypes';
 import { MAX_UNITS, Order, Posture, STANCE_HOLD_FIRE } from './units';
 import { NOISE_SEC } from './vision';
@@ -1698,6 +1699,7 @@ export class Combat {
     const u = sim.units;
     if (!u.alive[j] || sim.devices.hidden(j)) return;
     if (!ap) dmg *= UNIT_TYPES[u.kind[j]].armor;
+    if (u.owner[j] === sim.outfit.owner && serves(u.kind[j])) dmg *= sim.outfit.armour;
     sim.service.credit(attacker, j, dmg);
     u.hp[j] -= dmg;
     if (u.hp[j] > 0) sim.hands.hurt(j);

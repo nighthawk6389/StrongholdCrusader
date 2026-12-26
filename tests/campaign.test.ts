@@ -1,0 +1,336 @@
+import { beforeEach, afterEach, describe, expect, it } from 'vitest';
+import {
+  checkPicks,
+  DAYS,
+  gearAllowed,
+  isOver,
+  isToday,
+  LAST,
+  loadCampaign,
+  missionOf,
+  newCampaign,
+  ordersFor,
+  PLACES,
+  placesFor,
+  ROLES,
+  saveCampaign,
+  settleDay,
+  suggest,
+  campaignSetup,
+  type Campaign,
+  type Outcome,
+} from '../src/game/campaign';
+import { setupFromParams, setupQuery, sameMatch } from '../src/game/setup';
+import { scene } from '../src/game/story';
+import { MISSION_KEYS, type MissionKey } from '../src/sim/missions';
+import { loadSim, saveSim } from '../src/sim/save';
+import { createScenario, ENEMY, PLAYER } from '../src/sim/scenario';
+import { soldierName } from '../src/sim/service';
+import { UnitKind } from '../src/sim/unitTypes';
+import type { Sim } from '../src/sim/sim';
+
+const run = (sim: Sim, ticks: number): void => {
+  for (let i = 0; i < ticks; i++) sim.step();
+};
+const start = (c: Campaign): Sim => createScenario('mission', 1, c.difficulty, { mission: missionOf(c)!, campaign: ordersFor(c) }).sim;
+const at = (key: MissionKey, over: Partial<Campaign> = {}): Campaign => ({ ...newCampaign(77, 'normal'), day: DAYS.indexOf(key), ...over });
+
+/** A day won, with everybody who went in one piece (except as told). */
+function won(c: Campaign, o: { stars?: number; dead?: number[]; hp?: Record<number, number>; strangers?: Outcome['alive'] } = {}): Campaign {
+  const orders = ordersFor(c);
+  const men = [...orders.men, ...orders.missing];
+  return settleDay(c, {
+    key: missionOf(c)!,
+    stars: o.stars ?? 0,
+    sent: men.map((m) => m.who),
+    alive: [...men.filter((m) => !o.dead?.includes(m.who)).map((m) => ({ ...m, hp: o.hp?.[m.who] ?? 1 })), ...(o.strangers ?? [])],
+  });
+}
+
+describe('campaign: the squad and the days', () => {
+  it('covers every mission once and starts with a squad that fits, all with different surnames', () => {
+    expect([...DAYS].sort()).toEqual([...MISSION_KEYS].sort());
+    const c = newCampaign(5, 'normal');
+    for (const r of ROLES) expect(c.squad.filter((m) => m.kind === r.kind).length).toBeLessThanOrEqual(r.room);
+    const surnames = c.squad.map((m) => soldierName(m.who).split(' ').pop());
+    expect(new Set(surnames).size).toBe(c.squad.length);
+    expect(newCampaign(6, 'normal').squad.map((m) => m.who)).not.toEqual(c.squad.map((m) => m.who));
+  });
+
+  it('only fit people go, no more than there are places, and only as much gear as is allowed', () => {
+    const c = at('storm');
+    const ops = c.squad.filter((m) => m.kind === UnitKind.Operator);
+    ops[0].hurt = 1;
+    expect(suggest(c).men).toEqual(ops.slice(1).map((m) => m.who));
+    const all = checkPicks(c, { men: c.squad.map((m) => m.who), kit: ['plates', 'soles', 'gloves', 'supplies'] });
+    expect(all.men.every((w) => ops.some((m) => m.who === w && !m.hurt))).toBe(true);
+    expect(all.kit).toEqual(['plates', 'soles']);
+    expect(gearAllowed({ ...c, edge: ['captain'] })).toBe(3);
+    // Nobody at all is allowed too: others go in their place.
+    expect(checkPicks(c, { men: [], kit: [] })).toEqual({ men: [], kit: [] });
+  });
+
+  it('the dead stay dead, the badly hurt sit one day out, the rest gain experience', () => {
+    const c = newCampaign(9, 'normal');
+    const [a, b, d] = suggest(c).men;
+    const next = won(c, { dead: [a], hp: { [b]: 0.2 } });
+    expect(next.day).toBe(1);
+    expect(next.squad.some((m) => m.who === a)).toBe(false);
+    expect(next.lost).toEqual([expect.objectContaining({ who: a, how: 'killed', day: 0 })]);
+    expect(next.squad.find((m) => m.who === b)!.hurt).toBe(1);
+    const before = c.squad.find((m) => m.who === d)!;
+    expect(next.squad.find((m) => m.who === d)!).toMatchObject({ hurt: 0, battles: before.battles + 1, xp: before.xp + 1.5 });
+    // Nobody who's hurt goes along, and a day later they're back.
+    expect(suggest(next).men).not.toContain(b);
+    expect(won(next).squad.find((m) => m.who === b)!.hurt).toBe(0);
+    // A day that isn't today's changes nothing.
+    expect(settleDay(c, { key: 'storm', stars: 7, alive: [], sent: [] })).toBe(c);
+  });
+
+  it('survivors from other units join where the squad is short, three at most, never over the room there is', () => {
+    const c = newCampaign(9, 'normal');
+    const strangers = Array.from({ length: 12 }, (_, k) => ({ who: 60001 + k, kind: k < 8 ? UnitKind.Rifleman : UnitKind.Engineer, xp: k, kills: k, battles: 1, hp: 1 }));
+    const next = won(c, { strangers });
+    expect(next.last!.joined.length).toBe(2); // one rifleman and one engineer: then it's full
+    for (const r of ROLES) expect(next.squad.filter((m) => m.kind === r.kind).length).toBeLessThanOrEqual(r.room);
+    const few = { ...c, squad: c.squad.slice(0, 1) };
+    expect(won(few, { strangers }).last!.joined.length).toBe(3);
+  });
+
+  it('bonus goals win things for the days after, and a clear sky gets the wounded home', () => {
+    let c = won(at('relief'), { stars: 2 });
+    expect(c.edge).toEqual(['stores']);
+    c = won(c, { stars: 7 });
+    expect(c.edge).toEqual(['stores', 'schedule', 'shortages']);
+    c = won(c, { stars: 0 });
+    expect(c.edge.length).toBe(3);
+    const [op] = suggest(c).men;
+    const flown = won(c, { stars: 2, hp: { [op]: 0.1 } });
+    expect(flown.edge).toContain('skies');
+    expect(flown.squad.find((m) => m.who === op)!.hurt).toBe(0);
+  });
+
+  it('people lost far from home may be missing, and turn up in the cage on the last day', () => {
+    let c = at('homecoming');
+    c = { ...c, squad: [...c.squad] };
+    const ops = suggest(c).men;
+    const after = won(c, { dead: ops });
+    const missing = after.lost.filter((l) => l.how === 'missing').map((l) => l.who);
+    expect(after.lost.length).toBe(ops.length);
+    expect(missing.length).toBeGreaterThan(0);
+    expect(missing.length).toBeLessThan(ops.length);
+    const last = { ...after, day: DAYS.indexOf(LAST) };
+    expect(ordersFor(last).missing.map((m) => m.who)).toEqual(missing);
+    const end = won(last, { dead: missing.slice(1) });
+    expect(isOver(end)).toBe(true);
+    expect(end.last!.found.map((m) => m.who)).toEqual([missing[0]]);
+    expect(end.lost.filter((l) => l.how === 'missing')).toEqual([]);
+    expect(end.squad.some((m) => m.who === missing[0])).toBe(true);
+  });
+
+  it('there is something to say on every day, however it went', () => {
+    for (const difficulty of ['easy', 'hard'] as const) {
+      for (const stars of [0, 7]) {
+        let c = newCampaign(3, difficulty);
+        while (!isOver(c)) {
+          const s = scene(c);
+          expect(s.lines.length).toBeGreaterThan(2);
+          for (const l of s.lines) expect(`${l.who} ${l.text}`).not.toMatch(/undefined|NaN|\. {2}|null/);
+          c = won(c, { stars, dead: stars ? [] : suggest(c).men.slice(0, 2) });
+        }
+        expect(scene(c).title).toBe('The road is open');
+        expect(c.stars.length).toBe(7);
+      }
+    }
+    // The whole squad gone: it still goes on, with others.
+    expect(scene({ ...at('storm'), squad: [] }).lines.length).toBeGreaterThan(2);
+    expect(ordersFor({ ...at('storm'), squad: [] }).men).toEqual([]);
+  });
+});
+
+describe('campaign: in the browser', () => {
+  const g = globalThis as { localStorage?: Storage };
+  let before: Storage | undefined;
+  const data = new Map<string, string>();
+  beforeEach(() => {
+    before = g.localStorage;
+    data.clear();
+    g.localStorage = { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v), removeItem: (k: string) => void data.delete(k) } as unknown as Storage;
+  });
+  afterEach(() => {
+    g.localStorage = before;
+  });
+
+  it('is kept as it is, and damaged records are dropped rather than trusted', () => {
+    expect(loadCampaign()).toBeNull();
+    let c = won(newCampaign(4, 'hard'), { stars: 7, dead: [suggest(newCampaign(4, 'hard')).men[0]] });
+    c = { ...c, picks: suggest(c) };
+    saveCampaign(c);
+    expect(loadCampaign()).toEqual(c);
+    for (const bad of ['{oops', '5', '[]', '{"v":2}']) {
+      data.set('siege-campaign', bad);
+      expect(loadCampaign()).toBeNull();
+    }
+    data.set('siege-campaign', JSON.stringify({ v: 1, day: 99, squad: [{ who: 5, kind: 200 }, null, { who: 7, kind: UnitKind.Operator, xp: 1e9 }, { who: 7, kind: 0 }], lost: 'x', edge: ['nope', 'skies'] }));
+    const mended = loadCampaign()!;
+    expect(mended.day).toBe(7);
+    expect(mended.squad).toEqual([{ who: 7, kind: UnitKind.Operator, xp: 1000, kills: 0, battles: 0, hurt: 0 }]);
+    expect(mended.edge).toEqual(['skies']);
+  });
+
+  it("the address says it's the campaign, and only today's mission counts", () => {
+    const c = at('convoy');
+    saveCampaign(c);
+    const setup = setupFromParams(new URLSearchParams(setupQuery(campaignSetup(c)!)))!;
+    expect(setup).toMatchObject({ mission: 'convoy', campaign: true });
+    expect(isToday(setup)).toBe(true);
+    expect(isToday({ ...setup, mission: 'relief' })).toBe(false);
+    expect(sameMatch(setup, { ...setup, campaign: undefined })).toBe(false);
+    expect(isToday({ ...setup, campaign: undefined })).toBe(false);
+  });
+});
+
+describe('campaign: in the missions', () => {
+  /** The first places go to the squad; every mission really has as many as PLACES says. */
+  const PUSH: Record<MissionKey, (sim: Sim) => void> = {
+    relief: (sim) => {
+      sim.mission!.ready = true;
+      run(sim, 5);
+      sim.mission!.vars.sent = 3;
+      for (const i of [...sim.mission!.group('attack')]) sim.combat.damageUnit(i, 1e6, -1);
+    },
+    convoy: () => undefined,
+    homecoming: (sim) => {
+      const m = sim.mission!;
+      const [d] = m.group('drone');
+      sim.units.x[d] = sim.units.px[d] = m.sites[m.vars.site].x;
+      sim.units.z[d] = sim.units.pz[d] = m.sites[m.vars.site].z;
+      run(sim, 20);
+      sim.damageStructure(sim.structures.find((s) => s.kind === 'cell')!, 1e9, true);
+    },
+    storm: () => undefined,
+    blackout: (sim) => {
+      const gen = sim.structures.find((s) => s.kind === 'generator' && s.owner === ENEMY)!;
+      sim.damageStructure(gen, 1e9, true);
+    },
+    longshot: () => undefined,
+    turncoat: (sim) => {
+      const m = sim.mission!;
+      sim.damageStructure(sim.structureById(m.goal[0])!, 1e9, true);
+      run(sim, 10);
+      for (const id of m.goal.slice(1, 3)) sim.devices.capture(sim.structureById(id)!, PLAYER);
+    },
+  };
+
+  it.each(DAYS.map((k) => [k]))('%s: everyone chosen is there, with their name, and nobody shares one', (key) => {
+    let c = at(key);
+    // A squad with no room left anywhere.
+    const extra = ROLES.flatMap((r) => Array.from({ length: r.room - c.squad.filter((m) => m.kind === r.kind).length }, (_, k) => ({ who: 41000 + r.kind * 40 + k, kind: r.kind, xp: 3, kills: 1, battles: 1, hurt: 0 })));
+    c = { ...c, squad: [...c.squad, ...extra] };
+    const chosen = suggest(c).men;
+    expect(chosen.length).toBe(PLACES[key].reduce((n, [kind]) => n + Math.min(placesFor(key, kind), c.squad.filter((m) => m.kind === kind).length), 0));
+    const sim = start(c);
+    run(sim, 20);
+    PUSH[key](sim);
+    // (Some only come with a later stage.)
+    for (let n = 0; n < 20 && sim.mission!.sent.length < chosen.length; n++) run(sim, 20);
+    const u = sim.units;
+    expect([...sim.mission!.sent].sort()).toEqual([...chosen].sort());
+    const names = Array.from({ length: u.count }, (_, i) => i).filter((i) => u.owner[i] === PLAYER && u.who[i]);
+    for (const w of chosen) {
+      const m = c.squad.find((x) => x.who === w)!;
+      const i = names.find((x) => u.who[x] === w)!;
+      expect(u.kind[i]).toBe(m.kind);
+      expect(u.xp[i]).toBeGreaterThanOrEqual(m.xp);
+    }
+    expect(new Set(names.map((i) => u.who[i])).size).toBe(names.length);
+    const home = c.squad.filter((m) => !chosen.includes(m.who)).map((m) => m.who);
+    expect(names.some((i) => home.includes(u.who[i]))).toBe(false);
+  });
+
+  it('a mission on its own is exactly what it was', () => {
+    const a = createScenario('mission', 1, 'normal', { mission: 'storm' }).sim;
+    expect(a.mission!.campaign).toBe(false);
+    expect(a.outfit.owner).toBe(0);
+    run(a, 5);
+    expect(a.mission!.sent).toEqual([]);
+  });
+
+  it('gear does what it says', () => {
+    const plain = start(at('storm', { picks: { men: [], kit: [] } }));
+    const geared = start(at('storm', { picks: { men: [], kit: ['plates', 'charges'] } }));
+    run(plain, 5);
+    run(geared, 5);
+    const [p] = plain.mission!.group('team');
+    const [g] = geared.mission!.group('team');
+    expect(geared.units.charges[g]).toBe(plain.units.charges[p] + 1);
+    const hurt = (sim: Sim, i: number): number => {
+      const hp = sim.units.hp[i];
+      sim.combat.damageUnit(i, 10, -1, true);
+      return hp - sim.units.hp[i];
+    };
+    expect(hurt(geared, g)).toBeCloseTo(hurt(plain, p) * 0.78, 1);
+    // Only yours: theirs wear what they always wore.
+    const [foe] = geared.mission!.group('garrison');
+    const [other] = plain.mission!.group('garrison');
+    expect(hurt(geared, foe)).toBeCloseTo(hurt(plain, other), 5);
+    const soft = start(at('storm', { picks: { men: [], kit: ['soles', 'gloves'] } }));
+    expect(soft.outfit).toMatchObject({ owner: PLAYER, tread: 0.72, grip: 0.65 });
+    // Supplies.
+    const rich = start(at('relief', { picks: { men: [], kit: ['supplies'] } }));
+    const poor = start(at('relief', { picks: { men: [], kit: [] } }));
+    expect(rich.economy.player(PLAYER).funds).toBe(poor.economy.player(PLAYER).funds + 250);
+    // Dressings: patched up when the next stage begins.
+    const [med] = [start(at('storm', { picks: { men: [], kit: ['dressings'] } }))];
+    run(med, 5);
+    const [a] = med.mission!.group('team');
+    med.combat.damageUnit(a, med.units.hp[a] * 0.8, -1, true);
+    const low = med.units.hp[a];
+    med.mission!.begin(med, 1, 'foot', med.mission!.group('team'), { x: 0, z: 0 });
+    expect(med.units.hp[a]).toBeGreaterThan(low * 2);
+  });
+
+  it('what earlier days won shows on the ground', () => {
+    const plain = start(at('storm'));
+    const short = start(at('storm', { edge: ['shortages'] }));
+    run(plain, 5);
+    run(short, 5);
+    expect(short.mission!.group('garrison').length).toBe(plain.mission!.group('garrison').length - 2);
+    const car = (sim: Sim): number => sim.mission!.group('car').length;
+    const drive = start(at('longshot'));
+    const walk = start(at('longshot', { edge: ['papers'] }));
+    run(drive, 5);
+    run(walk, 5);
+    expect([car(drive), car(walk)]).toEqual([1, 0]);
+    // The colonel, warned, has nothing to get into: he must still not break the mission.
+    run(walk, 100);
+    walk.mission!.alarm = true;
+    run(walk, 1200);
+    expect(walk.result).toBeNull();
+    const stores = start(at('convoy', { edge: ['stores'], picks: { men: [], kit: [] } }));
+    const none = start(at('convoy', { picks: { men: [], kit: [] } }));
+    expect(stores.economy.player(PLAYER).funds).toBeGreaterThan(none.economy.player(PLAYER).funds);
+  });
+
+  it('the last day: the missing are in the cage, the rest come over the wall, and it all survives a save', () => {
+    const c0 = at('turncoat');
+    const [gone, ...rest] = c0.squad;
+    const c: Campaign = { ...c0, squad: rest, lost: [{ who: gone.who, kind: gone.kind, xp: gone.xp, kills: gone.kills, day: 3, how: 'missing' }], edge: ['skies', 'leaderless'] };
+    let sim = start(c);
+    run(sim, 20);
+    sim = loadSim(JSON.parse(JSON.stringify(saveSim(sim, 'mission', 1, 'normal', { mission: 'turncoat', campaign: ordersFor(c) })))).sim;
+    const m = sim.mission!;
+    sim.damageStructure(sim.structureById(m.goal[0])!, 1e9, true);
+    run(sim, 10);
+    expect(m.stage).toBe(1);
+    expect(m.group('prisoners').length).toBe(8);
+    expect(m.group('prisoners').some((i) => sim.units.who[i] === gone.who && sim.units.kind[i] === gone.kind)).toBe(true);
+    for (const id of m.goal.slice(1, 3)) sim.devices.capture(sim.structureById(id)!, PLAYER);
+    run(sim, 10);
+    expect(m.stage).toBe(2);
+    const men = ordersFor(c).men;
+    expect(m.group('friends').length).toBe(men.length - 2);
+    expect(m.timer!).toBeLessThanOrEqual(130);
+    expect([...m.sent].sort()).toEqual([...men.map((v) => v.who), gone.who].sort());
+  });
+});

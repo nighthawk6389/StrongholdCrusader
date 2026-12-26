@@ -57,6 +57,20 @@ export function soldierName(who: number): string {
   return `${String.fromCharCode(65 + Math.floor(k / SURNAMES.length))}. ${SURNAMES[k % SURNAMES.length]}`;
 }
 
+/** `n` different names (as `who` numbers) that don't share a surname with each other or with `not`. */
+export function drawNames(seed: number, n: number, not: readonly number[] = []): number[] {
+  const used = new Set(not.map((w) => (w - 1) % SURNAMES.length));
+  const out: number[] = [];
+  for (let k = 0; out.length < n && k < 5000; k++) {
+    const who = 1 + (hash(seed ^ 0x5bd1e995, k) % NAMES);
+    const surname = (who - 1) % SURNAMES.length;
+    if (used.has(surname)) continue;
+    used.add(surname);
+    out.push(who);
+  }
+  return out;
+}
+
 /** "Sgt T. Okafor". */
 export function rankedName(who: number, rank: number): string {
   return who > 0 ? `${RANKS[rank].short} ${soldierName(who)}` : '';
@@ -115,6 +129,8 @@ export class ServiceRecords {
   readonly fallen: Fallen[] = [];
   /** Soldiers named so far (names don't use the battle's random numbers, so they never change how it goes). */
   private named = 0;
+  /** Names spoken for: soldiers who belong to a campaign, whether they're here or not. */
+  taken: number[] = [];
 
   constructor(
     private readonly sim: Sim,
@@ -134,7 +150,7 @@ export class ServiceRecords {
     for (let tries = 0; tries < 8; tries++) {
       who = 1 + (hash(this.seed, this.named++) % NAMES);
       const surname = (who - 1) % SURNAMES.length;
-      let taken = false;
+      let taken = this.taken.some((t) => (t - 1) % SURNAMES.length === surname);
       for (let j = 0; j < u.count && !taken; j++) {
         taken = u.alive[j] === 1 && u.owner[j] === owner && u.who[j] > 0 && (u.who[j] - 1) % SURNAMES.length === surname;
       }

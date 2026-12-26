@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { TICK_SEC, formatHour, type PhaseName } from '../sim/clock';
-import type { MissionKey } from '../sim/missions';
+import type { CampaignOrders, MissionKey } from '../sim/missions';
 import { TAX_LEVELS } from '../sim/economy';
 import { createScenario, ENEMY, type GameMode, type Scenario } from '../sim/scenario';
 import { loadSim, saveSim } from '../sim/save';
-import { briefingMap, type BriefingMap } from './briefings';
+import { briefingMap, patrolRounds, type BriefingMap, type Route } from './briefings';
 import { claimSlot, clearCheckpoint, clearGame, newInstanceId, ownsSlot, readCheckpoint, readMeta, writeCheckpoint, writeGame, type StageBegin, type StoredGame } from './saveSlot';
 import type { Sim, SimEvent } from '../sim/sim';
 import { PRICES, RES_INFO, Res, STRUCTURE_DEFS, costText, footprint, maxHp, nextUpgrade, type ResId, type StructureKind } from '../sim/structures';
@@ -25,10 +25,11 @@ import { getSettings, onSettings } from './settings';
 import { TUTORIAL_STEPS, Tutorial } from './tutorial';
 import { useHud } from '../ui/store';
 import { MAPS } from '../sim/maps';
-import { clearMission, missionSetup } from './missionProgress';
+import { clearMission, missionSetup, missionTitle } from './missionProgress';
 import { MATCH_PARAMS, TRAIL, clearTrailStage, setupQuery, trailSetup, type MatchSetup } from './setup';
+import { DAYS, EDGE_INFO, isToday, KIT_INFO, loadCampaign, ROLES, missionOf, ordersFor, saveCampaign, settleDay, type Outcome } from './campaign';
 import { keepVeterans, veteranRank, veteransFor } from './veterans';
-import { RANKS, rankedName, serves, type Veteran } from '../sim/service';
+import { RANKS, rankFor, rankedName, serves, type Veteran } from '../sim/service';
 import { DOZER_FILL_SEC } from '../sim/combat';
 import { Order, STANCE_HOLD_FIRE } from '../sim/units';
 import { RALLY_KINDS } from '../sim/sim';
@@ -36,7 +37,7 @@ import { minimapTerrain } from '../render/minimap';
 import { GameRenderer, detectQuality, type FrameState } from '../render/GameRenderer';
 import { lastLoadHung, loadDone, loadStarted, setWeak } from '../render/device';
 import { InputController } from '../input/InputController';
-import { setHud, type BuildingInfo, type ControlInfo as HudControl, type PlacingInfo, type RollCall, type RollEntry, type SoldierInfo } from '../ui/store';
+import { setHud, type BuildingInfo, type ControlInfo as HudControl, type MissionHud, type PlacingInfo, type RollCall, type RollEntry, type SoldierInfo } from '../ui/store';
 
 const MAX_STEPS_PER_FRAME = 8;
 /** A frame at full quality taking this long (ms) means even the lightest version of the detailed look would crawl. */
@@ -96,6 +97,8 @@ export interface GameActions {
   startFlare(): void;
   cancelTargeting(): void;
   restart(mode?: GameMode): void;
+  /** Leave for the main menu; the battle is kept, to continue later. */
+  toMenu(): void;
   /** Start a Commander's Trail stage. */
   playTrail(stage: number): void;
   skipTutorialStep(): void;
@@ -107,6 +110,8 @@ export interface GameActions {
   briefingMap(): BriefingMap;
   drawGround(ctx: CanvasRenderingContext2D, view: { x: number; z: number; w: number; h: number }): void;
   missionReady(): void;
+  /** Campaign: back to the squad. */
+  toCampaign(): void;
   playMission(key: MissionKey): void;
   reload(): void;
   plantCharge(): void;
@@ -200,6 +205,9 @@ export class Game implements GameActions {
   private tutorial: Tutorial | null = null;
   private tut = { recruited: 0, moved: false, camStart: { x: 0, z: 0, yaw: 0, dist: 0 }, refresh: 0 };
   readonly seed: number;
+  /** Campaign: who and what came along on this mission. */
+  private readonly orders: CampaignOrders | undefined;
+  private readonly dayInfo: MissionHud['campaign'];
   /** What this match is (mode, opponent, map, trail stage). */
   readonly setup: MatchSetup;
   readonly difficulty: Difficulty;
@@ -281,7 +289,19 @@ export class Game implements GameActions {
         loadFailed = true;
       }
     }
-    if (!scenario) scenario = createScenario(mode, seed, difficulty, { opponent: setup.opponent, map: setup.map, veterans: veteransFor(setup.trail), mission: setup.mission ?? undefined });
+    // A day of the campaign: who and what you chose to take, or (resuming) what you set out with.
+    const day = setup.campaign ? loadCampaign() : null;
+    this.orders = (scenario && resume?.save.opts?.campaign) || (day ? ordersFor(day) : undefined);
+    this.dayInfo = this.describeDay(this.orders, setup.mission);
+    if (!scenario) {
+      scenario = createScenario(mode, seed, difficulty, {
+        opponent: setup.opponent,
+        map: setup.map,
+        veterans: veteransFor(setup.trail),
+        mission: setup.mission ?? undefined,
+        campaign: this.orders,
+      });
+    }
     this.setup = { ...setup, difficulty, seed };
     this.seed = seed;
     this.difficulty = difficulty;
@@ -435,10 +455,11 @@ export class Game implements GameActions {
         map: this.setup.map,
         trail: this.setup.trail,
         mission: this.setup.mission ?? null,
+        campaign: this.setup.campaign,
         label: `Day ${info.day + 1} · ${formatHour(info.hour)}`,
         savedAt: Date.now(),
       },
-      save: saveSim(this.sim, this.mode, this.seed, this.difficulty, { opponent: this.setup.opponent, map: this.setup.map, mission: this.setup.mission ?? undefined }),
+      save: saveSim(this.sim, this.mode, this.seed, this.difficulty, { opponent: this.setup.opponent, map: this.setup.map, mission: this.setup.mission ?? undefined, campaign: this.orders }),
       view: { x: rts.target.x, z: rts.target.z, yaw: rts.yaw, dist: rts.dist, speed: this.speed },
       groups: [...this.groups],
       begin: this.pending ?? undefined,
@@ -746,6 +767,40 @@ export class Game implements GameActions {
   }
 
   /** The people behind the result: the best soldier, who goes on to the next stage, and the ranked soldiers who fell. */
+  /** Campaign: who set out, and what helps them (for the briefing). */
+  private describeDay(o: CampaignOrders | undefined, key: MissionKey | null | undefined): MissionHud['campaign'] {
+    if (!o || !key) return null;
+    const squad = ROLES.map((r) => ({ role: r.name, names: o.men.filter((v) => v.kind === r.kind).map((v) => rankedName(v.who, rankFor(v.xp))) })).filter((r) => r.names.length);
+    return { day: DAYS.indexOf(key) + 1, squad, extras: [...o.kit.map((k) => KIT_INFO[k]), ...o.edge.filter((e) => EDGE_INFO[e].on.includes(key)).map((e) => EDGE_INFO[e])] };
+  }
+
+  /** Campaign: the day is won. Write down what became of everybody, and what it has earned. */
+  private closeDay(): void {
+    const c = loadCampaign();
+    const m = this.sim.mission!;
+    if (!c || !isToday(this.setup)) return;
+    const u = this.sim.units;
+    const alive: Outcome['alive'] = [];
+    for (let i = 0; i < u.count; i++) {
+      if (!u.alive[i] || u.owner[i] !== this.player || !serves(u.kind[i]) || !u.who[i]) continue;
+      alive.push({ who: u.who[i], kind: u.kind[i], xp: u.xp[i], kills: u.kills[i], battles: u.battles[i], hp: u.hp[i] / UNIT_TYPES[u.kind[i]].hp });
+    }
+    const next = settleDay(c, { key: m.key, stars: m.stars, alive, sent: m.sent });
+    if (!saveCampaign(next)) this.toast("Couldn't save the campaign: this browser isn't letting the game store data", 6);
+    const tomorrow = missionOf(next);
+    setHud({ campaignDay: { report: next.last!, next: tomorrow && missionTitle(tomorrow) } });
+  }
+
+  /** Campaign: back to the squad, to plan the day (again, or the next one). */
+  toCampaign(): void {
+    this.leaving = true;
+    clearGame();
+    const params = new URLSearchParams(location.search);
+    for (const k of MATCH_PARAMS) params.delete(k);
+    params.set('campaign', '1');
+    location.search = params.toString();
+  }
+
   private rollCall(going: Veteran[]): RollCall {
     const u = this.sim.units;
     const [top] = this.sim.service.best(this.player, 1);
@@ -1033,7 +1088,7 @@ export class Game implements GameActions {
       // Yaw grows anticlockwise seen from above, a screen angle clockwise.
       bearing = this.renderer.ots.yaw - Math.atan2(dx, dz);
     }
-    setHud({ mission: { ...status, key: m.key, name: m.info.title, briefing: this.briefing, begun: m.stage >= 0 && !this.pending, difficulty: this.difficulty, plan: m.plan, checkpoint: this.checkpoint, distance, bearing } });
+    setHud({ mission: { ...status, key: m.key, name: m.info.title, briefing: this.briefing, begun: m.stage >= 0 && !this.pending, difficulty: this.difficulty, plan: m.plan, checkpoint: this.checkpoint, campaign: this.dayInfo, distance, bearing } });
   }
 
   beginMission(): void {
@@ -1316,6 +1371,7 @@ export class Game implements GameActions {
               clearMission(m.key, m.stars);
               clearCheckpoint();
               this.checkpoint = null;
+              if (this.setup.campaign) this.closeDay();
             }
             this.pushMission();
           }
@@ -1962,6 +2018,17 @@ export class Game implements GameActions {
     this.renderer.rts.jumpTo(Math.min(Math.max(fx, 0), 1) * map.width, Math.min(Math.max(fz, 0), 1) * map.height);
   }
 
+  private roundsAt = -1e9;
+  private knownRounds: Route[] = [];
+  /** Where their patrols walk (looked up again every few seconds). */
+  private rounds(): Route[] {
+    if (Math.abs(this.sim.tick - this.roundsAt) > 100) {
+      this.roundsAt = this.sim.tick;
+      this.knownRounds = patrolRounds(this.sim);
+    }
+    return this.knownRounds;
+  }
+
   /** Overview map: ground, buildings, the units you can see, your view, recent alerts. */
   drawMinimap(ctx: CanvasRenderingContext2D, w: number, h: number): void {
     const sim = this.sim;
@@ -2024,6 +2091,15 @@ export class Game implements GameActions {
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
+    }
+    if (sim.mission?.has('schedule')) {
+      ctx.strokeStyle = 'rgba(255, 170, 90, 0.9)';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([3, 2]);
+      ctx.beginPath();
+      for (const { points } of this.rounds()) points.forEach((p, k) => (k ? ctx.lineTo(p.x * sx, p.z * sz) : ctx.moveTo(p.x * sx, p.z * sz)));
+      ctx.stroke();
+      ctx.setLineDash([]);
     }
     // What the camera sees.
     const q = this.renderer.viewQuad();
@@ -2418,6 +2494,15 @@ export class Game implements GameActions {
     const params = new URLSearchParams(location.search);
     if (mode) params.set('mode', mode);
     else for (const k of MATCH_PARAMS) params.delete(k);
+    location.search = params.toString();
+  }
+
+  toMenu(): void {
+    if (this.sim.mission && this.sim.mission.stage < 0) return this.restart();
+    this.saveNow();
+    this.leaving = true;
+    const params = new URLSearchParams(location.search);
+    for (const k of MATCH_PARAMS) params.delete(k);
     location.search = params.toString();
   }
 

@@ -209,6 +209,14 @@ export const convoy: MissionScript = {
     eco.funds = 60;
     eco.stock[Res.Steel] = 30;
     eco.stock[Res.Fuel] = 12;
+    if (m.has('stores')) {
+      eco.funds += 140;
+      eco.stock[Res.Steel] += 20;
+    }
+    if (m.kit.includes('supplies')) {
+      eco.funds += 160;
+      eco.stock[Res.Steel] += 25;
+    }
     m.muster(sim, 'team', PLAYER, base, EAST, [
       [UnitKind.Rifleman, 8],
       [UnitKind.Gunner, 2],

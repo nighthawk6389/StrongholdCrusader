@@ -10,6 +10,7 @@ import { Rng } from './rng';
 import { STRUCTURE_DEFS, footprint, type ResId, type Structure, type StructureKind } from './structures';
 import { Awareness } from './awareness';
 import { Devices } from './devices';
+import { PLAIN, type Outfit } from './missions/orders';
 import { DRAG_SPEED, Hands } from './hands';
 import { Ropes, type RopeOffer } from './ropes';
 import type { RadioMessage } from './radio';
@@ -249,6 +250,8 @@ export class Sim {
   readonly ropes: Ropes;
   readonly devices: Devices;
   readonly hands: Hands;
+  /** What one side's soldiers wear and carry (campaign missions). */
+  outfit: Outfit = { ...PLAIN };
   director: WaveDirector | null = null;
   /** Player whose victory/defeat is tracked. */
   defender = 1;

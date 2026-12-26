@@ -175,7 +175,8 @@ export const longshot: MissionScript = {
     m.patrol(sim, 'guards', UnitKind.Rifleman, { x: E.x - 7, z: E.z + 14 }, { x: E.x + 9, z: E.z + 14 });
     const battery = [-7, 8].flatMap((dz) => m.muster(sim, 'battery', ENEMY, { x: E.x + 21, z: E.z + dz }, EAST, [[UnitKind.Howitzer, 1]]));
     for (const g of battery) u.deploy[g] = 1;
-    const car = m.muster(sim, 'car', ENEMY, CAR, EAST, [[UnitKind.ArmoredCar, 1]]);
+    // (Unless somebody has been to see the driver.)
+    const car = m.has('papers') ? [] : m.muster(sim, 'car', ENEMY, CAR, EAST, [[UnitKind.ArmoredCar, 1]]);
     // The gunners have their own war, and the driver is asleep.
     sim.enqueue({ type: 'stance', owner: ENEMY, ids: [...battery, ...car], holdFire: true });
 
@@ -231,7 +232,8 @@ export const longshot: MissionScript = {
         m.vars.flee = 1;
         sim.awareness.post(c, { x: CAR.x, z: CAR.z, layer: 0, face: EAST, scan: 1 });
         u.order[c] = Order.Idle;
-        m.say(sim, doubles ? 'Not him. The real one is running for the car on the east side.' : 'The colonel is running for the car on the east side.');
+        const gone = m.has('papers') ? ' He does not know yet that it is gone.' : '';
+        m.say(sim, (doubles ? 'Not him. The real one is running for the car on the east side.' : 'The colonel is running for the car on the east side.') + gone);
       }
       if (m.vars.flee) {
         flee(m, sim);

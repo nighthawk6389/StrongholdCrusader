@@ -10,6 +10,8 @@ import { SettingsPanel } from './SettingsPanel';
 import { AboutPanel } from './AboutPanel';
 import { missionProgress, missionSetup, missionTitle } from '../game/missionProgress';
 import { tutorialDone } from '../game/tutorial';
+import type { Campaign } from '../game/campaign';
+import { CampaignCard } from './CampaignScreen';
 import { MissionsMenu } from './MissionUi';
 
 const DIFFS: { key: Difficulty; name: string }[] = [
@@ -21,10 +23,10 @@ const DIFFS: { key: Difficulty; name: string }[] = [
 const DIFF_NAME: Record<Difficulty, string> = { easy: 'Easy', normal: 'Normal', hard: 'Hard' };
 
 /** One line describing a saved game for the Continue card. */
-function savedText(m: SaveMeta): string {
+export function savedText(m: SaveMeta): string {
   if (m.mode === 'hold') return 'Hold the Line';
   if (m.mode === 'tutorial') return 'Tutorial';
-  if (m.mode === 'mission') return `Mission: ${missionTitle(m.mission)}`;
+  if (m.mode === 'mission') return `${m.campaign ? 'Campaign' : 'Mission'}: ${missionTitle(m.mission)}`;
   if (m.mode === 'sandbox') return 'Sandbox';
   if (m.trail !== undefined && m.trail !== null && TRAIL[m.trail]) return `Commander's Trail ${m.trail + 1}: ${TRAIL[m.trail].title}`;
   const who = PERSONALITIES[m.opponent ?? 'sarge']?.name ?? 'AI';
@@ -37,12 +39,18 @@ export function MainMenu({
   saved,
   onContinue,
   trailDone,
+  campaign,
+  onCampaign,
+  onNewCampaign,
 }: {
   onStart: (setup: MatchSetup) => void;
   saved: SaveMeta | null;
   onContinue: () => void;
   /** Trail stages cleared so far. */
   trailDone: number;
+  campaign: Campaign | null;
+  onCampaign: () => void;
+  onNewCampaign: (d: Difficulty) => void;
 }) {
   const [diff, setDiff] = useState<Difficulty>('normal');
   const [opponent, setOpponent] = useState<OpponentKey>('sarge');
@@ -103,6 +111,7 @@ export function MainMenu({
               storm an enemy outpost. About ten minutes.
             </span>
           </button>
+          <CampaignCard campaign={campaign} onOpen={onCampaign} onNew={onNewCampaign} />
           <div className="mode-card primary trail-card">
             <span className="mode-title">Commander's Trail</span>
             <span className="mode-desc">

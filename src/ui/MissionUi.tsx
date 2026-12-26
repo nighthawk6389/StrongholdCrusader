@@ -133,7 +133,10 @@ export function Briefing({ game }: { game: GameActions }) {
     <div className="modal-backdrop">
       <div className="panel modal briefing" role="dialog" aria-label={`Briefing: ${m.name}`}>
         <div className="briefing-head">
-          <h2>{m.name}</h2>
+          <h2>
+            {m.campaign ? `Day ${m.campaign.day}: ` : ''}
+            {m.name}
+          </h2>
           <span className="muted">{MISSIONS[m.key].views}</span>
         </div>
         <div className="briefing-body">
@@ -162,6 +165,24 @@ export function Briefing({ game }: { game: GameActions }) {
                 ))}
               </ul>
             </section>
+            {m.campaign && (
+              <section>
+                <h3>From your squad</h3>
+                <ul>
+                  {m.campaign.squad.map((s) => (
+                    <li key={s.role}>
+                      {s.role}: {s.names.join(', ')}
+                    </li>
+                  ))}
+                  {m.campaign.squad.length === 0 && <li>Nobody: this one is fought by others</li>}
+                  {m.campaign.extras.map((x) => (
+                    <li key={x.name}>
+                      <b>{x.name}.</b> {x.text}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
             <section>
               <h3>Watch out for</h3>
               <ul>
@@ -210,9 +231,15 @@ export function Briefing({ game }: { game: GameActions }) {
           <span className="muted briefing-hint">
             {touch ? 'Tap the mission name on the card to read this again.' : <>Read this again at any time with <kbd>M</kbd>.</>}
           </span>
-          <button type="button" className="btn" onClick={() => game.restart()}>
-            Main menu
-          </button>
+          {m.campaign && !m.begun && !back ? (
+            <button type="button" className="btn" onClick={() => game.toCampaign()}>
+              Back to the squad
+            </button>
+          ) : (
+            <button type="button" className="btn" onClick={() => game.toMenu()}>
+              Main menu
+            </button>
+          )}
           {(m.begun || back) && (
             <button type="button" className="btn" onClick={() => game.restart('mission')}>
               Start over

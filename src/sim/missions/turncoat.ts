@@ -3,6 +3,7 @@ import { doorPosts, gatePosts, towerPosts, wallPosts } from '../stations';
 import { Order, Posture } from '../units';
 import { UnitKind } from '../unitTypes';
 import { centre, ENEMY, PLAYER, Site, type MissionScript } from './common';
+import type { Mission } from './mission';
 
 const base = { x: 62, z: 88 };
 const foe = { x: 88, z: 60 };
@@ -10,12 +11,22 @@ const EAST = Math.PI / 2;
 const WEST = -Math.PI / 2;
 const R = 10;
 const HOLD_SEC = 170;
+/** With nothing left out there that can hit a helicopter, they needn't wait for the light. */
+const HOLD_SEC_SOON = 130;
 /** When each attack sets off, and what's in it. */
 const WAVES: { at: number; kinds: [number, number][]; say: string }[] = [
   { at: 14, kinds: [[UnitKind.Rifleman, 9], [UnitKind.Gunner, 1]], say: 'Infantry from the west. You have the guns: use them.' },
   { at: 62, kinds: [[UnitKind.Rifleman, 8], [UnitKind.Engineer, 3], [UnitKind.ArmoredCar, 1]], say: 'Second lot, with engineers. Do not let them reach the wall.' },
   { at: 112, kinds: [[UnitKind.Rifleman, 9], [UnitKind.Gunner, 2], [UnitKind.Engineer, 2], [UnitKind.ArmoredCar, 2]], say: 'Everything they have left is coming.' },
 ];
+
+/** Eight people: those lost on earlier days of a campaign first, then others. */
+function prisoners(m: Mission): number[] {
+  const others: number[] = [...Array<number>(5).fill(UnitKind.Rifleman), UnitKind.Gunner, UnitKind.Marksman, UnitKind.Engineer];
+  const ours = m.missing.slice(0, others.length).map((v) => v.kind);
+  for (const k of ours) others.splice(Math.max(0, others.indexOf(k)), 1);
+  return [...ours, ...others];
+}
 
 export const turncoat: MissionScript = {
   info: {
@@ -128,12 +139,8 @@ export const turncoat: MissionScript = {
       if (!cell || !sim.devices.works(cage)) {
         m.settle(0, !m.alarm);
         const at = { x: foe.x + 5.5, z: foe.z - 5.5 };
-        const men = m.muster(sim, 'prisoners', PLAYER, at, WEST, [
-          [UnitKind.Rifleman, 5],
-          [UnitKind.Gunner, 1],
-          [UnitKind.Marksman, 1],
-          [UnitKind.Engineer, 1],
-        ]);
+        const found = m.missing.length;
+        const men = m.muster(sim, 'prisoners', PLAYER, at, WEST, prisoners(m).map((k): [number, number] => [k, 1]));
         for (const i of men) {
           sim.vision.quiet.add(i);
           u.posture[i] = Posture.Kneel;
@@ -142,7 +149,7 @@ export const turncoat: MissionScript = {
         if (lead !== undefined) sim.enqueue({ type: 'follow', owner: PLAYER, ids: men, leader: lead });
         sim.emit({ type: 'device', what: 'freed', kind: 'cell', id: cage, owner: PLAYER, x: at.x, z: at.z });
         m.begin(sim, 1, 'command', [], base, [ops, men]);
-        m.say(sim, 'They are out, and they have found some rifles. Now for the guns.');
+        m.say(sim, found ? 'They are out, and there are faces you know among them. Now for the guns.' : 'They are out, and they have found some rifles. Now for the guns.');
       } else if (ops.length === 0) sim.finish('defeat', 'Nobody reached the prisoners.');
     } else if (m.stage === 1) {
       const need = Math.min(2, left.length);
@@ -158,23 +165,27 @@ export const turncoat: MissionScript = {
         m.marker = hq ? centre(hq) : null;
         const men = m.group('prisoners');
         sim.vision.quiet.clear();
-        m.begin(sim, 2, 'command', [...ops, ...men], foe, [ops, men]);
+        // A campaign ends with everybody who's left.
+        const friends = m.waiting.length ? m.muster(sim, 'friends', PLAYER, { x: foe.x + 1, z: foe.z + 5 }, WEST, m.waiting.map((v): [number, number] => [v.kind, 1])) : [];
+        m.begin(sim, 2, 'command', [...ops, ...men, ...friends], foe, friends.length ? [ops, men, friends] : [ops, men]);
         m.vars.sent = 0;
-        m.say(sim, 'The fort is yours. They want it back. Helicopters at first light.');
+        m.say(sim, friends.length ? 'The fort is yours, and the rest of your people are over the wall. They want it back. Helicopters at first light.' : 'The fort is yours. They want it back. Helicopters at first light.');
       }
     } else {
-      m.timer = Math.max(0, HOLD_SEC - m.seconds(sim));
+      m.timer = Math.max(0, (m.has('skies') ? HOLD_SEC_SOON : HOLD_SEC) - m.seconds(sim));
+      const waves = m.has('leaderless') ? WAVES.length - 1 : WAVES.length;
+      const more = 1 + 0.03 * m.group('friends').length;
       const n = m.vars.sent;
-      if (n < WAVES.length && m.seconds(sim) >= WAVES[n].at) {
+      if (n < waves && m.seconds(sim) >= WAVES[n].at) {
         m.vars.sent++;
         const w = WAVES[n];
-        const ids = m.muster(sim, 'attack', ENEMY, { x: foe.x - 34, z: foe.z + [0, -10, 6][n] }, EAST, w.kinds.map(([k, c]): [number, number] => [k, c > 2 ? m.many(c) : c]));
+        const ids = m.muster(sim, 'attack', ENEMY, { x: foe.x - 34, z: foe.z + [0, -10, 6][n] }, EAST, w.kinds.map(([k, c]): [number, number] => [k, c > 2 ? Math.round(m.many(c) * more) : c]));
         sim.combat.startAssault(ids, PLAYER);
         m.say(sim, w.say);
       }
       // First light creeps up on them.
       if (m.timer < 40) sim.holdClock = phaseStartSec('dawn') + 24 * (1 - m.timer / 40);
-      const done = m.timer <= 0 || (m.vars.sent >= WAVES.length && m.group('attack').length === 0);
+      const done = m.timer <= 0 || (m.vars.sent >= waves && m.group('attack').length === 0);
       if (!sim.economy.hqOf(PLAYER)) sim.finish('defeat', 'They took the command post back.');
       else if (done) {
         m.settle(1, taken >= 3);

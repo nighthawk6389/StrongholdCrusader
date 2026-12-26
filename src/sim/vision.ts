@@ -430,7 +430,10 @@ export class Vision {
 
   /** How close stealthy unit j can come to a watcher from any side, seen or not, before they're heard. */
   earshotOf(w: Watcher, j: number): number {
-    return w.senses ? EARSHOT[this.pace(j)] * EARSHOT_LOW[this.sim.units.posture[j]] * Math.min(1, this.sim.awareness.hush) * w.ears : 0;
+    if (!w.senses) return 0;
+    const { units, awareness, outfit } = this.sim;
+    const tread = units.owner[j] === outfit.owner ? outfit.tread : 1;
+    return EARSHOT[this.pace(j)] * EARSHOT_LOW[units.posture[j]] * Math.min(1, awareness.hush) * w.ears * tread;
   }
 
   /** How far off a watcher notices stealthy unit j beside its field of view. */
