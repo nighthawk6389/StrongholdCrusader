@@ -318,7 +318,7 @@ export const UNIT_TYPES: UnitType[] = [
     zoom: 2.2,
     gear: Res.NVKit,
     funds: 60,
-    blurb: 'Night vision, silenced, hard to spot in the dark. Climbs walls; one demolition charge.',
+    blurb: 'Night vision, silenced, hard to spot in the dark. Ropes over walls; one demolition charge.',
   },
   {
     ...base,

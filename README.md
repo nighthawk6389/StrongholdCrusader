@@ -158,7 +158,7 @@ Grow your outpost:
   - AT Specialist: anti-tank rockets (launchers from the Arms Factory). The answer to armor; also dents walls
     and gates.
   - SF Operator: needs a night-ops kit. Has night vision, a silenced rifle and one demolition charge, is hard
-    to spot in the dark, and climbs walls without stairs.
+    to spot in the dark, and throws ropes over walls (anyone can use a rope that's up; guards who find one cut it).
 
 Fight at night:
 - **Vision:** in daylight your lookouts see the whole map. At night you only see enemies near your troops and
@@ -216,7 +216,7 @@ Take direct control:
 - **Any soldier:** press **F** (or tap **Take control**) and the rest of your selection follows you as a squad.
   Shots go where the crosshair is. Head hits do double damage (triple through a Marksman's scope), and wall
   parapets cover a defender's body but not their head. Magazines run dry, so reload (**R**). Engineers and
-  operators plant charges by hand (**G**), operators climb walls by walking into them, and anyone can take the
+  operators plant charges by hand (**G**), operators throw a rope over the wall in front of them (**Space**) and climb it hand over hand, and anyone can take the
   stairs up and down.
 - **Leading on foot:** **1** sends your squad to attack what the crosshair is on (an enemy, a building or a place),
   **2** has them hold it, **3** calls them back to cover you; vehicles that came along obey too. **E** makes you the

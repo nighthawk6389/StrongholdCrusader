@@ -153,6 +153,11 @@ export class Combat {
       if (u.cooldown[i] > 0) u.cooldown[i]--;
       if (u.repath[i] > 0) u.repath[i]--;
       if (this.raidCooldown[i] > 0) this.raidCooldown[i]--;
+      // Both hands on the rope.
+      if (sim.ropes.busy(i)) {
+        u.target[i] = -1;
+        continue;
+      }
       if (type.artillery) {
         this.doArtillery(i);
         continue;

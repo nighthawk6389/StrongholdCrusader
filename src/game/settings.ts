@@ -22,6 +22,8 @@ export interface Settings {
   invertLook: boolean;
   /** Direct control: right-click switches aiming on and off (otherwise you hold it). */
   aimToggle: boolean;
+  /** Show what enemies near your special forces can see. */
+  cones: boolean;
   /** Your soldiers' radio messages: everything, only what matters (contact, calls for help, losses of a leader), or none. */
   radio: 'all' | 'important' | 'off';
   /** Short tips (help card on a new game, hints bar). */
@@ -42,6 +44,7 @@ export const DEFAULT_SETTINGS: Settings = {
   lookSensitivity: 1,
   invertLook: false,
   aimToggle: false,
+  cones: true,
   radio: 'all',
   showHints: true,
 };
@@ -67,6 +70,7 @@ export function sanitize(raw: unknown): Settings {
     edgePan: typeof r.edgePan === 'boolean' ? r.edgePan : d.edgePan,
     lookSensitivity: clamp(r.lookSensitivity, 0.3, 3, d.lookSensitivity),
     aimToggle: typeof r.aimToggle === 'boolean' ? r.aimToggle : d.aimToggle,
+    cones: typeof r.cones === 'boolean' ? r.cones : d.cones,
     invertLook: typeof r.invertLook === 'boolean' ? r.invertLook : d.invertLook,
     radio: r.radio === 'important' || r.radio === 'off' ? r.radio : 'all',
     showHints: typeof r.showHints === 'boolean' ? r.showHints : d.showHints,

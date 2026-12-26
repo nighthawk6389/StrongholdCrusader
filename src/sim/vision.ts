@@ -268,16 +268,41 @@ export class Vision {
       const z = z0 + dz * t;
       const tile = Math.floor(z) * map.width + Math.floor(x);
       if (tile === own || tile === there) continue;
-      const b = map.blocked[tile];
-      let top = 0;
-      if (b === Block.Terrain) top = map.tiles[tile] === Tile.Water ? 0 : ROCK_TOP;
-      else if (b === Block.Structure || b === Block.Gate) {
-        const s = sim.structureById(map.structAt[tile]);
-        top = s ? structureTop(s.kind) : 2.2;
-      }
+      const top = this.obstacle(tile);
       if (top > 0 && y0 + (y1 - y0) * t < map.heightAt(x, z) + top) return false;
     }
     return true;
+  }
+
+  /** How far up whatever stands on a tile is in the way (0 = nothing there). */
+  obstacle(tile: number): number {
+    const { map } = this.sim;
+    const b = map.blocked[tile];
+    if (b === Block.Terrain) return map.tiles[tile] === Tile.Water ? 0 : ROCK_TOP;
+    if (b !== Block.Structure && b !== Block.Gate) return 0;
+    const s = this.sim.structureById(map.structAt[tile]);
+    return s ? structureTop(s.kind) : 2.2;
+  }
+
+  /** How far along a direction eyes `h0` above (x0, z0) can follow the ground before something hides it. */
+  clearRun(x0: number, z0: number, h0: number, angle: number, far: number): number {
+    const { map } = this.sim;
+    const [dx, dz] = [Math.sin(angle), Math.cos(angle)];
+    const y0 = map.heightAt(x0, z0) + h0;
+    const own = Math.floor(z0) * map.width + Math.floor(x0);
+    let steepest = -Infinity;
+    for (let t = 0.35; t < far; t += 0.35) {
+      const x = x0 + dx * t;
+      const z = z0 + dz * t;
+      if (!map.inBounds(Math.floor(x), Math.floor(z))) return t - 0.35;
+      const g = map.heightAt(x, z);
+      const tile = Math.floor(z) * map.width + Math.floor(x);
+      const top = tile === own ? 0 : this.obstacle(tile);
+      if (top > 0) steepest = Math.max(steepest, (g + top - y0) / t);
+      // (Somebody standing there, about chest high.)
+      if ((g + 0.55 - y0) / t < steepest) return t - 0.35;
+    }
+    return far;
   }
 
   /** Is (x, z) in soldier i's view right now, as far as light and distance go? */

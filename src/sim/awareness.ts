@@ -202,6 +202,21 @@ export class Awareness {
     }
   }
 
+  /** Something clinked. */
+  noise(owner: number, x: number, z: number, r: number): void {
+    const u = this.sim.units;
+    for (let j = 0; j < u.count; j++) if (u.alive[j] && u.owner[j] !== owner && Math.hypot(u.x[j] - x, u.z[j] - z) < r) this.curious(j, x, z);
+  }
+
+  /** There's a rope on the wall that shouldn't be there. */
+  foundRope(i: number, x: number, z: number): void {
+    const u = this.sim.units;
+    if (!this.reacts(i)) return;
+    this.bark(i, ['There is a rope on the wall!', 'Somebody has come over the wall!'], true);
+    this.alarm(i, x, z);
+    this.shout(u.owner[i], u.x[i], u.z[i], x, z, 16);
+  }
+
   /** A shot from (x, z) hit soldier j or went past them. */
   struck(j: number, x: number, z: number): void {
     const u = this.sim.units;
@@ -332,7 +347,7 @@ export class Awareness {
     const { sim } = this;
     const u = sim.units;
     const { tick } = sim;
-    if ((tick + i) % 2 !== 0 || u.order[i] !== Order.Idle || u.target[i] >= 0) return;
+    if ((tick + i) % 2 !== 0 || u.order[i] !== Order.Idle || u.target[i] >= 0 || sim.ropes.busy(i)) return;
     if (sim.tick < this.lookUntil[i] || this.level[i] === Alert.Alarmed) {
       u.heading[i] = turnToward(u.heading[i], Math.atan2(this.hintX[i] - u.x[i], this.hintZ[i] - u.z[i]), 6 * TICK_SEC);
       return;

@@ -5,6 +5,8 @@ import { getSettings } from '../game/settings';
 import { DayNight } from './daynight';
 import { floodSteps, LightRig, type LightNeed } from './lights';
 import { ShaderGate } from './gate';
+import { ViewCones } from './cones';
+import { RopeRenderer } from './ropes';
 import { isWeak, noGraphicsCard } from './device';
 import { Governor, stepFor, STEPS } from './governor';
 import { Fx } from './fx';
@@ -80,6 +82,9 @@ export class GameRenderer {
   readonly ots: OtsCameraRig;
   readonly director: CameraDirector;
   readonly units: UnitRenderer;
+  readonly ropes: RopeRenderer;
+  /** Enemies' fields of view, shown while special forces are selected or under control. */
+  readonly cones: ViewCones;
   readonly fx: Fx;
   readonly dayNight: DayNight;
   readonly terrain: THREE.Mesh;
@@ -120,6 +125,7 @@ export class GameRenderer {
   private lastFrame = 0;
   private step = STEPS[0];
   private aimBlur = 0;
+  private sneaks: number[] = [];
 
   constructor(
     readonly canvas: HTMLCanvasElement,
@@ -159,6 +165,10 @@ export class GameRenderer {
 
     this.units = new UnitRenderer(sim, quality.shadows);
     this.scene.add(this.units.group);
+    this.ropes = new RopeRenderer(sim, quality.shadows);
+    this.scene.add(this.ropes.group);
+    this.cones = new ViewCones(sim);
+    this.scene.add(this.cones.mesh);
     this.fx = new Fx(sim.map, quality.name === 'low');
     this.scene.add(this.fx.group);
     this.dayNight = new DayNight(this.scene, this.structures, quality.shadows);
@@ -303,7 +313,9 @@ export class GameRenderer {
       this.ots.update(p, this.eye, this.look);
       fov = this.ots.aiming ? 62 / t.zoom : 62;
       onGround = !t.fly;
-      if (!t.fly && !t.vehicle) {
+      // (Nobody with night vision on walks about with a torch.)
+      const optics = this.nvgEnabled && t.nightVision >= 0.8;
+      if (!t.fly && !t.vehicle && !optics) {
         // Flashlight from just above the shoulder along the aim direction.
         this.tmp2.copy(p).add(this.ots.forward(this.look.clone()).multiplyScalar(14));
         this.tmp2.y = this.sim.map.heightAt(this.tmp2.x, this.tmp2.z);
@@ -391,6 +403,12 @@ export class GameRenderer {
       motor,
     });
     motor?.end();
+    this.ropes.update(this.sim.tick - 1 + f.alpha, team);
+    this.sneaks.length = 0;
+    if (f.controlled >= 0) {
+      if (u.isAlive(f.controlled) && vision.sneaks(f.controlled)) this.sneaks.push(f.controlled);
+    } else for (const i of f.selected) if (u.isAlive(i) && vision.sneaks(i)) this.sneaks.push(i);
+    this.cones.update(f.dt, team, getSettings().cones ? this.sneaks : [], f.controlled >= 0 ? 0.4 : 0.9);
     this.renderer.toneMappingExposure = this.nvg ? 1 + 0.8 * this.dayNight.night : 1;
     if (this.post) {
       this.post.render(this.nvg ? 0 : this.dayNight.night, {

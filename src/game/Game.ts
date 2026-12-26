@@ -12,7 +12,9 @@ import { DRONE_KINDS, RECRUITABLE, UNIT_TYPES, UnitKind, VEHICLES } from '../sim
 import { DRONE_COST } from '../sim/drones';
 import { CONTRACTS } from '../sim/contracts';
 import { audio, type Listener } from '../audio/AudioEngine';
+import { DIR_X, DIR_Z } from '../sim/flowfield';
 import { LeaderTags } from './leaderTags';
+import { Overheads } from './overheads';
 import { RadioLog, openCalls } from './radioLog';
 import { aimedAt, nextInSquad, orderSquad, squadOf, successor, type GroundOrder } from './squad';
 import { getSettings, onSettings } from './settings';
@@ -99,6 +101,8 @@ export interface GameActions {
   playMission(key: MissionKey): void;
   reload(): void;
   plantCharge(): void;
+  use(): void;
+  toggleCrouch(): void;
   toggleNvg(): void;
   toggleSlowMo(): void;
   flareAtCrosshair(): void;
@@ -235,6 +239,7 @@ export class Game implements GameActions {
   private tauntTimer = 0;
   private readonly radio = new RadioLog();
   private readonly leaderTags: LeaderTags;
+  private readonly overheads: Overheads;
   /** Last plain move order, to tell a second click on the same spot (= run). */
   private lastMove = { x: 0, z: 0, at: -1e9, ids: '' };
   private readonly basePos: { x: number; z: number };
@@ -274,6 +279,7 @@ export class Game implements GameActions {
     this.renderer.rts.jumpTo(scenario.playerBase.x + 8, scenario.playerBase.z + 2);
     this.input = new InputController(canvas, overlay, this);
     this.leaderTags = new LeaderTags(overlay);
+    this.overheads = new Overheads(overlay);
 
     const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
     let seenHelp = false;
@@ -455,6 +461,7 @@ export class Game implements GameActions {
     }
 
     this.input.update(dt);
+    this.steadyCamera(dt);
 
     const t0 = performance.now();
     let steps = 0;
@@ -511,6 +518,7 @@ export class Game implements GameActions {
     const gameDt = this.paused || this.sim.result ? 0 : dt * this.speed * (this.slowMo && (this.controlled >= 0 || this.controlledStruct >= 0) ? 0.5 : 1);
     this.renderer.render(this.view(this.paused ? 1 : this.acc / TICK_SEC, dt, gameDt, events));
 
+    this.overheads.update(this.sim, this.player, this.renderer, this.paused ? 1 : this.acc / TICK_SEC, gameDt, this.controlled);
     this.leaderTags.update(this.sim, this.controlled >= 0 || this.controlledStruct >= 0 ? NO_SELECTION : this.selected, this.renderer, this.paused ? 1 : this.acc / TICK_SEC);
 
     this.frames++;
@@ -542,6 +550,24 @@ export class Game implements GameActions {
       this.simSteps = 0;
     }
   }
+
+  /** The camera goes down with somebody who crouches, and turns to the wall with somebody who takes to a rope. */
+  private steadyCamera(dt: number): void {
+    const { ots } = this.renderer;
+    ots.low += ((this.controlled >= 0 && this.input.crouched ? 1 : 0) - ots.low) * (1 - Math.exp(-9 * dt));
+    const { ropes } = this.sim;
+    const r = this.controlled >= 0 && ropes.on[this.controlled] ? ropes.byId(ropes.on[this.controlled]) : undefined;
+    if (!r) {
+      this.ropeTurn = 0.7;
+      return;
+    }
+    if (this.ropeTurn <= 0) return;
+    this.ropeTurn -= dt;
+    const d = Math.atan2(DIR_X[r.dir], DIR_Z[r.dir]) - ots.yaw;
+    ots.yaw += Math.atan2(Math.sin(d), Math.cos(d)) * (1 - Math.exp(-7 * dt));
+  }
+  /** Seconds left of turning to face the wall. */
+  private ropeTurn = 0.7;
 
   private pushHud(): void {
     const info = this.sim.cycle;
@@ -709,6 +735,10 @@ export class Game implements GameActions {
       nvgAvailable: false,
       nvgOn: this.renderer.nvgEnabled,
       scope: false,
+      use: null,
+      roped: false,
+      crouched: false,
+      stealth: null,
       squad: 0,
       team: -1,
       orders: null,
@@ -737,6 +767,10 @@ export class Game implements GameActions {
         diving: u.order[c] === Order.Dive,
         nvgAvailable: t.nightVision >= 0.8,
         scope: t.zoom >= 3,
+        use: this.sim.offer(c),
+        roped: this.sim.ropes.busy(c),
+        crouched: this.input.crouched && !t.fly && !t.vehicle,
+        stealth: this.stealthInfo(c),
         squad: this.followers.filter((id) => u.isAlive(id) && u.order[id] === Order.Follow).length,
         team: this.controlledTeam,
         orders: t.fly ? null : this.squadInfo(c),
@@ -755,6 +789,20 @@ export class Game implements GameActions {
       mag: spec?.mag ?? 0,
       reload: spec && s.reload > 0 ? 1 - s.reload / spec.reloadSec : null,
       crewed: spec ? this.sim.combat.crewed(s) : true,
+    };
+  }
+
+  /** How well hidden a special forces soldier under direct control is. */
+  private stealthInfo(c: number): HudControl['stealth'] {
+    const { vision, awareness, units: u, tick } = this.sim;
+    if (!vision.sneaks(c)) return null;
+    const eye = vision.eye[c];
+    return {
+      notice: Math.min(1, vision.suspicion(c)),
+      bearing: eye === -2 ? null : this.renderer.ots.yaw - Math.atan2(vision.eyeX[c] - u.x[c], vision.eyeZ[c] - u.z[c]),
+      gun: eye === -1,
+      lit: vision.lightAt(u.x[c], u.z[c]),
+      tight: tick >= awareness.loose[c],
     };
   }
 
@@ -891,8 +939,11 @@ export class Game implements GameActions {
   }
 
   private playSounds(events: SimEvent[]): void {
-    if (!audio.ready || events.length === 0) return;
+    if (events.length === 0) return;
     const L = this.listener();
+    const lines = this.overheads.hear(this.sim, events, this.player, L.x, L.z);
+    if (!audio.ready) return;
+    for (const l of lines) audio.play(l.loud ? 'shout' : 'mutter', l, L, 0.6);
     const u = this.sim.units;
     const base = this.basePos;
     for (const e of events) {
@@ -927,6 +978,9 @@ export class Game implements GameActions {
           break;
         case 'ignited':
           audio.play('whoosh', e, L);
+          break;
+        case 'rope':
+          audio.play(e.what === 'throw' ? 'rope' : e.what === 'cut' ? 'snap' : 'cloth', e, L, 0.7);
           break;
         case 'launched':
           if (e.owner === this.player) audio.play('drone', undefined, undefined, 0.6);
@@ -1931,6 +1985,19 @@ export class Game implements GameActions {
 
   plantCharge(): void {
     this.input.plantReq = true;
+  }
+
+  use(): void {
+    this.input.useReq = true;
+  }
+
+  toggleCrouch(): void {
+    const c = this.controlled;
+    if (c < 0) return;
+    const t = UNIT_TYPES[this.sim.units.kind[c]];
+    if (t.fly || t.vehicle) return;
+    this.input.crouched = !this.input.crouched;
+    this.pushHud();
   }
 
   toggleNvg(): void {

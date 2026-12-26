@@ -379,7 +379,11 @@ kbd {
   transform: translateX(-50%);
   padding: 8px 14px;
   font-size: 13px;
-  white-space: nowrap;
+  text-align: center;
+  text-wrap: balance;
+  width: max-content;
+  /* (Leaves room for the ammunition on the right.) */
+  max-width: min(780px, 100% - 330px);
 }
 
 .lock-prompt {
@@ -2870,5 +2874,138 @@ kbd {
 @media (max-height: 500px) {
   .ctl-word {
     display: none;
+  }
+}
+
+/* ---------- what soldiers notice */
+
+.bark,
+.head-mark {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.bark {
+  padding: 2px 8px;
+  border-radius: 9px;
+  background: rgba(16, 14, 12, 0.72);
+  color: #f3e6cf;
+  font: 600 12.5px/17px system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+.bark.loud {
+  color: #ffd98a;
+  font-weight: 800;
+}
+
+.head-mark {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  text-align: center;
+  color: #17130c;
+  background: #f0c24a;
+  font: 900 13px/18px system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+}
+
+.head-mark[data-kind='alarmed'] {
+  background: #e4543a;
+  color: #fff;
+}
+
+/* An eye that fills up as somebody makes them out. */
+.head-mark[data-kind='eye'],
+.head-mark[data-kind='seen'],
+.stealth-eye {
+  border-radius: 60% 10% / 60% 10%;
+  rotate: 0deg;
+  width: 20px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid #f4e9cf;
+  background: linear-gradient(to top, #f0a63a var(--fill, 0%), rgba(16, 14, 12, 0.65) var(--fill, 0%));
+}
+
+.head-mark[data-kind='seen'],
+.stealth-pill.seen .stealth-eye {
+  border-color: #ff8a70;
+  background: #e4543a;
+}
+
+.notice-dir {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.notice-arc {
+  position: absolute;
+  left: -60px;
+  top: -128px;
+  width: 120px;
+  height: 30px;
+  border-top: calc(3px + 6px * var(--n, 0)) solid #f6e7bd;
+  border-radius: 50% 50% 0 0 / 100% 100% 0 0;
+  filter: drop-shadow(0 0 4px rgba(0, 0, 0, 0.6));
+}
+
+.notice-arc.seen {
+  border-top-color: #ee5238;
+}
+
+.stealth-pill {
+  position: absolute;
+  left: 50%;
+  top: calc(118px + var(--safe-top));
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 5px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.stealth-pill .muted {
+  font-weight: 500;
+  font-size: 12px;
+}
+
+.stealth-pill.noticed {
+  color: #ffd98a;
+}
+
+.stealth-pill.seen {
+  color: #ff9c86;
+}
+
+.use-prompt {
+  position: absolute;
+  left: 50%;
+  top: 56%;
+  transform: translateX(-50%);
+  pointer-events: auto;
+  white-space: nowrap;
+  background: rgba(22, 19, 15, 0.82);
+  border-color: rgba(240, 194, 74, 0.7);
+}
+
+@media (max-height: 500px) {
+  .stealth-pill {
+    top: calc(96px + var(--safe-top));
+    padding: 3px 9px;
+    font-size: 11.5px;
+  }
+  .notice-arc {
+    top: -96px;
   }
 }

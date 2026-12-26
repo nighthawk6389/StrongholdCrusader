@@ -52,6 +52,19 @@ export interface SoldierPose {
   low?: boolean;
   /** Busy with both hands: digging, or kneeling at something on the ground with the rifle laid down. */
   work?: 'dig' | 'fix' | null;
+  /** On a rope against a wall, facing it. */
+  rope?: RopePose | null;
+}
+
+/** Heights and distances in game units. */
+export interface RopePose {
+  /** How far up his feet are, how far over the edge he is (0..1), and which way he's going. */
+  h: number;
+  over: number;
+  way: number;
+  /** The edge above his feet, and the wall in front of them. */
+  edge: number;
+  wall: number;
 }
 
 const TRUNK = [Bone.Spine, Bone.Chest, Bone.Head];
@@ -158,6 +171,10 @@ export class SoldierRig {
   private tilt = new Q();
   private acted: Flat = flat();
 
+  /** How much of him is on the rope, and the pose he had before that. */
+  private hang = 0;
+  private was = { pos: REST.map(() => new V()), rot: REST.map(() => new Q()) };
+
   /** `seed` keeps soldiers out of step with each other. */
   constructor(
     seed = 0,
@@ -174,7 +191,77 @@ export class SoldierRig {
     this.breath += gameDt;
     if (this.anim) this.play(p, this.anim, dt, gameDt);
     else this.walk(p, dt, gameDt);
+    this.hang += ((p.rope ? 1 : 0) - this.hang) * (1 - Math.exp(-(p.rope ? 9 : 6) * dt));
+    if (this.hang > 0.004) this.rope(p.rope ?? this.last, SOLDIER_SCALE * p.scale);
     this.place(p);
+  }
+
+  private last: RopePose = { h: 0, over: 0, way: 1, edge: 1.5, wall: 0.24 };
+
+  /** Hand over hand, boots on the wall, rifle on his back; at the edge he presses himself up and swings a leg over. */
+  private rope(r: RopePose, S: number): void {
+    const { pos, rot, was } = this;
+    const [v0, v1, v2, v3, v4] = this.v;
+    if (r !== this.last) Object.assign(this.last, r);
+    for (let b = 0; b < BONES; b++) {
+      was.pos[b].copy(pos[b]);
+      was.rot[b].copy(rot[b]);
+    }
+    const wall = r.wall / S;
+    const edge = r.edge / S;
+    const o = smooth01(r.over);
+    const on = 1 - o;
+    const down = r.way < 0;
+    // One pull of an arm is worth this much height, in metres.
+    const PULL = 0.62;
+    const ph = r.h / S / PULL;
+    const cyc = ph * Math.PI * 2;
+    const press = Math.sin(Math.min(1, o * 1.15) * Math.PI);
+
+    // Trunk: leaning back off the wall on the way, over the edge with the chest down on top of it.
+    pos[Bone.Hips].set(Math.sin(cyc) * 0.03 * on, 0.8 + 0.02 * Math.cos(cyc * 2) * on + 0.13 * o, (down ? -0.16 : -0.06) * on + 0.02 * o);
+    rot[Bone.Hips].setFromEuler(this.e.set((down ? 0.05 : -0.05) * on + 0.55 * press, Math.sin(cyc) * 0.1 * on, 0, 'YXZ'));
+    rot[Bone.Spine].setFromEuler(this.e.set((down ? -0.22 : -0.1) * on + 0.75 * press, Math.sin(cyc) * -0.06 * on, 0, 'YXZ'));
+    rot[Bone.Chest].setFromEuler(this.e.set((down ? -0.25 : -0.08) * on + 0.8 * press, Math.sin(cyc) * 0.16 * on, 0, 'YXZ'));
+    this.child(Bone.Spine, Bone.Hips);
+    this.child(Bone.Chest, Bone.Spine);
+    this.child(Bone.Head, Bone.Chest);
+    // Looking up at where he's going, or down past his boots.
+    rot[Bone.Head].setFromEuler(this.e.set(down ? 0.5 * on : -0.55 * on + 0.1 * press, down ? 0.45 * on : 0, 0, 'YXZ'));
+
+    for (const left of [false, true]) {
+      const s = left ? 1 : -1;
+      const f = (((ph + (left ? 0.5 : 0)) % 1) + 1) % 1;
+      // Holding on while the body goes past, then reaching for the next hold.
+      const HOLD = 0.62;
+      const along = f < HOLD ? f / HOLD : 1 - smooth01((f - HOLD) / (1 - HOLD));
+      const free = f < HOLD ? 0 : Math.sin(((f - HOLD) / (1 - HOLD)) * Math.PI);
+      const wrist = v0;
+      if (down && !left) wrist.set(-0.17, 0.86, 0.02);
+      else wrist.set(s * (0.02 + 0.05 * free), (down ? 1.5 : 1.86) - along * PULL * HOLD, wall - 0.1 - 0.1 * free);
+      // On the edge he's pressing down with both hands, until he's up.
+      wrist.lerp(v1.set(s * 0.2, Math.max(0.5, edge + 0.06), wall + 0.1), smooth01(r.over * 5) * (1 - smooth01((r.over - 0.75) / 0.25)));
+      this.arm(left, wrist, v2.set(s * 0.8, -0.7, -0.35), v3.set(-s * 0.25, 0.75, 0.6).normalize(), v4.set(0, 1, 0.1));
+
+      // Boots flat against the wall, one step per pull; over the edge the right leg goes first.
+      const g = (f + 0.25) % 1;
+      const step = g < HOLD ? g / HOLD : 1 - smooth01((g - HOLD) / (1 - HOLD));
+      const lift = g < HOLD ? 0 : Math.sin(((g - HOLD) / (1 - HOLD)) * Math.PI);
+      const foot = v0.set(s * 0.13, (down ? 0.5 : 0.62) - step * PULL * HOLD, wall - 0.13 - 0.09 * lift);
+      const swing = smooth01((r.over - (left ? 0.45 : 0.1)) / 0.5);
+      foot.lerp(v1.set(s * 0.12, 0.09 + Math.sin(swing * Math.PI) * 0.45, left ? 0.1 : -0.08), swing);
+      this.legTo(left, foot, s, -1.05 * (1 - swing), 0);
+    }
+
+    // The rifle hangs across his back.
+    rot[Bone.Gun].copy(rot[Bone.Chest]).multiply(this.q[2].setFromEuler(this.e.set(Math.PI / 2 - 0.12, 0, 0.6, 'ZYX')));
+    pos[Bone.Gun].copy(v0.set(0.08, 0.02, -0.21).applyQuaternion(rot[Bone.Chest])).add(pos[Bone.Chest]);
+
+    const k = smooth01(this.hang);
+    for (let b = 0; b < BONES; b++) {
+      pos[b].lerpVectors(was.pos[b], v0.copy(pos[b]), k);
+      rot[b].slerpQuaternions(was.rot[b], this.q[2].copy(rot[b]), k);
+    }
   }
 
   /** Body and legs from the recordings; weapon, aim, actions and slopes on top. */

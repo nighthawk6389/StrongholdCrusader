@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Sim } from '../../sim/sim';
+import { DIR_X, DIR_Z } from '../../sim/flowfield';
 import { UNIT_TYPES, UnitKind } from '../../sim/unitTypes';
 import { Task } from '../../sim/units';
 import { COMMANDER_TINT, TEAM_COLORS } from '../palette';
@@ -10,7 +11,7 @@ import { Crumple, groundTilt, lyingPose, LYING, poseMatrices, restingPose, type 
 import type { LodView } from './lod';
 import { PEOPLE } from './models';
 import { BONES, SOLDIER_SCALE } from './soldierModel';
-import { SoldierRig, type SoldierPose } from './soldierRig';
+import { SoldierRig, type SoldierPose, type RopePose } from './soldierRig';
 
 /** Pixels per unit from which people get the sculpted model, the better one and the finest one. */
 const SCULPTED = 26;
@@ -101,8 +102,9 @@ export class CloseSoldiers {
   private frame = 0;
   private pose: SoldierPose = {
     x: 0, y: 0, z: 0, heading: 0, scale: 1, vx: 0, vz: 0, aim: 0, pitch: 0, sinceShot: 9, reload: -1, crouch: 0, hands: 'rifle', ground: null,
-    posture: 0, act: 0, actAge: 0, low: false, work: null,
+    posture: 0, act: 0, actAge: 0, low: false, work: null, rope: null,
   };
+  private hang: RopePose = { h: 0, over: 0, way: 1, edge: 1.5, wall: 0.24 };
   private col = new THREE.Color();
   private m = new THREE.Matrix4();
   private q = new THREE.Quaternion();
@@ -267,6 +269,7 @@ export class CloseSoldiers {
       const busy = kind === UnitKind.Civilian && (u.task[id] === Task.Working || u.task[id] === Task.Chopping);
       p.work = planting ? 'fix' : busy && p.hands === 'free' ? 'dig' : null;
       p.ground = elev < 0.05 ? this.ground : null;
+      p.rope = this.roped(id, elev, p.x, p.z);
       p.pitch = 0;
       if (p.hands !== 'rifle') p.aim = 0;
       else if (id === v.controlled) {
@@ -295,6 +298,21 @@ export class CloseSoldiers {
       if (c.fall.update(v.gameDt)) this.draw(c.fall.matrices, c.owner, c.kind, this.view.scale(c.x, c.y, c.z));
       else this.crumples.splice(k, 1);
     }
+  }
+
+  /** How someone on a rope hangs there, or null. */
+  private roped(id: number, elev: number, x: number, z: number): RopePose | null {
+    const { ropes } = this.sim;
+    if (!ropes.on[id]) return null;
+    const r = ropes.byId(ropes.on[id]);
+    if (!r) return null;
+    const p = this.hang;
+    p.h = elev;
+    p.over = ropes.over[id];
+    p.way = ropes.way[id];
+    p.edge = r.top - elev;
+    p.wall = (r.x - x) * DIR_X[r.dir] + (r.z - z) * DIR_Z[r.dir];
+    return p;
   }
 
   /** Someone lying still. False if they're too small on screen, or there are too many, to be drawn here. */

@@ -89,6 +89,8 @@ export class OtsCameraRig {
   yaw = 0;
   pitch = -0.08;
   aiming = false;
+  /** 0 = standing, 1 = down on a knee: the camera comes down too. */
+  low = 0;
   /** 'drone': centred chase camera that can look steeply down (to pick a dive target). */
   mode: 'soldier' | 'drone' | 'turret' | 'vehicle' = 'soldier';
 
@@ -128,17 +130,25 @@ export class OtsCameraRig {
             ? 1.25
             : 2.3;
     const side = drone || turret || vehicle ? 0 : this.aiming ? 0.42 : 0.6;
-    const up = vehicle ? (this.aiming ? 1.9 : 2.5) : turret ? 0.9 : drone ? 1.25 : this.aiming ? 1.15 : 1.3;
+    const up = (vehicle ? (this.aiming ? 1.9 : 2.5) : turret ? 0.9 : drone ? 1.25 : this.aiming ? 1.15 : 1.3) - (this.mode === 'soldier' ? this.low * 0.32 : 0);
     // Camera boom: shorten it if a wall/building/rock sits between the unit and the camera.
     // (Units up on a wall or tower already look over everything around them.)
     const ex = -fx * back + rx * side;
     const ez = -fz * back + rz * side;
     const boom = Math.hypot(ex, ez);
     const elevated = unitPos.y - this.map.heightAt(unitPos.x, unitPos.z) > 0.5;
+    // Halfway up a wall, the wall itself is in the way as far as it goes.
+    const eyeH = unitPos.y - this.map.heightAt(unitPos.x, unitPos.z) + up;
+    const tall = (x: number, z: number): boolean => {
+      const [tx, tz] = [Math.floor(x), Math.floor(z)];
+      if (!this.map.inBounds(tx, tz)) return false;
+      const i = this.map.idx(tx, tz);
+      return this.map.deck[i] === 1 && this.map.deckH[i] + 0.35 > eyeH;
+    };
     let k = 1;
-    for (let t = 0.1; !elevated && t <= boom + 0.3; t += 0.1) {
+    for (let t = 0.1; t <= boom + 0.3; t += 0.1) {
       const f = t / boom;
-      if (!this.map.isWalkable(unitPos.x + ex * f, unitPos.z + ez * f)) {
+      if (elevated ? tall(unitPos.x + ex * f, unitPos.z + ez * f) : !this.map.isWalkable(unitPos.x + ex * f, unitPos.z + ez * f)) {
         k = Math.max(0.12, (t - 0.35) / boom);
         break;
       }
@@ -149,7 +159,7 @@ export class OtsCameraRig {
     if (eye.y < ground) eye.y = ground;
     look.set(
       unitPos.x + rx * side + fx * 20 * Math.cos(this.pitch),
-      unitPos.y + 1.0 + Math.sin(this.pitch) * 20,
+      unitPos.y + 1.0 - (this.mode === 'soldier' ? this.low * 0.3 : 0) + Math.sin(this.pitch) * 20,
       unitPos.z + rz * side + fz * 20 * Math.cos(this.pitch),
     );
   }

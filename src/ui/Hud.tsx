@@ -2,7 +2,7 @@ import { openCalls } from '../game/radioLog';
 import type { GroundOrder } from '../game/squad';
 import { missionTitle, nextMission } from '../game/missionProgress';
 import { Briefing, MissionCard, MissionOutcome } from './MissionUi';
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import type { GameActions } from '../game/Game';
 import { audio } from '../audio/AudioEngine';
 import type { PhaseName } from '../sim/clock';
@@ -14,7 +14,7 @@ import {
   type BuildCategory,
   type StructureStatus,
 } from '../sim/structures';
-import { setHud, useHud, type EcoSnapshot, type RollCall, type RollEntry, type SoldierInfo } from './store';
+import { setHud, useHud, type ControlInfo, type EcoSnapshot, type RollCall, type RollEntry, type SoldierInfo } from './store';
 import { SettingsPanel } from './SettingsPanel';
 
 // ------------------------------------------------------------------ icons
@@ -156,7 +156,7 @@ function TopBar({ game }: { game: GameActions }) {
           </Btn>
         ))}
       </div>
-      {s.mission?.builds !== false && <ResourceBar game={game} />}
+      {s.mission?.builds !== false && s.view === 'rts' && <ResourceBar game={game} />}
       <WavePill />
       <div className="spacer" />
       <div className="panel forces" title={s.opponent ? `Your soldiers vs ${s.opponent.name} (${s.opponent.difficulty})` : 'Your soldiers vs hostile soldiers'}>
@@ -979,6 +979,26 @@ const SQUAD_ORDERS: { key: GroundOrder; name: string; short: string; title: stri
   { key: 'cover', name: 'On me', short: 'On me', title: 'Stay with me and cover me' },
 ];
 
+/** Special forces: how close somebody is to making you out, and which way they are. */
+function StealthRing({ s }: { s: NonNullable<ControlInfo['stealth']> }) {
+  const seen = s.notice >= 1;
+  const state = seen ? 'Spotted' : s.notice > 0.02 ? (s.gun ? 'A gun or camera is on you' : 'Somebody is looking') : s.lit > 0.45 ? 'Hidden · in the light' : 'Hidden';
+  return (
+    <>
+      {s.bearing !== null && s.notice > 0.02 && (
+        <div className="notice-dir" style={{ transform: `rotate(${s.bearing}rad)` }}>
+          <div className={`notice-arc ${seen ? 'seen' : ''}`} style={{ opacity: 0.35 + 0.65 * s.notice, '--n': s.notice } as CSSProperties} />
+        </div>
+      )}
+      <div className={`panel stealth-pill ${seen ? 'seen' : s.notice > 0.02 ? 'noticed' : ''}`}>
+        <span className="stealth-eye" style={{ '--fill': `${Math.round(s.notice * 100)}%` } as CSSProperties} />
+        <span>{state}</span>
+        <span className="muted">{s.tight ? 'Squad holding fire' : 'Weapons free'}</span>
+      </div>
+    </>
+  );
+}
+
 function ControlOverlay({ game }: { game: GameActions }) {
   const s = useHud();
   const c = s.control;
@@ -1005,7 +1025,8 @@ function ControlOverlay({ game }: { game: GameActions }) {
             ? 'WASD drive · mouse aim · LMB fire · G push a ramp against a wall / fill a ditch · Esc exit'
             : 'WASD drive · mouse aim · LMB fire · RMB zoom · Esc exit';
       default:
-        return `WASD move · LMB fire · RMB aim · R reload${c.charges ? ' · G plant charge' : ''} · V flare${c.nvgAvailable ? ' · N night vision' : ''} · T slow-mo · Esc exit`;
+        if (c.roped) return 'W climb · S let yourself down · Space slide down · Esc exit';
+        return `WASD move · LMB fire · RMB aim · R reload · C crouch${c.charges ? ' · G plant charge' : ''} · V flare${c.nvgAvailable ? ' · N night vision' : ''} · T slow-mo · Esc exit`;
     }
   };
   return (
@@ -1017,6 +1038,7 @@ function ControlOverlay({ game }: { game: GameActions }) {
           <div className="damage-arc" />
         </div>
       )}
+      {c?.stealth && !scoped && <StealthRing s={c.stealth} />}
       {c && c.hp < 0.35 && c.kind !== 'light' && <div className="hurt-vignette" style={{ opacity: 0.35 + (0.35 - c.hp) * 1.5 }} />}
       <div className="control-top">
         <div className="panel control-status">
@@ -1085,6 +1107,17 @@ function ControlOverlay({ game }: { game: GameActions }) {
           </Btn>
         </div>
       )}
+      {c?.use && !c.roped && (
+        <Btn onClick={() => game.use()} className="use-prompt" title="Use what's in front of you (Space)">
+          {!s.isTouch && <kbd>Space</kbd>}
+          {c.use}
+        </Btn>
+      )}
+      {c?.roped && s.isTouch && (
+        <Btn onClick={() => game.use()} className="use-prompt">
+          Slide down
+        </Btn>
+      )}
       {c?.diving && <div className="panel plant-progress">Diving…</div>}
       {c?.deploy !== null && c?.deploy !== undefined && c.deploy < 1 && (
         <div className="panel plant-progress">
@@ -1112,6 +1145,11 @@ function ControlOverlay({ game }: { game: GameActions }) {
               {c?.dozer && (
                 <Btn onClick={() => game.plantCharge()} className="round small-round" title="Push a ramp against a wall, or fill a ditch">
                   Ramp
+                </Btn>
+              )}
+              {c?.kind === 'soldier' && (
+                <Btn onClick={() => game.toggleCrouch()} active={c.crouched} className="round small-round">
+                  Crouch
                 </Btn>
               )}
               {c?.nvgAvailable && (
@@ -1358,8 +1396,15 @@ function Help({ game }: { game: GameActions }) {
         <p className="muted">
           <b>At night</b> you only see enemies that are close, lit or making noise. <b>Floodlights</b> and{' '}
           <b>searchlights</b> need power from a <b>Generator</b>. <b>Flares</b> light up an area. Motion sensors and
-          dogs catch sneaking troops. <b>SF Operators</b> (night-ops kits) see in the dark, fire silenced, climb walls
-          and carry a demolition charge. Destroy the enemy's generators and their lights go dark.
+          dogs catch sneaking troops. <b>SF Operators</b> (night-ops kits) see in the dark, fire silenced, throw
+          ropes over walls and carry a demolition charge. Destroy the enemy's generators and their lights go dark.
+        </p>
+        <p className="muted">
+          <b>Staying hidden:</b> being in the light isn't being seen: somebody has to be looking your way, a guard, a gun
+          tower or a camera. The pale fans on the ground show what they can see. The eye over an operator fills while
+          they're being made out; get out of view and it empties again. Your operators hold their fire until you shoot,
+          they're shot at or they're spotted. {s.isTouch ? <><b>Crouch</b> makes</> : <><b>C</b> crouches, which makes</>} you harder to
+          see. At a wall, {s.isTouch ? 'the prompt' : <b>Space</b>} throws a rope over it. Guards who find a rope cut it.
         </p>
         <p className="muted">
           <b>Direct control:</b> take over any soldier and the rest of the selection follows you. Aim for the head: it

@@ -7,10 +7,13 @@ const DIR_COST = [1, Math.SQRT2, 1, Math.SQRT2, 1, Math.SQRT2, 1, Math.SQRT2] as
 
 /** Direction code: change layer here (only on stairs). */
 export const SWITCH_LAYER = 8;
-/** Direction codes CLIMB_BASE + d: climb/drop onto the other layer of neighbour d (climbers only). */
+/** Direction codes CLIMB_BASE + d: a rope to the other layer of neighbour d (climbers bring their own; see Ropes). */
 export const CLIMB_BASE = 9;
-const CLIMB_UP_COST = 2.5;
-const CLIMB_DOWN_COST = 1.5;
+const CLIMB_UP_COST = 10;
+const CLIMB_DOWN_COST = 6;
+/** The same where a rope already hangs: that way is open to everyone on foot. */
+const ROPE_UP_COST = 7;
+const ROPE_DOWN_COST = 4;
 export const UNREACHABLE = -2;
 export const AT_GOAL = -1;
 
@@ -148,6 +151,20 @@ export function buildFlowField(map: GameMap, spec: FieldSpec): FlowField {
     tOff[d] = DIR_Z[d] * w + DIR_X[d];
   }
 
+  // Ropes this side has up: the node at the other end of each, by node.
+  let ropes: Map<number, number[]> | null = null;
+  if (!spec.ground) {
+    for (const r of map.ropes) {
+      if (r.owner !== team) continue;
+      ropes ??= new Map();
+      for (const [a, b] of [[r.ground, n + r.deck], [n + r.deck, r.ground]]) {
+        const l = ropes.get(a);
+        if (l) l.push(b);
+        else ropes.set(a, [b]);
+      }
+    }
+  }
+
   const start = spec.goalLayer * n + spec.goal;
   dist[start] = 0;
   heap.push(0, start);
@@ -183,6 +200,16 @@ export function buildFlowField(map: GameMap, spec: FieldSpec): FlowField {
         heap.push(nd, other);
       }
     }
+    const tied = ropes?.get(cur);
+    if (tied) {
+      for (const ni of tied) {
+        const nd = d0 + (layer === 1 ? ROPE_UP_COST : ROPE_DOWN_COST);
+        if (nd < dist[ni]) {
+          dist[ni] = nd;
+          heap.push(nd, ni);
+        }
+      }
+    }
     if (climb) {
       // Neighbour on the other layer steps INTO cur: climbing up if cur is a deck, dropping if not.
       const cost = layer === 1 ? CLIMB_UP_COST : CLIMB_DOWN_COST;
@@ -199,6 +226,8 @@ export function buildFlowField(map: GameMap, spec: FieldSpec): FlowField {
       }
     }
   }
+
+  if (ropes) for (const l of ropes.values()) l.sort((a, b) => dist[a] - dist[b]);
 
   for (let node = 0; node < 2 * n; node++) {
     if (node === start) {
@@ -239,6 +268,11 @@ export function buildFlowField(map: GameMap, spec: FieldSpec): FlowField {
           best = CLIMB_BASE + d;
         }
       }
+    }
+    const tied = ropes?.get(node);
+    if (tied && dist[tied[0]] < bestD) {
+      const o = tied[0] % n;
+      for (let d = 0; d < 8; d += 2) if (o === tile + tOff[d]) best = CLIMB_BASE + d;
     }
     if (best >= 0) dir[node] = best;
   }

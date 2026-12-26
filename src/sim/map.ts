@@ -1,3 +1,4 @@
+import type { Rope } from './ropes';
 import { Rng, fbm, hash2 } from './rng';
 
 /** Tile types. Plain object (not a TS enum) so it works under isolatedModules everywhere. */
@@ -77,6 +78,8 @@ export class GameMap {
   readonly structOwner: Uint8Array;
   /** Tree index per tile, -1 if none. */
   readonly treeAt: Int32Array;
+  /** Ropes hanging over the edges of walls: ways up and down for the side that put them there. */
+  readonly ropes: Rope[] = [];
   /** Incremented whenever passability changes (flow-field caches key off this). */
   version = 0;
   /** Look of the terrain (sand/rock colour shift), set by the map type. */

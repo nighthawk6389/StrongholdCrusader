@@ -290,13 +290,15 @@ export interface DetailOptions {
   far?: boolean;
   /** Gutted by fire. */
   burnt?: boolean;
+  /** Melts away right in front of the camera (branches, when the camera backs into a tree). */
+  parts?: boolean;
 }
 
 const cache = new Map<string, THREE.Material>();
 
 /** The material for every detailed model part: what it looks like comes from the `aMat` attribute. */
 export function detailMaterial(o: DetailOptions = {}): THREE.Material {
-  const key = [o.far ? 1 : 0, o.burnt ? 1 : 0, o.team ?? 0, o.local ? 1 : 0, o.clean ? 1 : 0, o.lift ?? 0, o.dusty ?? 0, o.side ?? 0].join('|');
+  const key = [o.far ? 1 : 0, o.burnt ? 1 : 0, o.team ?? 0, o.local ? 1 : 0, o.clean ? 1 : 0, o.lift ?? 0, o.dusty ?? 0, o.side ?? 0, o.parts ? 1 : 0].join('|');
   const hit = cache.get(key);
   if (hit) return hit;
   const side = o.side ?? THREE.FrontSide;
@@ -305,7 +307,7 @@ export function detailMaterial(o: DetailOptions = {}): THREE.Material {
     : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0, side });
   const uTeam = { value: new THREE.Color(o.team ?? 0xaaaaaa) };
   const uDust = { value: new THREE.Color(0.62, 0.47, 0.29) };
-  mat.defines = { ...mat.defines, ...(o.local ? { LOCAL_SPACE: 1 } : {}), ...(o.far ? { FAR: 1 } : {}) };
+  mat.defines = { ...mat.defines, ...(o.local ? { LOCAL_SPACE: 1 } : {}), ...(o.far ? { FAR: 1 } : {}), ...(o.parts ? { PARTS: 1 } : {}) };
   const own = { uTeam, uDust, uLift: { value: o.lift ?? 0 }, uDusty: { value: o.dusty ?? 0 }, uClean: { value: o.clean ? 1 : 0 }, uBurnt: { value: o.burnt ? 1 : 0 } };
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, detailUniforms, own);
@@ -314,7 +316,16 @@ export function detailMaterial(o: DetailOptions = {}): THREE.Material {
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + VERTEX);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\n' + FRAGMENT_PARS)
-      .replace('#include <color_fragment>', '#include <color_fragment>\n' + FRAGMENT)
+      .replace(
+        '#include <color_fragment>',
+        /* glsl */ `#ifdef PARTS
+{
+  float near = (length(vViewPosition) - 1.1) / 1.5;
+  if (near < 1.0 && fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715)))) > near) discard;
+}
+#endif
+#include <color_fragment>\n` + FRAGMENT,
+      )
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = dRough;')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = dMetal;')
       .replace(
@@ -337,7 +348,7 @@ export function detailMaterial(o: DetailOptions = {}): THREE.Material {
     addSky(shader, !o.far);
   };
   // One program for all teams; only the switches above make a different one.
-  const program = `detail${o.local ? '-local' : ''}${o.far ? '-far' : ''}`;
+  const program = `detail${o.local ? '-local' : ''}${o.far ? '-far' : ''}${o.parts ? '-parts' : ''}`;
   mat.customProgramCacheKey = () => program;
   cache.set(key, mat);
   return mat;

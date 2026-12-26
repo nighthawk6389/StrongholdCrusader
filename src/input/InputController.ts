@@ -33,6 +33,9 @@ export class InputController {
   /** One-shot requests, delivered with the next control intent. */
   reloadReq = false;
   plantReq = false;
+  useReq = false;
+  /** Keeping low (C switches it). */
+  crouched = false;
   private mode: 'rts' | 'control' = 'rts';
   private keys = new Set<string>();
   private ptrs = new Map<number, Ptr>();
@@ -136,7 +139,7 @@ export class InputController {
   }
 
   /** Movement/aim intent for the possessed unit, sampled once per sim tick. */
-  controlIntent(): { mx: number; mz: number; yaw: number; fire: boolean; aim: boolean; reload: boolean; plant: boolean } {
+  controlIntent(): { mx: number; mz: number; yaw: number; fire: boolean; aim: boolean; reload: boolean; plant: boolean; use: boolean; crouch: boolean } {
     let f = 0;
     let s = 0;
     const k = this.keys;
@@ -155,7 +158,8 @@ export class InputController {
     const rz = fx;
     const reload = this.reloadReq;
     const plant = this.plantReq;
-    this.reloadReq = this.plantReq = false;
+    const use = this.useReq;
+    this.reloadReq = this.plantReq = this.useReq = false;
     return {
       mx: fx * f + rx * s,
       mz: fz * f + rz * s,
@@ -164,6 +168,8 @@ export class InputController {
       aim: this.ots.aiming,
       reload,
       plant,
+      use,
+      crouch: this.crouched,
     };
   }
 
@@ -182,7 +188,7 @@ export class InputController {
     this.mode = 'rts';
     this.mouseFire = this.mouseAim = false;
     this.fireHeld = false;
-    this.reloadReq = this.plantReq = false;
+    this.reloadReq = this.plantReq = this.useReq = this.crouched = false;
     this.joy = null;
     this.lookPtr = null;
     this.joyBase.style.display = 'none';
@@ -634,6 +640,13 @@ export class InputController {
           break;
         case 'KeyG':
           this.plantReq = true;
+          break;
+        case 'Space':
+          e.preventDefault();
+          if (!e.repeat) this.useReq = true;
+          break;
+        case 'KeyC':
+          if (!e.repeat) this.game.toggleCrouch();
           break;
         case 'KeyV':
           this.game.flareAtCrosshair();

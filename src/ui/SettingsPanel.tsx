@@ -105,6 +105,7 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
         <h3>Direct control</h3>
         <Slider label="Look sensitivity" value={s.lookSensitivity} min={0.3} max={3} step={0.1} format={times} onChange={(v) => set({ lookSensitivity: v })} />
         <Toggle label="Invert vertical look" value={s.invertLook} onChange={(v) => set({ invertLook: v })} />
+        <Toggle label="Show what enemies near your special forces can see" value={s.cones} onChange={(v) => set({ cones: v })} />
         {!touch && <Toggle label="Right-click switches aiming on and off (instead of holding it)" value={s.aimToggle} onChange={(v) => set({ aimToggle: v })} />}
         <h3>Help</h3>
         <Toggle label="Show the help card when a game starts" value={s.showHints} onChange={(v) => set({ showHints: v })} />

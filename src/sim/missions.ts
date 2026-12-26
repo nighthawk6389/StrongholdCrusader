@@ -95,7 +95,7 @@ const STAGES: Record<MissionKey, Stage[]> = {
   blackout: [
     {
       title: 'Kill the power',
-      text: 'Stay out of the light. Walk into the wall to climb it, get against the generator and plant a charge.',
+      text: 'Stay out of the light. Throw a rope over the wall, get against the generator and plant a charge.',
     },
     {
       title: 'Take the fortress',

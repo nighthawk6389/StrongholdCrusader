@@ -9,12 +9,13 @@ import { Block, type GameMap } from './map';
 import { Rng } from './rng';
 import { STRUCTURE_DEFS, footprint, type ResId, type Structure, type StructureKind } from './structures';
 import { Awareness } from './awareness';
+import { Ropes, type RopeOffer } from './ropes';
 import type { RadioMessage } from './radio';
 import { Tactics, type Intent, type OrderKind } from './tactics';
 import { UNIT_TYPES } from './unitTypes';
 import type { Mission, MissionViewKind } from './missions';
 import { ServiceRecords } from './service';
-import { Order, UnitStore, STANCE_HOLD_FIRE } from './units';
+import { Order, UnitStore, STANCE_HOLD_FIRE, Posture } from './units';
 import type { WaveDirector } from './waves';
 
 /** Anything that plays a side from inside the deterministic step (AI commanders). */
@@ -51,6 +52,10 @@ export type Command =
       reload?: boolean;
       /** Plant a breach charge on the enemy structure you're standing against. */
       plant?: boolean;
+      /** Do whatever there is to do here (see `Sim.offer`): throw a rope over the wall in front, climb it, and so on. */
+      use?: boolean;
+      /** Keep low: slower, steadier and harder to see. */
+      crouch?: boolean;
     }
   /** Aim a gun tower (fire needs a soldier up top) or a searchlight yourself. */
   | {
@@ -157,6 +162,8 @@ export type SimEvent =
   /** A mission stage begins: how to look at it, who with, and where. */
   | { type: 'mission'; stage: number; view: MissionViewKind; units: number[]; groups: number[][]; x: number; z: number }
   /** Somebody calls out (seen as a line over their head, heard if they're close). */
+  /** A grapnel is thrown, a rope tied on at the top, taken in again, or cut. */
+  | { type: 'rope'; what: 'throw' | 'fix' | 'in' | 'cut'; owner: number; x: number; z: number }
   | { type: 'bark'; unit: number; owner: number; text: string; loud: boolean }
   /** A fireteam leader on the radio. */
   | RadioMessage
@@ -175,6 +182,13 @@ export interface SimInit {
   /** Seconds into the day/night cycle at tick 0. */
   startSec: number;
 }
+
+const ROPE_OFFERS: Record<RopeOffer, string> = {
+  throw: 'Throw a rope over the wall',
+  climb: 'Climb the rope',
+  fix: 'Let a rope down',
+  down: 'Climb down the rope',
+};
 
 /** Commands that give soldiers something to do (and so end whatever they were posted to). */
 const ORDERS = new Set<Command['type']>(['move', 'follow', 'attack', 'attackStructure', 'assault', 'attackMove', 'patrol', 'stop']);
@@ -211,6 +225,7 @@ export class Sim {
   readonly service: ServiceRecords;
   readonly tactics: Tactics;
   readonly awareness: Awareness;
+  readonly ropes: Ropes;
   director: WaveDirector | null = null;
   /** Player whose victory/defeat is tracked. */
   defender = 1;
@@ -249,6 +264,7 @@ export class Sim {
     this.service = new ServiceRecords(this, init.seed);
     this.tactics = new Tactics(this);
     this.awareness = new Awareness(this);
+    this.ropes = new Ropes(this);
     this.cellHead = new Int32Array(this.map.width * this.map.height).fill(-1);
     this.cellNext = new Int32Array(this.units.alive.length).fill(-1);
   }
@@ -438,6 +454,7 @@ export class Sim {
     const id = this.units.spawn(kind, owner, x, z, heading);
     this.tactics.onSpawn(id);
     this.awareness.onSpawn(id);
+    this.ropes.onSpawn(id);
     this.vision.onSpawn(id);
     return id;
   }
@@ -489,6 +506,7 @@ export class Sim {
   /** Advance unit i one tick toward its destination. */
   navigate(i: number, speedMul = 1): number {
     const u = this.units;
+    if (this.ropes.busy(i)) return Nav.Moving;
     const map = this.map;
     const type = UNIT_TYPES[u.kind[i]];
     const team = u.owner[i];
@@ -536,12 +554,7 @@ export class Sim {
         return Nav.Moving;
       }
       if (d >= CLIMB_BASE) {
-        // Grapnel up (or drop down): hop into the neighbouring tile on the other layer.
-        const cd = d - CLIMB_BASE;
-        u.layer[i] = 1 - layer;
-        u.x[i] = tx + DIR_X[cd] + 0.5;
-        u.z[i] = tz + DIR_Z[cd] + 0.5;
-        u.heading[i] = Math.atan2(DIR_X[cd], DIR_Z[cd]);
+        this.ropes.via(i, tx, tz, d - CLIMB_BASE);
         return Nav.Moving;
       }
       if (d >= 0) {
@@ -599,6 +612,7 @@ export class Sim {
 
     this.tactics.update();
     this.awareness.update();
+    this.ropes.update();
     this.updateMovement();
     this.drones.update();
     this.combat.update();
@@ -796,14 +810,20 @@ export class Sim {
           this.tactics.possess(id);
         }
         const len = Math.hypot(c.mx, c.mz);
+        if (this.ropes.busy(id)) {
+          if (c.use) this.use(id);
+          this.ropes.steer(id, c.mx * Math.sin(c.yaw) + c.mz * Math.cos(c.yaw));
+          break;
+        }
         // Walking away cancels a charge you were planting.
         if (u.plantTimer[id] > 0 && len > 0.2) {
           u.plantTimer[id] = 0;
           u.targetStruct[id] = -1;
         }
         const k = len > 1 ? 1 / len : 1;
+        if (!t.fly && !t.vehicle) this.tactics.crouch(id, !!c.crouch);
         const speed =
-          t.speed * (c.aim && !t.fly && !t.vehicle ? 0.5 : 1) * (u.suppressed[id] > 0 ? 0.6 : 1) * (this.traps.onEnemyWire(id) ? WIRE_SLOW : 1);
+          t.speed * (c.aim && !t.fly && !t.vehicle ? 0.5 : 1) * (u.posture[id] === Posture.Kneel ? 0.6 : 1) * (u.suppressed[id] > 0 ? 0.6 : 1) * (this.traps.onEnemyWire(id) ? WIRE_SLOW : 1);
         u.vx[id] = u.plantTimer[id] > 0 ? 0 : c.mx * k * speed;
         u.vz[id] = u.plantTimer[id] > 0 ? 0 : c.mz * k * speed;
         u.heading[id] = wrapAngle(c.yaw);
@@ -816,6 +836,7 @@ export class Sim {
         }
         if (c.reload) this.combat.startReload(id);
         if (c.plant) this.combat.startPlant(id);
+        if (c.use) this.use(id);
         if (c.fire) this.combat.controlledFire(id, c, len > 0.2);
         break;
       }
@@ -1088,6 +1109,10 @@ export class Sim {
       if (!u.alive[i]) continue;
       const order = u.order[i];
       if (UNIT_TYPES[u.kind[i]].fly) continue; // see Drones
+      if (this.ropes.busy(i)) {
+        this.ropes.advance(i);
+        continue;
+      }
       if (order === Order.Control) {
         this.controlMove(i);
         this.combat.tickPlant(i);
@@ -1112,8 +1137,8 @@ export class Sim {
   }
 
   /**
-   * Possessed movement: slide along obstacles, take stairs up and down by walking onto/off them,
-   * and (climbers) scale a wall by walking into it or drop off one by walking over the edge.
+   * Possessed movement: slide along obstacles, take stairs up and down by walking onto/off them. Leaning into a
+   * wall (or over an edge) for a moment puts a rope up there, for those who carry one.
    */
   private controlMove(i: number): void {
     const u = this.units;
@@ -1123,9 +1148,9 @@ export class Sim {
     const len = Math.hypot(dx, dz);
     if (len > 0) {
       const moved = this.moveWithCollision(i, dx, dz);
+      this.ropes.pushing(i, moved < len * 0.4);
       if (moved < len * 0.4) {
-        // Blocked: maybe step onto the other layer ahead.
-        const t = UNIT_TYPES[u.kind[i]];
+        // Blocked: maybe step off the stairs onto the ground ahead.
         const ax = u.x[i] + (dx / len) * 0.6;
         const az = u.z[i] + (dz / len) * 0.6;
         const tx = Math.floor(ax);
@@ -1133,14 +1158,10 @@ export class Sim {
         const here = map.idx(Math.floor(u.x[i]), Math.floor(u.z[i]));
         if (map.inBounds(tx, tz)) {
           const ahead = map.idx(tx, tz);
-          if (u.layer[i] === 0 && t.climber && map.deck[ahead] && map.walkable(tx, tz, 1, u.owner[i])) {
-            u.layer[i] = 1;
-            u.x[i] = ax;
-            u.z[i] = az;
-          } else if (
+          if (
             u.layer[i] === 1 &&
             !map.deck[ahead] &&
-            (t.climber || map.stairs[here]) &&
+            map.stairs[here] &&
             map.walkableAt(ax + (dx / len) * 0.25, az + (dz / len) * 0.25, 0, u.owner[i])
           ) {
             u.layer[i] = 0;
@@ -1237,7 +1258,7 @@ export class Sim {
     const u = this.units;
     const map = this.map;
     for (let i = 0; i < u.count; i++) {
-      if (!u.alive[i] || UNIT_TYPES[u.kind[i]].fly) continue;
+      if (!u.alive[i] || UNIT_TYPES[u.kind[i]].fly || this.ropes.on[i]) continue;
       let target = 0;
       if (u.layer[i] === 1) {
         const tx = Math.floor(u.x[i]);
@@ -1268,7 +1289,7 @@ export class Sim {
     this.rebuildSpatialHash();
 
     for (let i = 0; i < u.count; i++) {
-      if (!u.alive[i] || UNIT_TYPES[u.kind[i]].fly) continue;
+      if (!u.alive[i] || UNIT_TYPES[u.kind[i]].fly || this.ropes.on[i]) continue;
       const ri = UNIT_TYPES[u.kind[i]].radius;
       const cx = Math.floor(u.x[i]);
       const cz = Math.floor(u.z[i]);
@@ -1278,7 +1299,7 @@ export class Sim {
           const gz = cz + oz;
           if (gx < 0 || gz < 0 || gx >= w || gz >= map.height) continue;
           for (let j = this.cellHead[gz * w + gx]; j >= 0; j = this.cellNext[j]) {
-            if (j <= i || u.layer[j] !== u.layer[i] || UNIT_TYPES[u.kind[j]].fly) continue;
+            if (j <= i || u.layer[j] !== u.layer[i] || UNIT_TYPES[u.kind[j]].fly || this.ropes.on[j]) continue;
             const rj = UNIT_TYPES[u.kind[j]].radius;
             let dx = u.x[j] - u.x[i];
             let dz = u.z[j] - u.z[i];
@@ -1327,6 +1348,16 @@ export class Sim {
   }
 
   // ---------------------------------------------------------------- results
+
+  /** What soldier i could do with what's in front of them (the Use key), in a few words. */
+  offer(i: number): string | null {
+    const r = this.ropes.offer(i);
+    return r ? ROPE_OFFERS[r] : null;
+  }
+
+  private use(i: number): void {
+    this.ropes.use(i);
+  }
 
   commanderOf(owner: number): number {
     const u = this.units;
@@ -1401,6 +1432,7 @@ export class Sim {
     for (const s of this.structures) if (STRUCTURE_DEFS[s.kind].turret) mix(s.ammo * 1000 + Math.round(s.aim * 100));
     this.tactics.hash(mix);
     this.awareness.hash(mix);
+    this.ropes.hash(mix);
     return h >>> 0;
   }
 }

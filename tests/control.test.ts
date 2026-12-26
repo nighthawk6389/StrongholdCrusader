@@ -103,13 +103,13 @@ describe('direct control: aimed fire', () => {
 });
 
 describe('direct control: movement and demolition', () => {
-  it('an operator climbs a wall by walking into it and drops off the far side; a rifleman cannot', () => {
+  it('an operator who keeps walking at a wall ropes up it and down the far side; a rifleman cannot', () => {
     const sim = openSim();
     wallRow(sim, ENEMY, 20, 5, 15);
     const op = sim.spawnUnit(UnitKind.Operator, PLAYER, 10.5, 18.5);
     const rf = sim.spawnUnit(UnitKind.Rifleman, PLAYER, 13.5, 18.5);
     let sawDeck = false;
-    for (let k = 0; k < 3 * TICK_RATE; k++) {
+    for (let k = 0; k < 10 * TICK_RATE; k++) {
       sim.enqueue({ type: 'control', owner: PLAYER, id: rf, mx: 0, mz: 1, yaw: 0, fire: false, aim: false });
       hold(sim, op, 1, { mz: 1 });
       if (sim.units.layer[op] === 1) sawDeck = true;

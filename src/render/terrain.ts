@@ -494,7 +494,7 @@ export class TreeRenderer {
     const pairs = (name: string, n: number): [THREE.BufferGeometry, THREE.BufferGeometry][] =>
       Array.from({ length: n }, (_, i) => [models.get(`${name}${i}:0`)!, models.get(`${name}${i}:1`)!]);
     for (const m of this.meshes.flat()) this.group.remove(m);
-    this.field = new LodField([...pairs('palm', PALMS), ...pairs('acacia', ACACIAS)], [detailMaterial({}), detailMaterial({ far: true })], 62);
+    this.field = new LodField([...pairs('palm', PALMS), ...pairs('acacia', ACACIAS)], [detailMaterial({ parts: true }), detailMaterial({ far: true })], 62);
     this.field.set(this.items);
     this.group.add(this.field.group);
   }

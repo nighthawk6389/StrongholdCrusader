@@ -13,6 +13,12 @@ const MAX_FACES = 700;
 const MAX_BAGS = 900;
 const MAX_CHIPS = 900;
 /** Outward normals of a tile's four sides, matching a turn of k·90° about y from +z. */
+/** How many rows of sandbags line the parapet of the wall piece centred on (x, z). */
+export function bagRows(x: number, z: number): number {
+  const f = noise3(x * 0.31 + 3, 1, z * 0.31 + 7);
+  return f > 0.52 ? 2 : f > 0.4 ? 1 : 0;
+}
+
 const SIDES = [
   [0, 1],
   [1, 0],
@@ -175,8 +181,8 @@ export class CloseFort {
         if (cn[cv] < MAX_FACES) put(this.copings[cv], cn[cv]++, COPING_OUT);
         if (d < BAG_RANGE) {
           if (k === best) {
-            const f = noise3(cx * 0.31 + 3, 1, cz * 0.31 + 7);
-            if (f > 0.4) for (const b of wallBags(st.tx * 3 + st.tz, f > 0.52)) bag(b, cx, y, cz, k);
+            const rows = bagRows(cx, cz);
+            if (rows > 0) for (const b of wallBags(st.tx * 3 + st.tz, rows > 1)) bag(b, cx, y, cz, k);
           }
           // Rubble along the foot.
           for (let c = 0; c < 4 && chips < MAX_CHIPS; c++) {

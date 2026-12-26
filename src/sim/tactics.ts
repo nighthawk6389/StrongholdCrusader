@@ -316,6 +316,15 @@ export class Tactics {
     this.postureAt[i] = this.sim.tick + 1;
   }
 
+  /** A soldier under direct control goes down on a knee, or gets up. */
+  crouch(i: number, low: boolean): void {
+    const u = this.sim.units;
+    const p = low ? Posture.Kneel : Posture.Stand;
+    if (u.posture[i] === p) return;
+    u.posture[i] = p;
+    this.postureAt[i] = this.sim.tick + 1;
+  }
+
   /** On your feet (anyone who starts walking). */
   standUp(i: number): void {
     this.setPosture(i, Posture.Stand);
@@ -1351,6 +1360,7 @@ export class Tactics {
   travel(i: number): number {
     const sim = this.sim;
     const u = sim.units;
+    if (sim.ropes.busy(i)) return Nav.Moving;
     const leg = this.leg[i];
     if (leg === Leg.Cover) {
       if (sim.tick < this.legUntil[i]) {

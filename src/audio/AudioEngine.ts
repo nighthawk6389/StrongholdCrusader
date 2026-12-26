@@ -35,7 +35,12 @@ export type SoundKind =
   | 'squelchUrgent'
   | 'victory'
   | 'defeat'
-  | 'hire';
+  | 'hire'
+  | 'rope'
+  | 'cloth'
+  | 'snap'
+  | 'shout'
+  | 'mutter';
 
 interface Voice {
   end: number;
@@ -43,7 +48,7 @@ interface Voice {
 
 const MAX_VOICES = 28;
 /** Minimum gap between two sounds of the same kind (ms): a firefight shouldn't be a wall of noise. */
-const MIN_GAP: Partial<Record<SoundKind, number>> = { rifle: 22, silenced: 30, mg: 18, heavy: 60, explosion: 50, mortar: 60, whistle: 120, build: 60, squelch: 900, squelchUrgent: 500 };
+const MIN_GAP: Partial<Record<SoundKind, number>> = { rifle: 22, silenced: 30, mg: 18, heavy: 60, explosion: 50, mortar: 60, whistle: 120, build: 60, squelch: 900, squelchUrgent: 500, shout: 260, mutter: 400 };
 
 export class AudioEngine {
   private ctx: AudioContext | null = null;
@@ -252,6 +257,36 @@ export class AudioEngine {
         this.burst(out, t + 0.12, 1900, 1.6, 0.13, 0.16, 'bandpass');
         this.burst(out, t + 0.3, 3200, 2.2, 0.04, 0.16, 'bandpass');
         return 0.38;
+      case 'rope': {
+        // Swung round, let go, and the hook biting on the far side of the parapet.
+        for (let k = 0; k < 2; k++) this.sweepBand(out, t + k * 0.2, 350, 900, 0.18, 0.16);
+        for (const [at, f, g] of [[0.98, 2900, 0.2], [1.04, 2300, 0.12], [1.13, 3300, 0.09]]) {
+          this.tone(out, t + at, 'triangle', f, f * 0.97, 0.16, g);
+          this.burst(out, t + at, 4200, 3, 0.03, g);
+        }
+        return 1.4;
+      }
+      case 'cloth':
+        this.sweepBand(out, t, 500, 1100, 0.25, 0.16);
+        return 0.3;
+      case 'snap':
+        this.burst(out, t, 2600, 1.1, 0.05, 0.5);
+        this.sweepBand(out, t + 0.03, 1200, 300, 0.4, 0.22);
+        return 0.5;
+      case 'shout':
+      case 'mutter': {
+        // Two or three syllables of a voice too far off to make out: a buzzing throat through two formants.
+        const loud = kind === 'shout';
+        const n = 2 + Math.floor(Math.random() * 2);
+        const pitch = (loud ? 165 : 112) * (0.9 + Math.random() * 0.25);
+        let at = t;
+        for (let k = 0; k < n; k++) {
+          const d = (loud ? 0.13 : 0.1) * (0.8 + Math.random() * 0.6);
+          this.voice(out, at, pitch * (k === n - 1 ? 0.86 : 1 + Math.random() * 0.12), d, loud ? 0.5 : 0.22);
+          at += d + 0.03;
+        }
+        return at - t + 0.1;
+      }
       case 'hire':
         this.tone(out, t, 'triangle', 523, 523, 0.12, 0.3);
         this.tone(out, t + 0.12, 'triangle', 784, 784, 0.18, 0.3);
@@ -319,6 +354,33 @@ export class AudioEngine {
     src.connect(f).connect(g).connect(out);
     src.start(t);
     src.stop(t + dur + 0.05);
+  }
+
+  /** One syllable: a sawtooth throat and two resonances of a mouth. */
+  private voice(out: AudioNode, t: number, pitch: number, dur: number, peak: number): void {
+    const ctx = this.ctx!;
+    const o = ctx.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(pitch * 1.06, t);
+    o.frequency.linearRampToValueAtTime(pitch * 0.92, t + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(peak, t + dur * 0.2);
+    g.gain.setValueAtTime(peak, t + dur * 0.7);
+    g.gain.linearRampToValueAtTime(0.0001, t + dur);
+    const mouth = [[520, 760][Math.floor(Math.random() * 2)], [1150, 1650][Math.floor(Math.random() * 2)]];
+    mouth.forEach((f, k) => {
+      const b = ctx.createBiquadFilter();
+      b.type = 'bandpass';
+      b.frequency.value = f;
+      b.Q.value = 6;
+      const v = ctx.createGain();
+      v.gain.value = k ? 0.55 : 1;
+      o.connect(b).connect(v).connect(g);
+    });
+    g.connect(out);
+    o.start(t);
+    o.stop(t + dur + 0.02);
   }
 
   /** An oscillator gliding from one pitch to another with a decay envelope. */
