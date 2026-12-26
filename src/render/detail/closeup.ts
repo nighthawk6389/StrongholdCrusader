@@ -137,6 +137,7 @@ export class CloseUp {
     const motor = new DetailVehicles(this.sim, this.models);
     this.motor = motor;
     this.battle!.act = (id, f) => this.soldiers?.drop(id, f) ?? 0;
+    this.battle!.shoulder = (f) => this.soldiers?.shoulder(f);
     fx.dress(this.battle!, (id) => motor.wreck(id));
     this.group.add(motor.group, this.oasis!.group, this.battle!.group);
     this.dressed = true;
@@ -216,7 +217,7 @@ export class CloseUp {
         this.soldiers.crowd.bold.value = 1 - this.k;
         this.soldiers.update(v);
       }
-      this.battle!.update(v.dt, v.gameDt, (x, y, z) => this.view.scale(x, y, z) > 55, v.camera, this.soldiers?.lay ?? null);
+      this.battle!.update(v.dt, v.gameDt, v.alpha, (x, y, z) => this.view.scale(x, y, z) > 55, v.camera, this.soldiers?.lay ?? null);
       this.soldiers?.end();
       this.stage.trees.lod(this.view);
       this.stage.scatter.lod(this.view);

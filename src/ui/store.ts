@@ -1,6 +1,7 @@
 import type { GroundOrder } from '../game/squad';
 import type { MissionKey, MissionStatus } from '../sim/missions';
 import { create } from 'zustand';
+import type { Difficulty } from '../sim/ai';
 import type { PhaseName } from '../sim/clock';
 import type { MoraleFactor } from '../sim/economy';
 import type { GameMode } from '../sim/scenario';
@@ -157,6 +158,10 @@ export interface ControlInfo {
   scope: boolean;
   /** What the Use key would do here, in a few words. */
   use: string | null;
+  /** On foot with a free hand: can throw a stone to draw somebody off (0..1: how soon again; null = can't). */
+  toss: number | null;
+  /** Dragging a body. */
+  hauling: boolean;
   /** Hanging on a rope; keeping low. */
   roped: boolean;
   crouched: boolean;
@@ -175,9 +180,15 @@ export interface ControlInfo {
 export interface MissionHud extends MissionStatus {
   key: MissionKey;
   name: string;
-  /** Not started yet: show the plan. */
+  /** The briefing is open: before it starts, or looked up again on the way. */
   briefing: boolean;
-  plan: string[];
+  /** It has started. */
+  begun: boolean;
+  difficulty: Difficulty;
+  /** What each stage asks for. */
+  plan: { title: string; text: string }[];
+  /** The last stage that can be started again from its beginning (null = none yet). */
+  checkpoint: { stage: number; title: string } | null;
   /** From the soldier you control to the marker: tiles, and radians clockwise from where you're looking. */
   distance: number | null;
   bearing: number | null;

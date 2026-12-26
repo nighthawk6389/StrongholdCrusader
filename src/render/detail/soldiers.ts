@@ -10,8 +10,8 @@ import { Crowd } from './crowd';
 import { Crumple, groundTilt, lyingPose, LYING, poseMatrices, restingPose, type Pose } from './fallen';
 import type { LodView } from './lod';
 import { PEOPLE } from './models';
-import { BONES, SOLDIER_SCALE } from './soldierModel';
-import { SoldierRig, type SoldierPose, type RopePose } from './soldierRig';
+import { Bone, BONES, SOLDIER_SCALE } from './soldierModel';
+import { SoldierRig, type GripPose, type SoldierPose, type RopePose } from './soldierRig';
 
 /** Pixels per unit from which people get the sculpted model, the better one and the finest one. */
 const SCULPTED = 26;
@@ -77,6 +77,9 @@ export interface Fallen {
   kind: number;
   /** Which of the recorded ways to fall like this. */
   pick: number;
+  /** Taken by the collar: how far the shoulders are off the ground (radians), and where the hips are and the head points in the pose. */
+  lift?: number;
+  hips?: { x: number; z: number; head: number };
   /** How exactly he came to lie, once that has been worked out, and how the ground leans there. */
   pose?: Pose;
   tilt?: THREE.Quaternion;
@@ -102,12 +105,15 @@ export class CloseSoldiers {
   private frame = 0;
   private pose: SoldierPose = {
     x: 0, y: 0, z: 0, heading: 0, scale: 1, vx: 0, vz: 0, aim: 0, pitch: 0, sinceShot: 9, reload: -1, crouch: 0, hands: 'rifle', ground: null,
-    posture: 0, act: 0, actAge: 0, low: false, work: null, rope: null,
+    posture: 0, act: 0, actAge: 0, low: false, work: null, rope: null, grip: null, tow: null,
   };
   private hang: RopePose = { h: 0, over: 0, way: 1, edge: 1.5, wall: 0.24 };
+  private gripped: GripPose = { holding: true, k: 0, gap: 0.24 };
+  private towed = { x: 0, z: 0 };
   private col = new THREE.Color();
   private m = new THREE.Matrix4();
   private q = new THREE.Quaternion();
+  private turn = new THREE.Quaternion();
   private a = new THREE.Vector3();
   private s = new THREE.Vector3();
   private up = new THREE.Vector3(0, 1, 0);
@@ -270,6 +276,8 @@ export class CloseSoldiers {
       p.work = planting ? 'fix' : busy && p.hands === 'free' ? 'dig' : null;
       p.ground = elev < 0.05 ? this.ground : null;
       p.rope = this.roped(id, elev, p.x, p.z);
+      p.grip = this.inGrip(id, v.alpha);
+      p.tow = this.towing(id, p.x, p.z);
       p.pitch = 0;
       if (p.hands !== 'rifle') p.aim = 0;
       else if (id === v.controlled) {
@@ -284,7 +292,7 @@ export class CloseSoldiers {
           p.pitch = Math.atan2(ty - p.y, Math.max(1, Math.hypot(u.x[tgt] - p.x, u.z[tgt] - p.z)));
         }
       }
-      if (p.reload >= 0) p.aim = 0;
+      if (p.reload >= 0 || p.tow) p.aim = 0;
       // Someone who just came into range starts settled in his pose rather than easing into it.
       if (a.fresh) a.rig.update(p, 100, 0);
       a.rig.update(p, a.dt, a.gameDt);
@@ -299,6 +307,44 @@ export class CloseSoldiers {
       else this.crumples.splice(k, 1);
     }
   }
+
+  /** Somebody taking somebody down, seen from either side of it. */
+  private inGrip(id: number, alpha: number): GripPose | null {
+    const { hands, units: u } = this.sim;
+    const holding = hands.grab[id] !== 0;
+    if (!holding && !hands.held[id]) return null;
+    const by = holding ? id : hands.held[id] - 1;
+    const of = holding ? hands.grab[id] - 1 : id;
+    const p = this.gripped;
+    p.holding = holding;
+    p.k = Math.min(1, (hands.progress(by)?.k ?? 0) + (alpha - 1) * 0.04);
+    p.gap = Math.min(0.3, Math.hypot(u.x[of] - u.x[by], u.z[of] - u.z[by]));
+    return p;
+  }
+
+  /** Where the collar of the body somebody drags is. */
+  private towing(id: number, x: number, z: number): { x: number; z: number } | null {
+    const b = this.sim.hands.drag[id] ? this.sim.hands.dragging(id) : null;
+    if (!b) return null;
+    const { units: u } = this.sim;
+    const [dx, dz] = [b.x - u.x[id], b.z - u.z[id]];
+    const k = Math.max(0.2, 1 - (0.5 * SOLDIER_SCALE) / Math.max(0.1, Math.hypot(dx, dz)));
+    this.towed.x = x + dx * k;
+    this.towed.z = z + dz * k;
+    return this.towed;
+  }
+
+  /** Get a body ready for being dragged: where it bends, and the rifle laid across it. */
+  shoulder = (f: Fallen): void => {
+    const from = f.pose ?? (this.set ? this.rest(this.set, f) : this.lying[f.variant]);
+    const p: Pose = { pos: from.pos.map((v) => v.clone()), rot: from.rot.map((q) => q.clone()) };
+    const [h, c, n] = [p.pos[Bone.Hips], p.pos[Bone.Chest], p.pos[Bone.Head]];
+    const head = Math.atan2(n.x - h.x, n.z - h.z);
+    p.pos[Bone.Gun].set((h.x + c.x) / 2, Math.max(h.y, c.y) + 0.16, (h.z + c.z) / 2);
+    p.rot[Bone.Gun].setFromEuler(new THREE.Euler(0, head + 0.35, Math.PI / 2, 'YXZ'));
+    f.pose = p;
+    f.hips = { x: h.x * SOLDIER_SCALE, z: h.z * SOLDIER_SCALE, head };
+  };
 
   /** How someone on a rope hangs there, or null. */
   private roped(id: number, elev: number, x: number, z: number): RopePose | null {
@@ -322,6 +368,10 @@ export class CloseSoldiers {
     if (!this.view.sees(f.x, f.y, f.z, 0)) return true;
     this.q.setFromAxisAngle(this.up, f.yaw);
     if (this.set) this.q.premultiply((f.tilt ??= this.lean(f)));
+    if (f.lift && f.hips) {
+      const h = f.yaw + f.hips.head;
+      this.q.premultiply(this.turn.setFromAxisAngle(this.a.set(-Math.cos(h), 0, Math.sin(h)), f.lift));
+    }
     this.m.compose(this.a.set(f.x, f.y, f.z), this.q, this.s.setScalar(SOLDIER_SCALE * scaleOf(f.kind)));
     poseMatrices(f.pose ?? (this.set ? this.rest(this.set, f) : this.lying[f.variant]), this.m, this.still);
     this.draw(this.still, f.owner, f.kind, px);

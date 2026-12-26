@@ -8,6 +8,7 @@ import { MAPS, isMapKey, type MapKey } from './maps';
 import { ringBlueprint, type Side } from './blueprint';
 import { createMission, isMissionKey, type MissionKey } from './missions';
 import { campPosts, doorPosts, forwardPosts, gatePosts, manPosts } from './stations';
+import { WITS } from './vision';
 import { WaveDirector, type Wave } from './waves';
 
 export const PLAYER = 1;
@@ -130,6 +131,7 @@ function createSkirmish(seed: number, difficulty: Difficulty, opts: MatchOptions
   const mapKey = isMapKey(opts.map) ? opts.map : 'basin';
   const map = generateDesertMap(MAPS[mapKey].spec(seed, [playerBase, enemyBase]));
   const sim = new Sim({ map, seed, startSec: 45 });
+  sim.vision.wits = { ...WITS[difficulty] };
   const personality = PERSONALITIES[isOpponentKey(opts.opponent) ? opts.opponent : 'sarge'];
 
   for (const [owner, base, mirror] of [

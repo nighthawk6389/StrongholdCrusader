@@ -1,0 +1,306 @@
+import { ENEMY } from '../sim/missions/common';
+import type { Difficulty } from '../sim/ai';
+import type { MissionKey } from '../sim/missions';
+import type { Sim } from '../sim/sim';
+import { STRUCTURE_DEFS } from '../sim/structures';
+import { Order } from '../sim/units';
+import { UnitKind } from '../sim/unitTypes';
+
+/**
+ * What you're told before a mission: how things stand, who you have, what to look out for, and a map with everything
+ * that is known. The stages themselves are part of the mission; this is the talk beforehand.
+ */
+export interface BriefingText {
+  /** How things stand and why you're going. */
+  situation: string;
+  have: string[];
+  watch: string[];
+  /** Ways of doing it. */
+  tips: string[];
+  /** It's about not being seen: explain the tools for that. */
+  quiet: boolean;
+}
+
+export const BRIEFINGS: Record<MissionKey, BriefingText> = {
+  blackout: {
+    situation:
+      'Their fortress is lit up like a stadium, and an attack over open ground into that light would be a slaughter. So two operators go in first, at night, over the north wall, and turn the lights off. Then the main force comes out of the dark from the west.',
+    have: [
+      'First: two operators with silenced rifles, ropes, night vision and a charge each',
+      'Then: 16 riflemen, 3 machine gunners, 3 marksmen, 2 rocket soldiers, 4 engineers with charges, and a tank',
+    ],
+    watch: [
+      'Two alarm boxes inside the walls. Whoever finds you runs for one of them',
+      'Pairs on their rounds north and south of the wall, and one pair in the yard',
+      'Machine gunners up on the western towers',
+      'Five minutes into the assault, help for them arrives from the east',
+    ],
+    tips: [
+      'Wait for the pair on the north side to walk away from you, then put a rope over the wall in the north-east corner. The generator is just inside',
+      'Switching the generator off by hand is quieter than blowing it up',
+    ],
+    quiet: true,
+  },
+  relief: {
+    situation:
+      'Your outpost sits on the only road west, and they want it before our relief column gets here. You have ninety seconds to dig in. Then they come three times, harder each time. When the column arrives, their howitzers open up from the east, and somebody has to go out and silence them.',
+    have: [
+      'Your Commander, 10 riflemen, 2 machine gunners, 2 engineers and 2 rocket soldiers, behind a wall with one gun tower',
+      'Funds and materials to build with',
+      'At the end: 2 tanks, an armored car, 6 riflemen and a marksman',
+    ],
+    watch: [
+      'All three attacks come from the east',
+      'The third brings engineers, who blow holes in walls, and an armored car',
+      'Lose the HQ and the mission is over',
+    ],
+    tips: [
+      'Soldiers on the walls see and shoot further, and are hard to hit',
+      'Mines and wire in front of the east gate; the drums on the road go up at a single shot when somebody walks past them',
+      'Take over the gun tower yourself when the second attack comes',
+    ],
+    quiet: false,
+  },
+  homecoming: {
+    situation:
+      'They have one of our officers in one of three camps, and we do not know which. Find out from the air, send four operators in on foot, and bring the officer home. The moment the cage opens, the other two camps will come after you.',
+    have: ['A recon drone, and one spare', 'Then: four operators, dropped off just west of the camp', 'For the way back: 8 riflemen, 2 machine gunners and 2 marksmen, waiting half-way'],
+    watch: [
+      'Guards shoot at the drone: keep it high and moving',
+      'The camp has one alarm box, and pairs walking round it on both sides',
+      'The officer has to live. So stay between them and whoever is behind you',
+    ],
+    tips: [
+      'The way into the camp is on the west side and guarded. The low walls at the back can be climbed',
+      'Pull the breaker and the camp goes dark: then only those close by can see you',
+      'On the way home, let the covering force hold the hunters up while the team keeps walking',
+    ],
+    quiet: true,
+  },
+  storm: {
+    situation:
+      'A radar station in open desert, in broad daylight. They can see for miles, except when the wind blows: then nobody sees ten steps. Cross the sand in the gusts, get inside, blow up the radar, and walk out when the real storm arrives.',
+    have: ['Three operators with a charge each', 'The wind: about twenty seconds of clear air, then a gust nearly as long. The clock is on the mission card'],
+    watch: [
+      'Cameras on the west and south walls. They see what they face, and raise the guards',
+      'Three alarm boxes, one of them outside the east gate',
+      'Pairs walking the west, north and south sides, and a gun tower on the south-west corner',
+    ],
+    tips: [
+      'Move while it blows; when it drops, get down behind a rock and wait',
+      'The drain in the south-west comes up inside the walls',
+      'The breaker by the south wall puts the cameras out',
+      'Their mortar pit in the south-east corner is a bonus goal: use a charge on it as well',
+    ],
+    quiet: true,
+  },
+  convoy: {
+    situation:
+      'A supply convoy comes through tonight with a tank behind it. There are two passes through the ridge and they like the northern one. Close it and they must take the southern one, past an old fuel stop. You have two and a half minutes to choose your ground.',
+    have: ['8 riflemen, 2 machine gunners, 2 marksmen, 2 rocket soldiers and 2 engineers', 'Enough for some mines, wire and ditches (Build menu)'],
+    watch: [
+      'An armored car leads, then three trucks full of men, and a tank last (no tank on Easy, a second car on Hard)',
+      'They stop as soon as something is hit, and the men jump out and fight',
+      'If the road is shut in front of them they turn round and take the other pass',
+    ],
+    tips: [
+      'Rocket soldiers for the car and the tank, machine guns for the men from the trucks',
+      'The rock above the north pass is rigged: send a soldier to set it off, before they come or on top of them',
+      'The middle truck is the command post. Take it in one piece: clear the men round it and walk up to it',
+    ],
+    quiet: false,
+  },
+  longshot: {
+    situation:
+      'A colonel is in that camp tonight, with two doubles in the same cap. Shoot the wrong man and he is gone. So an operator taps their telephone line behind the camp to learn which is which, and a marksman on the old tower does the rest while their own guns drown it out.',
+    have: ['One operator, on the ground by the old tower', 'One marksman, already up on it. Switch between them whenever you like'],
+    watch: [
+      'Two alarm boxes, and a camera that faces east from the back of the camp',
+      'A pair walks along the back, close to the telephone box, another along the south side',
+      'If the alarm goes up, or a double dies, the colonel runs for the car on the east side',
+    ],
+    tips: [
+      'Go wide round the south of the camp with the operator, and tap the line while the pair walks away',
+      'The call tells you how many men the real one has at his side. Count them through the scope',
+      'Their howitzers fire about every seventeen seconds. Shoot then, and nobody hears it',
+    ],
+    quiet: true,
+  },
+  turncoat: {
+    situation:
+      'Eight of ours are locked up inside an enemy fort. Two operators get in and open the cage. After that you are ten people in the middle of a fort with three heavy guns in it, and the plan is to turn those guns round and hold the place until the helicopters come at first light.',
+    have: ['Two operators with silenced rifles and ropes', 'Then: the eight prisoners, armed with what they can grab', 'And every gun you manage to take'],
+    watch: [
+      'Two alarm boxes inside, and a camera in the south-east corner that watches the drain',
+      'Pairs on their rounds north and south of the walls',
+      'Two gun towers, on the western corners, and a mortar pit',
+      'When the guns are yours they come back for the fort: three attacks, all from the west',
+    ],
+    tips: [
+      'The drain in the south comes up inside; the north wall is the other way in, over a rope',
+      'The breaker outside the north wall puts out the lights and the camera',
+      'The guards by the cage go down quietly from behind. Hide them before the pair comes by',
+    ],
+    quiet: true,
+  },
+};
+
+// ------------------------------------------------------------------ the map
+
+export type MarkKind = 'you' | 'goal' | 'away' | 'alarm' | 'breaker' | 'tunnel' | 'camera' | 'gun' | 'fuel' | 'rock' | 'phone' | 'maybe' | 'force';
+
+export interface Mark {
+  kind: MarkKind;
+  x: number;
+  z: number;
+}
+
+/** A way they walk (or drive, or attack). */
+export interface Route {
+  kind: 'rounds' | 'road' | 'attack';
+  points: { x: number; z: number }[];
+}
+
+export interface BriefingMap {
+  marks: Mark[];
+  routes: Route[];
+  /** Buildings and walls: tile rectangles. */
+  blocks: { x: number; z: number; w: number; h: number; mine: boolean | null }[];
+  /** The part of the map worth showing, in tiles. */
+  view: { x: number; z: number; w: number; h: number };
+  /** Something isn't on it on purpose. */
+  note: string | null;
+}
+
+export const MARKS: Record<MarkKind, { letter: string; name: string }> = {
+  you: { letter: '', name: 'You' },
+  goal: { letter: '★', name: 'Objective' },
+  away: { letter: '➜', name: 'Way out' },
+  alarm: { letter: 'A', name: 'Alarm box' },
+  breaker: { letter: 'B', name: 'Breaker (lights, cameras)' },
+  tunnel: { letter: 'T', name: 'Drain, both ends' },
+  camera: { letter: 'C', name: 'Camera' },
+  gun: { letter: 'G', name: 'Heavy gun' },
+  fuel: { letter: 'F', name: 'Fuel drums' },
+  rock: { letter: 'R', name: 'Rigged rock' },
+  phone: { letter: 'L', name: 'Telephone line' },
+  maybe: { letter: '?', name: 'Could be here' },
+  force: { letter: '▲', name: 'More of yours, later' },
+};
+
+export const ROUTE_NAMES: Record<Route['kind'], string> = { rounds: 'Pairs on their rounds', road: 'Their road', attack: 'Where they attack from' };
+
+const KINDS: Partial<Record<string, MarkKind>> = { alarm: 'alarm', breaker: 'breaker', hatch: 'tunnel', camera: 'camera', guntower: 'gun', mortar: 'gun', drums: 'fuel', charges: 'rock', junction: 'phone' };
+
+/** Things only the mission itself knows: where help comes in, which way out. */
+const EXTRA: Record<MissionKey, { marks?: (Mark & { until?: number })[]; routes?: Route[] }> = {
+  blackout: { marks: [{ kind: 'force', x: 62, z: 70, until: 1 }] },
+  relief: {
+    routes: [
+      { kind: 'attack', points: [{ x: 98, z: 64 }, { x: 60, z: 64 }] },
+    ],
+  },
+  homecoming: {},
+  storm: { marks: [{ kind: 'away', x: 74, z: 26 }] },
+  convoy: {
+    routes: [
+      { kind: 'road', points: [{ x: 108, z: 63 }, { x: 88, z: 62 }, { x: 78, z: 42 }, { x: 66, z: 39.5 }, { x: 52, z: 42 }, { x: 28, z: 56 }, { x: 12, z: 62 }] },
+      { kind: 'road', points: [{ x: 108, z: 65 }, { x: 88, z: 66 }, { x: 80, z: 90 }, { x: 66, z: 91.5 }, { x: 52, z: 88 }, { x: 28, z: 72 }, { x: 12, z: 66 }] },
+    ],
+  },
+  longshot: { marks: [{ kind: 'away', x: 26, z: 88 }] },
+  turncoat: {
+    routes: [
+      { kind: 'attack', points: [{ x: 55, z: 60 }, { x: 72, z: 60 }] },
+    ],
+  },
+};
+
+/** Everything known about the ground, at this point of the mission. `you`: whoever you control, or where you start. */
+export function briefingMap(sim: Sim, key: MissionKey, difficulty: string, player: number, you: { x: number; z: number }): BriefingMap {
+  const m = sim.mission!;
+  const u = sim.units;
+  const stage = Math.max(0, m.stage);
+  const marks: Mark[] = [];
+  const routes: Route[] = [];
+  const add = (kind: MarkKind, x: number, z: number, apart = 2.6): void => {
+    if (!marks.some((o) => o.kind === kind && Math.hypot(o.x - x, o.z - z) < apart)) marks.push({ kind, x, z });
+  };
+  // Which camp it is stays open until the drone has found it.
+  const guessing = key === 'homecoming' && stage === 0;
+  const blocks: BriefingMap['blocks'] = [];
+  for (const s of sim.structures) {
+    const foe = s.owner === ENEMY;
+    if (foe && guessing) continue;
+    const def = STRUCTURE_DEFS[s.kind];
+    if (s.kind === 'mines' && s.owner !== player && !sim.traps.knows(player, s)) continue;
+    if (!def.trap || s.owner === player) blocks.push({ x: s.tx, z: s.tz, w: s.w, h: s.h, mine: s.owner === player ? true : foe ? false : null });
+    const kind = KINDS[s.kind];
+    if (kind && !(kind === 'gun' && s.owner === player)) add(kind, s.tx + s.w / 2, s.tz + s.h / 2, kind === 'fuel' ? 7 : 2.6);
+  }
+  for (const x of EXTRA[key].marks ?? []) if (x.until === undefined || stage < x.until) add(x.kind, x.x, x.z);
+  if (guessing) for (const c of m.sites) add('maybe', c.x, c.z);
+  else if (key === 'longshot' && stage < 2) {
+    for (const i of m.group('officers')) add('maybe', u.x[i], u.z[i]);
+  }
+  const target = m.status(sim).marker;
+  if (target && !guessing && !(key === 'convoy' && stage === 0) && !marks.some((o) => o.kind === 'away' && Math.hypot(o.x - target.x, o.z - target.z) < 3)) {
+    marks.push({ kind: key === 'homecoming' && stage === 2 ? 'away' : 'goal', x: target.x, z: target.z });
+  } else if (!target && m.stage < 0) for (const g of goals(sim, key)) add('goal', g.x, g.z);
+
+  // What you're after is marked as that, whatever else it is.
+  const goal = marks.filter((o) => o.kind === 'goal');
+  for (let k = marks.length - 1; k >= 0; k--) if (marks[k].kind !== 'goal' && marks[k].kind !== 'maybe' && goal.some((g) => Math.hypot(g.x - marks[k].x, g.z - marks[k].z) < 1.2)) marks.splice(k, 1);
+
+  const rounds = difficulty !== 'hard' && !guessing;
+  if (rounds) {
+    for (let i = 0; i < u.count; i++) {
+      if (!u.alive[i] || u.owner[i] !== ENEMY || u.kind[i] === UnitKind.Commander) continue;
+      const p = sim.awareness.posts.get(i);
+      const line = p?.beat ? [{ x: p.x, z: p.z }, p.beat] : u.order[i] === Order.Patrol ? [{ x: u.patrolX[i], z: u.patrolZ[i] }, { x: u.goalX[i], z: u.goalZ[i] }] : null;
+      if (!line) continue;
+      const mid = [(line[0].x + line[1].x) / 2, (line[0].z + line[1].z) / 2];
+      if (routes.some((r) => Math.hypot((r.points[0].x + r.points[1].x) / 2 - mid[0], (r.points[0].z + r.points[1].z) / 2 - mid[1]) < 3)) continue;
+      routes.push({ kind: 'rounds', points: line });
+    }
+  }
+  routes.push(...(EXTRA[key].routes ?? []));
+  marks.push({ kind: 'you', x: you.x, z: you.z });
+
+  // Everything marked, and some ground around it.
+  const xs = [...marks, ...routes.flatMap((r) => r.points)];
+  const { map } = sim;
+  let x0 = Math.min(...xs.map((p) => p.x)) - 7;
+  let x1 = Math.max(...xs.map((p) => p.x)) + 7;
+  let z0 = Math.min(...xs.map((p) => p.z)) - 7;
+  let z1 = Math.max(...xs.map((p) => p.z)) + 7;
+  const widen = (a: number, b: number, want: number, most: number): [number, number] => {
+    const size = Math.min(most, Math.max(b - a, want));
+    const at = Math.min(Math.max((a + b) / 2 - size / 2, 0), most - size);
+    return [at, at + size];
+  };
+  const [w, h] = [Math.max(x1 - x0, 44), Math.max(z1 - z0, 34)];
+  [x0, x1] = widen(x0, x1, Math.max(w, h * 1.25), map.width);
+  [z0, z1] = widen(z0, z1, Math.max(h, (x1 - x0) / 1.7), map.height);
+  return {
+    marks,
+    routes,
+    blocks,
+    view: { x: x0, z: z0, w: x1 - x0, h: z1 - z0 },
+    note: guessing ? 'Three camps, one officer. The drone will tell.' : !rounds && BRIEFINGS[key].quiet ? 'On Hard, the map does not show where their patrols walk.' : null,
+  };
+}
+
+/** What it's about, before the mission has said so itself (it hasn't begun yet). */
+function goals(sim: Sim, key: MissionKey): { x: number; z: number }[] {
+  const kind = { blackout: 'generator', storm: 'radar', longshot: 'junction', turncoat: 'cell', relief: 'hq', homecoming: null, convoy: null }[key];
+  const s = kind && sim.structures.find((o) => o.kind === kind && (key === 'relief' || o.owner === ENEMY));
+  return s ? [{ x: s.tx + s.w / 2, z: s.tz + s.h / 2 }] : [];
+}
+
+/** What the difficulty you picked means for getting past them. */
+export const LEVELS: Record<Difficulty, string> = {
+  easy: 'Easy: fewer guards, slow to believe their own eyes. A stone fools them every time you let a little time go by.',
+  normal: 'Normal: a guard who half sees or hears something comes over to look, and wakes the others when they find you.',
+  hard: 'Hard: more guards with sharper eyes, who come to look at the smallest thing and take longer to calm down.',
+};

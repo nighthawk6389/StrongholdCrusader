@@ -38,7 +38,9 @@ world (high quality only). `?scale=1` turns off the adaptive resolution. `?seed=
   (Warden, Hard). Win a stage to unlock the next; progress is kept in your browser. Your best soldiers (up to six)
   come along to the next stage.
 - **Missions:** seven battles played partly on foot and partly from above, each with something of its own to use and
-  three bonus goals. Stars are kept in your browser.
+  three bonus goals. Stars are kept in your browser. Each starts with a briefing: how things stand, what you have,
+  what to watch for, and a map with everything known (tap the mission's name or press **M** to read it again). Every new
+  stage is a checkpoint: lose, and you can start again from there.
   - **Blackout**: over the wall by rope at night, kill the power, then lead the assault through the dark.
   - **Hold for Relief**: dig in, man the gun tower while three attacks break on your wall, then go for their guns.
   - **Homecoming**: find a captured officer by drone, break the lock on foot, and cover the way home from above.
@@ -185,6 +187,13 @@ Fight at night:
   about four tiles for someone running, three walking and one creeping at a crouch; standing still two tiles away is too
   near as well. In front they make you out from further off, and movement beside them catches their eye. The pale shape
   round each guard shows it, and grows as you speed up. Your squad creeps when you do, and near enemies.
+- **Without a shot** (on foot): from right behind a guard who suspects nothing, **Space** takes them down silently.
+  Operators need about a second, others nearly two. **Space** again drags the body: tucked away in the dark by a wall
+  or a rock it stays hidden, out in the open whoever finds it raises the others. **Q** throws a stone, and the nearest
+  guard goes to look; they fall for that only so often.
+- **How sharp they are** follows the difficulty. On Easy guards are fewer and slow to believe their eyes; on Normal they
+  come over to look at what they half see or hear; on Hard there are more of them, they see further, and the briefing
+  doesn't show their rounds.
 - **Detection:**
   - **Motion sensors** catch anything that moves nearby, lit or not.
   - **K9 kennels** sniff out everyone close by, even operators lying still.

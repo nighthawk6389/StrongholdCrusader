@@ -1,3 +1,4 @@
+import type { Difficulty } from './ai';
 import { TICK_SEC } from './clock';
 import { Block, Tile } from './map';
 import type { Sim } from './sim';
@@ -38,7 +39,7 @@ const CLOSE = [6, 8.5, 10];
 const EARSHOT = [2.6, 4.5, 7];
 /** The same for somebody on their feet, crouching, and lying down. */
 const CLOSE_LOW = [1, 0.64, 0.4];
-const EARSHOT_LOW = [1, 0.52, 0.3];
+const EARSHOT_LOW = [1, 0.44, 0.3];
 /** Faster than this, upright, is running (tiles a second). */
 const RUNNING = 2.2;
 /** Seconds for a full look at someone right in front of you, and at the edge of what you can make out. */
@@ -52,6 +53,27 @@ const FORGET_SEC = 7;
 const NOTICE_MAX = 1.5;
 /** At this much suspicion they stop and look. */
 const CURIOUS = 0.4;
+/** Somebody walking hears this much less of what goes on behind them. */
+const FOOTFALLS = 0.62;
+
+/** What the computer's side is like at noticing things. */
+export interface Wits {
+  /** How fast they catch on, and how far off, against the ordinary. */
+  keen: number;
+  reach: number;
+  /** At this much suspicion they walk over to see (above 1 = they never do). */
+  checks: number;
+  /** Seconds they know about you before one of them thinks of the alarm. */
+  think: number;
+  /** How many times one of them goes to look for a stone before they know better. */
+  patience: number;
+}
+
+export const WITS: Record<Difficulty, Wits> = {
+  easy: { keen: 0.65, reach: 0.82, checks: 9, think: 2.4, patience: 3 },
+  normal: { keen: 1.15, reach: 1, checks: 0.75, think: 0.9, patience: 2 },
+  hard: { keen: 1.5, reach: 1.12, checks: 0.6, think: 0.4, patience: 1 },
+};
 /** How far a look carries in daylight. */
 const DAY_SIGHT = 1.25;
 const ROCK_TOP = 1.6;
@@ -92,6 +114,9 @@ export interface Watcher {
   keen: number;
   /** A soldier on foot: catches movement beside them, and hears people close by. */
   senses: boolean;
+  /** How far off they notice things, against the ordinary; and how much they hear. */
+  reach: number;
+  ears: number;
 }
 
 interface Sensor {
@@ -127,6 +152,8 @@ export class Vision {
   readonly heard = new Uint8Array(MAX_UNITS);
   /** Seconds a unit's position stays given away by its gunfire. */
   readonly reveal = new Float32Array(MAX_UNITS);
+  /** How sharp the computer's soldiers are (see WITS; battles without a difficulty keep the ordinary). */
+  wits: Wits = { keen: 1, reach: 1, checks: 0.75, think: 0.9, patience: 2 };
   /** Bumped whenever the light grid is recomputed (renderers watch this). */
   lightVersion = 0;
   private timer = 0;
@@ -344,8 +371,10 @@ export class Vision {
     const { sim } = this;
     const u = sim.units;
     const out: Watcher[] = [];
+    const [keen, reach] = sim.awareness.minds.has(team) ? [this.wits.keen, this.wits.reach] : [1, 1];
     for (let i = 0; i < u.count; i++) {
-      if (!u.alive[i] || u.owner[i] !== team) continue;
+      // (Somebody with an arm round their neck has other things on their mind.)
+      if (!u.alive[i] || u.owner[i] !== team || sim.hands.held[i]) continue;
       const t = UNIT_TYPES[u.kind[i]];
       if (!t.armed && !t.fly) continue;
       const alert = sim.awareness.level[i];
@@ -359,8 +388,10 @@ export class Vision {
         sight: t.sight * (1 + 0.12 * Math.min(u.elev[i], 3)),
         nv: t.nightVision,
         above: t.fly > 0,
-        keen: t.fly ? 12 : alert === 2 ? 2 : alert ? 1.4 : 1,
+        keen: t.fly ? 12 : (alert === 2 ? 2 : alert ? 1.4 : 1) * keen,
         senses: !t.fly && !t.vehicle,
+        reach: t.fly ? 1 : reach,
+        ears: Math.hypot(u.x[i] - u.px[i], u.z[i] - u.pz[i]) > 0.02 ? FOOTFALLS : 1,
       });
     }
     for (const s of sim.structures) {
@@ -380,8 +411,10 @@ export class Vision {
         sight: gun ? 15 : def.camera!.range,
         nv: gun ? 0.45 : 0.8,
         above: false,
-        keen: 1.2,
+        keen: 1.2 * keen,
         senses: false,
+        reach,
+        ears: 0,
       });
     }
     return out;
@@ -397,7 +430,7 @@ export class Vision {
 
   /** How close stealthy unit j can come to a watcher from any side, seen or not, before they're heard. */
   earshotOf(w: Watcher, j: number): number {
-    return w.senses ? EARSHOT[this.pace(j)] * EARSHOT_LOW[this.sim.units.posture[j]] * Math.min(1, this.sim.awareness.hush) : 0;
+    return w.senses ? EARSHOT[this.pace(j)] * EARSHOT_LOW[this.sim.units.posture[j]] * Math.min(1, this.sim.awareness.hush) * w.ears : 0;
   }
 
   /** How far off a watcher notices stealthy unit j beside its field of view. */
@@ -417,7 +450,7 @@ export class Vision {
     const hide = 1 - (1 - this.stealthOf(j) * (moving ? 1 : 0.7)) * dark;
     const { haze } = this.sim;
     const far = w.sight * (lit + dark * w.nv) * hide * low * (1 + (DAY_SIGHT - 1) * this.sim.cycle.daylight) * haze;
-    return w.senses ? Math.hypot(far, CLOSE[this.pace(j)] * CLOSE_LOW[u.posture[j]] * (0.5 + 0.5 * haze)) : far;
+    return (w.senses ? Math.hypot(far, CLOSE[this.pace(j)] * CLOSE_LOW[u.posture[j]] * (0.5 + 0.5 * haze)) : far) * w.reach;
   }
 
   /** Set by `noticing`: was that by ear? */
@@ -481,7 +514,10 @@ export class Vision {
       this.eyeZ[j] = best.z;
     }
     if (was < 1 && n[j] >= 1) sim.awareness.spotted(team, j, best?.unit ?? -1, best?.x ?? x, best?.z ?? z);
-    else if (was < CURIOUS && n[j] >= CURIOUS && best && best.unit >= 0) sim.awareness.curious(best.unit, x, z);
+    else if (best && best.unit >= 0) {
+      if (was < CURIOUS && n[j] >= CURIOUS) sim.awareness.curious(best.unit, x, z);
+      if (was < this.wits.checks && n[j] >= this.wits.checks) sim.awareness.check(best.unit, x, z);
+    }
     return n[j] >= 1;
   }
 

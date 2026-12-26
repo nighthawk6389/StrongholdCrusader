@@ -106,7 +106,7 @@ export class Mission implements Controller {
 
   /** More or fewer of them, by difficulty. */
   many(n: number): number {
-    return Math.max(1, Math.round(n * (this.difficulty === 'easy' ? 0.7 : this.difficulty === 'hard' ? 1.35 : 1)));
+    return Math.max(1, Math.round(n * (this.difficulty === 'easy' ? 0.7 : this.difficulty === 'hard' ? 1.45 : 1.15)));
   }
 
   status(sim: Sim): MissionStatus {
@@ -131,8 +131,8 @@ export class Mission implements Controller {
   }
 
   /** What each stage asks for, in order (for the briefing). */
-  get plan(): string[] {
-    return this.script.stages.map((s) => s.title);
+  get plan(): { title: string; text: string }[] {
+    return this.script.stages.map((s) => ({ title: s.title, text: s.text }));
   }
 
   /** Don't wait for the clock. */

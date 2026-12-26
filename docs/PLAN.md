@@ -650,6 +650,9 @@ docs/
     see [ANIMATION.md](ANIMATION.md).
 16. ~~**Enemies that notice, react and search; stealth by line of sight; ropes; guns with their own rate, recoil and
     sound; things on the map to use; four more missions.**~~ Done.
+17. ~~**Quiet work without a gun** (takedowns, moving bodies, stones), **guards as sharp as the difficulty**, **mission
+    checkpoints** and **full briefings with a map**; a round fired under direct control does what it does otherwise.~~
+    Done.
 
 ---
 

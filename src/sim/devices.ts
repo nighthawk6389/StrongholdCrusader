@@ -56,8 +56,7 @@ const FUSE_SEC = 5;
 const DRUMS = { damage: 260, radius: 3.4, structDamage: 420 };
 /** Drums this close go up as well. */
 const CHAIN = 3.2;
-/** Seconds somebody knows about you before they think of the alarm, and how far they'll run for it. */
-const THINK_SEC = 0.9;
+/** How far somebody who knows about you will run for the alarm. */
 const RUN = 34;
 /** Where the lamp sits (forward of the foot along its beam, and up). */
 const LAMPS: Partial<Record<StructureKind, [number, number]>> = { floodlight: [0.16, 3.1], searchlight: [0, 3.05], camera: [0, 2.4] };
@@ -537,7 +536,7 @@ export class Devices {
         sim.emit({ type: 'bark', unit: best.unit, owner, text: lines[tick % 2], loud: what === 'alarm' });
       };
       if (!this.raised.has(owner)) {
-        pick('alarm', 'alarm', (i) => awareness.level[i] === Alert.Alarmed && awareness.reactAt[i] === 0 && (tick - awareness.since[i]) * TICK_SEC > THINK_SEC && u.suppressed[i] <= 0, RUN);
+        pick('alarm', 'alarm', (i) => awareness.level[i] === Alert.Alarmed && awareness.reactAt[i] === 0 && (tick - awareness.since[i]) * TICK_SEC > sim.vision.wits.think && u.suppressed[i] <= 0, RUN);
       }
       if (this.dark(owner)) pick('breaker', 'power', (i) => awareness.level[i] < Alert.Alarmed && u.order[i] !== Order.Move, 40);
     }

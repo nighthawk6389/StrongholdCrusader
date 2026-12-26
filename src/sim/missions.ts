@@ -3,6 +3,7 @@ import { generateDesertMap } from './map';
 import type { MissionInfo, MissionKey, Point } from './missions/common';
 import { Mission, SCRIPTS } from './missions/mission';
 import { Sim } from './sim';
+import { WITS } from './vision';
 
 export type { MissionInfo, MissionKey } from './missions/common';
 export { Mission } from './missions/mission';
@@ -19,6 +20,7 @@ export function isMissionKey(k: unknown): k is MissionKey {
 export function createMission(key: MissionKey, difficulty: Difficulty): { sim: Sim; base: Point; foe: Point } {
   const { info, base, foe, map } = SCRIPTS[key];
   const sim = new Sim({ map: generateDesertMap(map(info.seed)), seed: info.seed, startSec: 150 });
+  sim.vision.wits = { ...WITS[difficulty] };
   sim.economy.player(1);
   sim.economy.player(2);
   const mission = new Mission(key, difficulty, { ...base }, { ...foe });

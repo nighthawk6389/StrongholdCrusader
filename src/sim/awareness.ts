@@ -46,11 +46,29 @@ export interface Party {
   looks: number;
 }
 
-interface Body {
+export interface Body {
+  id: number;
   x: number;
   z: number;
+  layer: number;
+  /** Height above the ground (on a wall). */
+  elev: number;
   owner: number;
+  kind: number;
+  /** Tick they fell. */
   at: number;
+  /** Who is dragging them (unit + 1; 0 = nobody). */
+  by: number;
+}
+
+/** Somebody on their way to see what that noise was. */
+interface Check {
+  x: number;
+  z: number;
+  /** Tick they set off, and when they got there (0 = not yet). */
+  go: number;
+  there: number;
+  walking: boolean;
 }
 
 /** How far a shot carries: enough to alarm people, or (silenced) just to make them look up. */
@@ -69,8 +87,17 @@ const ALONE_SEC = 9;
 const MAX_SENT = 6;
 const LOOKS = 3;
 /** A body can be noticed for this long, from this far in good light. */
-const BODY_TICKS = 150 * TICK_RATE;
+const BODY_TICKS = 300 * TICK_RATE;
 const BODY_RANGE = 12;
+/** Going to see what a noise was: they stare first, then walk over, look about, and give up on the way after a while. */
+const CHECK_WAIT = 1.1 * TICK_RATE;
+const CHECK_LOOK = 4.5 * TICK_RATE;
+const CHECK_MAX = 24 * TICK_RATE;
+/** A trick is forgotten after this long. */
+const FOOLED_TICKS = 90 * TICK_RATE;
+/** Walking about when nothing is wrong, and when something might be, against marching speed. */
+const STROLL = 0.55;
+const BRISK = 0.72;
 /** Special forces keep shooting for this long after the last reason to. */
 const LOOSE_TICKS = 7 * TICK_RATE;
 
@@ -95,12 +122,17 @@ export class Awareness {
   readonly posts = new Map<number, Post>();
   readonly parties = new Map<number, Party>();
   readonly bodies: Body[] = [];
+  readonly checks = new Map<number, Check>();
+  /** How often each of them has gone to look for nothing lately, and when that last happened. */
+  private readonly fooled = new Uint8Array(MAX_UNITS);
+  private readonly fooledAt = new Int32Array(MAX_UNITS);
   /** Sides that act on what they notice by themselves. (The player's soldiers take cover, but wait for orders.) */
   readonly minds = new Set<number>([2]);
   /** How far noise carries, as a share of normal (wind), and the tick until which something louder covers it. */
   hush = 1;
   din = 0;
   private nextId = 1;
+  private nextBody = 1;
 
   constructor(private readonly sim: Sim) {}
 
@@ -115,6 +147,7 @@ export class Awareness {
   ordered(ids: readonly number[]): void {
     for (const i of ids) {
       this.posts.delete(i);
+      this.checks.delete(i);
       this.leaveParty(i);
       this.lookUntil[i] = 0;
     }
@@ -124,6 +157,8 @@ export class Awareness {
     if (i < 0) return;
     this.level[i] = Alert.Calm;
     this.until[i] = this.reactAt[i] = this.lookUntil[i] = this.heardAt[i] = this.struckAt[i] = this.loose[i] = this.partyOf[i] = 0;
+    this.fooled[i] = this.fooledAt[i] = 0;
+    this.checks.delete(i);
     this.posts.delete(i);
   }
 
@@ -147,6 +182,7 @@ export class Awareness {
     if (this.level[i] !== Alert.Alarmed) this.since[i] = tick;
     this.level[i] = Alert.Alarmed;
     this.until[i] = tick + ALARM_TICKS;
+    this.checks.delete(i);
     if (!news) return;
     this.hintX[i] = x;
     this.hintZ[i] = z;
@@ -202,8 +238,12 @@ export class Awareness {
       if (this.heardAt[shooter] > 0 && tick - this.heardAt[shooter] < 12) return;
       this.heardAt[shooter] = tick;
     }
+    if (silenced) {
+      this.noise(owner, x, z, QUIET * this.hush);
+      return;
+    }
     const covered = tick < this.din;
-    const r = (silenced ? QUIET : covered ? DIN : LOUD) * this.hush;
+    const r = (covered ? DIN : LOUD) * this.hush;
     for (let j = 0; j < u.count; j++) {
       if (!u.alive[j] || u.owner[j] === owner) continue;
       const dx = u.x[j] - x;
@@ -211,18 +251,144 @@ export class Awareness {
       if (Math.abs(dx) > r || Math.abs(dz) > r) continue;
       const d = Math.hypot(dx, dz);
       if (d > r) continue;
-      if (silenced) this.curious(j, x, z);
-      else if (!this.engrossed(j)) {
+      if (!this.engrossed(j)) {
         const [ex, ez] = this.guess(x, z, d * 0.12);
         this.alarm(j, ex, ez, 3 + Math.round(d * 0.4) + ((j * 7) % 5));
       }
     }
   }
 
-  /** Something clinked. */
-  noise(owner: number, x: number, z: number, r: number): void {
+  /** Something clinked: everyone in earshot looks up, and the nearest goes over to see. Returns who that is, or -1. */
+  noise(owner: number, x: number, z: number, r: number): number {
     const u = this.sim.units;
-    for (let j = 0; j < u.count; j++) if (u.alive[j] && u.owner[j] !== owner && Math.hypot(u.x[j] - x, u.z[j] - z) < r) this.curious(j, x, z);
+    let best = -1;
+    let bestD = r;
+    for (let j = 0; j < u.count; j++) {
+      if (!u.alive[j] || u.owner[j] === owner) continue;
+      const d = Math.hypot(u.x[j] - x, u.z[j] - z);
+      if (d >= r) continue;
+      this.curious(j, x, z);
+      if (d < bestD && this.canCheck(j)) {
+        bestD = d;
+        best = j;
+      }
+    }
+    if (best >= 0) this.check(best, x, z);
+    return best;
+  }
+
+  /** A stone thrown to draw somebody off. They fall for that a couple of times. */
+  lure(owner: number, x: number, z: number, r: number): void {
+    const j = this.noise(owner, x, z, r);
+    if (j < 0) return;
+    const { tick } = this.sim;
+    if (tick - this.fooledAt[j] > FOOLED_TICKS) this.fooled[j] = 0;
+    this.fooledAt[j] = tick;
+    const n = ++this.fooled[j];
+    const { patience } = this.sim.vision.wits;
+    if (n > patience) {
+      this.fooled[j] = 0;
+      this.bark(j, ['That is no accident. Somebody is in here!', 'Enough of this. Somebody is out there!'], true);
+      const [ex, ez] = this.guess(x, z, 4);
+      this.alarm(j, ex, ez);
+      this.shout(this.sim.units.owner[j], this.sim.units.x[j], this.sim.units.z[j], ex, ez, 9);
+    } else if (n === patience) this.bark(j, ['Again? Somebody is playing games.', 'That is the second time. Something is not right.']);
+  }
+
+  // ------------------------------------------------------------------ going to see what that was
+
+  private canCheck(i: number): boolean {
+    const { sim } = this;
+    const u = sim.units;
+    const o = u.order[i];
+    return (
+      this.minds.has(u.owner[i]) &&
+      this.reacts(i) &&
+      this.level[i] !== Alert.Alarmed &&
+      u.layer[i] === 0 &&
+      (o === Order.Idle || o === Order.Patrol || (o === Order.Move && (this.checks.has(i) || this.posts.has(i)))) &&
+      !sim.tied(i) &&
+      !sim.devices.onErrand(i)
+    );
+  }
+
+  /** Go over there and have a look, then back to the post. */
+  check(i: number, x: number, z: number): void {
+    if (!this.canCheck(i)) return;
+    const { tick } = this.sim;
+    const c = this.checks.get(i);
+    if (c && Math.hypot(c.x - x, c.z - z) < 1.5 && !c.there) return;
+    this.stay(i);
+    this.checks.set(i, { x, z, go: tick + CHECK_WAIT + ((i * 5) % 7), there: 0, walking: false });
+  }
+
+  /** Stop here, and remember where to go back to. */
+  private stay(i: number): void {
+    const u = this.sim.units;
+    if (u.order[i] === Order.Patrol && !this.posts.has(i)) {
+      this.posts.set(i, { x: u.patrolX[i], z: u.patrolZ[i], layer: 0, face: u.heading[i], scan: 0.5, beat: { x: u.goalX[i], z: u.goalZ[i] } });
+    } else if (!this.posts.has(i) && u.layer[i] === 0) {
+      this.posts.set(i, { x: u.x[i], z: u.z[i], layer: 0, face: u.heading[i], scan: 0.5 });
+    }
+    if (u.order[i] !== Order.Idle) u.order[i] = Order.Idle;
+    u.vx[i] = u.vz[i] = 0;
+  }
+
+  private goAndSee(i: number, c: Check): void {
+    const { sim } = this;
+    const u = sim.units;
+    const { tick, map } = sim;
+    if (!u.alive[i] || this.level[i] === Alert.Alarmed || (u.order[i] !== Order.Idle && u.order[i] !== Order.Move)) {
+      this.checks.delete(i);
+      return;
+    }
+    if (sim.tied(i)) return;
+    if (tick < c.go) {
+      u.heading[i] = turnToward(u.heading[i], Math.atan2(c.x - u.x[i], c.z - u.z[i]), 5 * TICK_SEC);
+      return;
+    }
+    const d = Math.hypot(c.x - u.x[i], c.z - u.z[i]);
+    if (!c.there) {
+      if (!c.walking) {
+        c.walking = true;
+        this.lookUntil[i] = 0;
+        const t = map.nearestOnLayer(Math.floor(c.x), Math.floor(c.z), 0, u.owner[i], 4);
+        if (d > 1.4 && t >= 0 && sim.setDestination(i, (t % map.width) + 0.5, Math.floor(t / map.width) + 0.5, 0)) {
+          u.order[i] = Order.Move;
+          if (d > 3) this.bark(i, ['Going to look.', 'I will have a look.', 'Wait here. I heard something.']);
+          return;
+        }
+      } else if (d > 1 && u.order[i] === Order.Move && tick - c.go < CHECK_MAX) return;
+      c.there = tick;
+      u.order[i] = Order.Idle;
+      u.vx[i] = u.vz[i] = 0;
+      return;
+    }
+    // A look round: left, right, and behind.
+    const t = (tick - c.there) / CHECK_LOOK;
+    if (t >= 1) {
+      this.checks.delete(i);
+      if (this.fooled[i] < sim.vision.wits.patience) this.bark(i, ['Nothing.', 'Must have been the wind.', 'Rats again.']);
+      return;
+    }
+    const at = d > 0.6 ? Math.atan2(c.x - u.x[i], c.z - u.z[i]) : this.hintHeading(i);
+    u.heading[i] = turnToward(u.heading[i], wrapAngle(at + (t < 0.25 ? 0 : t < 0.5 ? 1.3 : t < 0.8 ? -1.3 : Math.PI)), 3.2 * TICK_SEC);
+  }
+
+  /** The way they were going when they got there. */
+  private hintHeading(i: number): number {
+    const p = this.posts.get(i);
+    const u = this.sim.units;
+    return p ? Math.atan2(u.x[i] - p.x, u.z[i] - p.z) : u.heading[i];
+  }
+
+  /** How fast somebody on their rounds walks, against marching speed. */
+  amble(i: number): number {
+    const u = this.sim.units;
+    if (!this.minds.has(u.owner[i]) || this.level[i] === Alert.Alarmed) return 1;
+    if (this.checks.has(i)) return BRISK;
+    if (u.order[i] === Order.Move) return this.posts.has(i) ? BRISK : 1;
+    return u.order[i] === Order.Patrol ? (this.level[i] === Alert.Calm ? STROLL : BRISK) : 1;
   }
 
   /** There's a rope on the wall that shouldn't be there. */
@@ -246,16 +412,22 @@ export class Awareness {
     this.shout(u.owner[j], u.x[j], u.z[j], ex, ez);
   }
 
-  /** Soldier j was killed, by somebody at (x, z) if that is known. */
-  died(j: number, x: number, z: number, known: boolean): void {
+  /** What the body of soldier j is going to be known as, if they go down now (0 = leaves none to be found). */
+  bodyOf(j: number): number {
+    return this.sim.tactics.eligible(j) ? this.nextBody : 0;
+  }
+
+  /** Soldier j was killed, by somebody at (x, z) if that is known. `quiet`: without a sound, so only those who see it know. */
+  died(j: number, x: number, z: number, known: boolean, quiet = false): void {
     if (this.sim.tick < this.din) known = false;
     const u = this.sim.units;
     this.leaveParty(j);
     this.posts.delete(j);
+    this.checks.delete(j);
     this.level[j] = Alert.Calm;
     if (!this.sim.tactics.eligible(j)) return;
     const { tick } = this.sim;
-    this.bodies.push({ x: u.x[j], z: u.z[j], owner: u.owner[j], at: tick });
+    this.bodies.push({ id: this.nextBody++, x: u.x[j], z: u.z[j], layer: u.layer[j], elev: u.elev[j], owner: u.owner[j], kind: u.kind[j], at: tick, by: 0 });
     if (this.bodies.length > 40) this.bodies.shift();
     // Whoever saw them go down knows roughly where it came from, and says so unless they're in the thick of it already.
     const calling: number[] = [];
@@ -265,7 +437,7 @@ export class Awareness {
       const dz = u.z[i] - u.z[j];
       if (Math.abs(dx) > 10 || Math.abs(dz) > 10) continue;
       const d = Math.hypot(dx, dz);
-      if (d > 10 || (d > 3.5 && !this.sim.vision.lookingAt(i, u.x[j], u.z[j]))) continue;
+      if (d > 10 || this.sim.hands.held[i] || (d > (quiet ? 1.5 : 3.5) && !this.sim.vision.lookingAt(i, u.x[j], u.z[j]))) continue;
       const [ex, ez] = known ? this.whence(u.x[j], u.z[j], x, z) : [u.x[j], u.z[j]];
       if (!this.engrossed(i)) calling.push(i, ex, ez);
       if (this.level[i] < Alert.Alarmed) this.bark(i, ['Man down!', 'They got him! Get down!', 'Sniper!'].slice(known ? 0 : 1), true);
@@ -335,6 +507,7 @@ export class Awareness {
         this.until[i] = tick + WARY_TICKS;
       }
     }
+    for (const [i, c] of this.checks) this.goAndSee(i, c);
     for (const [i, p] of this.posts) this.stand(i, p);
     for (const p of this.parties.values()) if ((tick + p.id) % 5 === 0) this.manage(p);
     if (tick % 10 === 3) this.findBodies();
@@ -371,7 +544,7 @@ export class Awareness {
     const { sim } = this;
     const u = sim.units;
     const { tick } = sim;
-    if ((tick + i) % 2 !== 0 || u.order[i] !== Order.Idle || u.target[i] >= 0 || sim.tied(i) || sim.devices.onErrand(i)) return;
+    if ((tick + i) % 2 !== 0 || u.order[i] !== Order.Idle || u.target[i] >= 0 || sim.tied(i) || sim.devices.onErrand(i) || this.checks.has(i)) return;
     if (sim.tick < this.lookUntil[i] || this.level[i] === Alert.Alarmed) {
       u.heading[i] = turnToward(u.heading[i], Math.atan2(this.hintX[i] - u.x[i], this.hintZ[i] - u.z[i]), 6 * TICK_SEC);
       return;
@@ -569,6 +742,26 @@ export class Awareness {
     }
   }
 
+  /** Bodies that have been come across already: no news any more. */
+  readonly found = new Set<number>();
+
+  /** From how far off a body lying there is noticed: a long way in the light, only close by in the dark. */
+  private bodyRange(b: Body): number {
+    return BODY_RANGE * (0.35 + 0.65 * this.sim.vision.lightAt(b.x, b.z));
+  }
+
+  /** Is a body out of sight where it is now: in the dark and tucked in beside something? */
+  wellHidden(b: Body): boolean {
+    const { sim } = this;
+    if (this.bodyRange(b) > 6.5) return false;
+    let shelter = 0;
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * Math.PI * 2;
+      if (!sim.vision.sightline(b.x, b.z, b.elev + 0.3, b.x + Math.sin(a) * 2.6, b.z + Math.cos(a) * 2.6, b.elev + 0.8)) shelter++;
+    }
+    return shelter >= 3;
+  }
+
   /** Somebody comes across a comrade who was killed quietly. */
   private findBodies(): void {
     const { sim } = this;
@@ -576,16 +769,18 @@ export class Awareness {
     const { tick } = sim;
     for (let b = this.bodies.length - 1; b >= 0; b--) {
       const body = this.bodies[b];
-      if (tick - body.at > BODY_TICKS) {
+      if (tick - body.at > BODY_TICKS && !body.by) {
         this.bodies.splice(b, 1);
+        this.found.delete(body.id);
         continue;
       }
+      if (this.found.has(body.id)) continue;
       if (tick - body.at < 2 * TICK_RATE) continue;
-      const r = BODY_RANGE * (0.35 + 0.65 * sim.vision.lightAt(body.x, body.z));
+      const r = this.bodyRange(body);
       for (let i = 0; i < u.count; i++) {
-        if (!u.alive[i] || u.owner[i] !== body.owner || !this.reacts(i) || Math.hypot(u.x[i] - body.x, u.z[i] - body.z) > r) continue;
+        if (!u.alive[i] || u.owner[i] !== body.owner || !this.reacts(i) || sim.hands.held[i] || Math.hypot(u.x[i] - body.x, u.z[i] - body.z) > r) continue;
         if (!sim.vision.lookingAt(i, body.x, body.z)) continue;
-        this.bodies.splice(b, 1);
+        this.found.add(body.id);
         if (this.level[i] === Alert.Alarmed) break;
         this.bark(i, ['Man down! Somebody is in here!', 'He is dead. Sound off, everyone!'], true);
         const [x, z] = this.guess(body.x, body.z, 5);
@@ -601,5 +796,7 @@ export class Awareness {
     const u = this.sim.units;
     mix(this.parties.size * 4096 + this.posts.size);
     for (let i = 0; i < u.count; i++) if (u.alive[i] && (this.level[i] || this.partyOf[i])) mix(i * 4096 + this.level[i] + this.partyOf[i] * 4);
+    for (const [i, c] of this.checks) mix(i * 4096 + Math.round(c.x * 16) + Math.round(c.z * 16) * 64 + c.there);
+    for (const b of this.bodies) mix(Math.round(b.x * 256) + Math.round(b.z * 256) * 7 + b.by);
   }
 }

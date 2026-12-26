@@ -34,6 +34,7 @@ export class InputController {
   reloadReq = false;
   plantReq = false;
   useReq = false;
+  tossReq = false;
   /** A pull of the trigger too quick to be caught by the clock still counts. */
   private tapped = false;
   /** The gun is set to single shots (B switches it). */
@@ -143,7 +144,7 @@ export class InputController {
   }
 
   /** Movement/aim intent for the possessed unit, sampled once per sim tick. */
-  controlIntent(): { mx: number; mz: number; yaw: number; fire: boolean; aim: boolean; reload: boolean; plant: boolean; use: boolean; crouch: boolean; single: boolean } {
+  controlIntent(): { mx: number; mz: number; yaw: number; fire: boolean; aim: boolean; reload: boolean; plant: boolean; use: boolean; toss: boolean; crouch: boolean; single: boolean } {
     let f = 0;
     let s = 0;
     const k = this.keys;
@@ -163,9 +164,10 @@ export class InputController {
     const reload = this.reloadReq;
     const plant = this.plantReq;
     const use = this.useReq;
+    const toss = this.tossReq;
     const fire = this.tapped;
     this.tapped = false;
-    this.reloadReq = this.plantReq = this.useReq = false;
+    this.reloadReq = this.plantReq = this.useReq = this.tossReq = false;
     return {
       mx: fx * f + rx * s,
       mz: fz * f + rz * s,
@@ -175,6 +177,7 @@ export class InputController {
       reload,
       plant,
       use,
+      toss,
       crouch: this.crouched,
       single: this.single,
     };
@@ -195,10 +198,16 @@ export class InputController {
     this.mode = 'rts';
     this.mouseFire = this.mouseAim = false;
     this.fireHeld = false;
-    this.reloadReq = this.plantReq = this.useReq = this.crouched = false;
+    this.reloadReq = this.plantReq = this.useReq = this.tossReq = this.crouched = false;
     this.joy = null;
     this.lookPtr = null;
     this.joyBase.style.display = 'none';
+    if (document.pointerLockElement) document.exitPointerLock();
+  }
+
+  /** Give the mouse back (a panel is open). */
+  exitPointer(): void {
+    this.mouseFire = this.mouseAim = false;
     if (document.pointerLockElement) document.exitPointerLock();
   }
 
@@ -640,6 +649,14 @@ export class InputController {
     if (down) this.keys.add(e.code);
     else this.keys.delete(e.code);
     if (!down || this.game.loading) return;
+    if (this.game.reading) {
+      if ((e.code === 'KeyM' || e.code === 'Escape') && !e.repeat) this.game.openBriefing();
+      return;
+    }
+    if (e.code === 'KeyM' && !e.repeat) {
+      this.game.openBriefing();
+      return;
+    }
 
     if (this.mode === 'control') {
       switch (e.code) {
@@ -660,6 +677,9 @@ export class InputController {
         case 'Space':
           e.preventDefault();
           if (!e.repeat) this.useReq = true;
+          break;
+        case 'KeyQ':
+          if (!e.repeat) this.game.toss();
           break;
         case 'KeyC':
           if (!e.repeat) this.game.toggleCrouch();

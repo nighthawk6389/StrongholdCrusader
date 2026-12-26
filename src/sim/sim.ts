@@ -10,6 +10,7 @@ import { Rng } from './rng';
 import { STRUCTURE_DEFS, footprint, type ResId, type Structure, type StructureKind } from './structures';
 import { Awareness } from './awareness';
 import { Devices } from './devices';
+import { DRAG_SPEED, Hands } from './hands';
 import { Ropes, type RopeOffer } from './ropes';
 import type { RadioMessage } from './radio';
 import { CREEP_SPEED, Tactics, type Intent, type OrderKind } from './tactics';
@@ -59,6 +60,8 @@ export type Command =
       single?: boolean;
       /** Keep low: slower, steadier and harder to see. */
       crouch?: boolean;
+      /** Throw a stone at whatever the crosshair is on. */
+      toss?: boolean;
     }
   /** Aim a gun tower (fire needs a soldier up top) or a searchlight yourself. */
   | {
@@ -143,7 +146,7 @@ export type SimEvent =
       /** Fired by hand: exactly this one round, not a burst standing for several. */
       byHand?: boolean;
     }
-  | { type: 'death'; unit: number; owner: number; x: number; z: number; y: number; kind: number; who: number; rank: number; kills: number }
+  | { type: 'death'; unit: number; owner: number; x: number; z: number; y: number; body: number; kind: number; who: number; rank: number; kills: number }
   /** A soldier earned a higher rank (index into RANKS). */
   | { type: 'promoted'; unit: number; owner: number; rank: number }
   | { type: 'structureAdded'; id: number }
@@ -178,6 +181,9 @@ export type SimEvent =
   | { type: 'siren'; owner: number; x: number; z: number }
   /** A grapnel is thrown, a rope tied on at the top, taken in again, or cut. */
   | { type: 'rope'; what: 'throw' | 'fix' | 'in' | 'cut'; owner: number; x: number; z: number }
+  /** Quiet work without a gun (see Hands): somebody grabbed, down or loose again; a body taken hold of or left; a stone landing. */
+  | { type: 'hands'; what: 'grab' | 'down' | 'loose' | 'lift' | 'drop' | 'clink'; unit: number; owner: number; x: number; z: number }
+  | { type: 'stone'; unit: number; owner: number; fromX: number; fromY: number; fromZ: number; toX: number; toY: number; toZ: number; flight: number }
   /** Somebody calls out (seen as a line over their head, heard if they're close). */
   | { type: 'bark'; unit: number; owner: number; text: string; loud: boolean }
   /** A fireteam leader on the radio. */
@@ -242,6 +248,7 @@ export class Sim {
   readonly awareness: Awareness;
   readonly ropes: Ropes;
   readonly devices: Devices;
+  readonly hands: Hands;
   director: WaveDirector | null = null;
   /** Player whose victory/defeat is tracked. */
   defender = 1;
@@ -282,6 +289,7 @@ export class Sim {
     this.awareness = new Awareness(this);
     this.ropes = new Ropes(this);
     this.devices = new Devices(this);
+    this.hands = new Hands(this);
     this.cellHead = new Int32Array(this.map.width * this.map.height).fill(-1);
     this.cellNext = new Int32Array(this.units.alive.length).fill(-1);
   }
@@ -476,6 +484,7 @@ export class Sim {
     this.awareness.onSpawn(id);
     this.ropes.onSpawn(id);
     this.devices.onSpawn(id);
+    this.hands.onSpawn(id);
     this.vision.onSpawn(id);
     return id;
   }
@@ -634,6 +643,7 @@ export class Sim {
     this.awareness.update();
     this.ropes.update();
     this.devices.update();
+    this.hands.update();
     this.updateMovement();
     this.drones.update();
     this.combat.update();
@@ -847,6 +857,12 @@ export class Sim {
           u.vx[id] = u.vz[id] = 0;
           break;
         }
+        if (this.hands.busy(id)) {
+          u.vx[id] = u.vz[id] = 0;
+          break;
+        }
+        // Shooting takes both hands.
+        if (this.hands.drag[id] && (c.fire || c.plant)) this.hands.drop(id);
         // Walking away drops whatever you were working on.
         if (this.devices.on[id]) {
           if (len > 0.2 || c.fire) this.devices.stop(id);
@@ -861,9 +877,10 @@ export class Sim {
           u.targetStruct[id] = -1;
         }
         const k = len > 1 ? 1 / len : 1;
-        if (!t.fly && !t.vehicle) this.tactics.crouch(id, !!c.crouch);
+        const hauling = this.hands.drag[id] !== 0;
+        if (!t.fly && !t.vehicle) this.tactics.crouch(id, !!c.crouch || hauling);
         const speed =
-          t.speed * (c.aim && !t.fly && !t.vehicle ? 0.5 : 1) * (u.posture[id] === Posture.Kneel ? CREEP_SPEED : 1) * (u.suppressed[id] > 0 ? 0.6 : 1) * (this.traps.onEnemyWire(id) ? WIRE_SLOW : 1);
+          t.speed * (hauling ? DRAG_SPEED / CREEP_SPEED : 1) * (c.aim && !t.fly && !t.vehicle ? 0.5 : 1) * (u.posture[id] === Posture.Kneel ? CREEP_SPEED : 1) * (u.suppressed[id] > 0 ? 0.6 : 1) * (this.traps.onEnemyWire(id) ? WIRE_SLOW : 1);
         u.vx[id] = u.plantTimer[id] > 0 ? 0 : c.mx * k * speed;
         u.vz[id] = u.plantTimer[id] > 0 ? 0 : c.mz * k * speed;
         u.heading[id] = wrapAngle(c.yaw);
@@ -877,12 +894,14 @@ export class Sim {
         if (c.reload) this.combat.startReload(id);
         if (c.plant) this.combat.startPlant(id);
         if (c.use) this.use(id);
+        if (c.toss) this.hands.toss(id, c);
         if (c.fire) this.combat.controlledFire(id, c, len > 0.2);
         u.trigger[id] = c.fire ? 1 : 0;
         break;
       }
       case 'release':
         if (u.isAlive(c.id) && u.owner[c.id] === c.owner && u.order[c.id] === Order.Control) {
+          this.hands.drop(c.id);
           u.order[c.id] = Order.Idle;
           u.vx[c.id] = u.vz[c.id] = 0;
           u.plantTimer[c.id] = 0;
@@ -1346,6 +1365,7 @@ export class Sim {
           if (gx < 0 || gz < 0 || gx >= w || gz >= map.height) continue;
           for (let j = this.cellHead[gz * w + gx]; j >= 0; j = this.cellNext[j]) {
             if (j <= i || u.layer[j] !== u.layer[i] || UNIT_TYPES[u.kind[j]].fly || this.ropes.on[j]) continue;
+            if (this.hands.held[i] === j + 1 || this.hands.held[j] === i + 1) continue; // at arm's length
             const rj = UNIT_TYPES[u.kind[j]].radius;
             let dx = u.x[j] - u.x[i];
             let dz = u.z[j] - u.z[i];
@@ -1397,19 +1417,25 @@ export class Sim {
 
   /** What soldier i could do with what's in front of them (the Use key), in a few words. */
   offer(i: number): string | null {
+    if (this.hands.busy(i)) return null;
+    const first = this.hands.offer(i, true);
+    if (first) return first;
     const d = this.devices.offer(i);
     if (d || this.devices.on[i]) return d;
+    const h = this.hands.offer(i, false);
+    if (h) return h;
     const r = this.ropes.offer(i);
     return r ? ROPE_OFFERS[r] : null;
   }
 
   private use(i: number): void {
-    if (this.ropes.busy(i) || !this.devices.use(i)) this.ropes.use(i);
+    if (this.ropes.busy(i)) this.ropes.use(i);
+    else if (!this.hands.use(i, true) && !this.devices.use(i) && !this.hands.use(i, false)) this.ropes.use(i);
   }
 
-  /** On a rope, in a tunnel or working on something: not going anywhere. */
+  /** On a rope, in a tunnel, working on something or in somebody's grip: not going anywhere. */
   tied(i: number): boolean {
-    return this.ropes.busy(i) || this.devices.hidden(i) || this.devices.on[i] !== 0;
+    return this.ropes.busy(i) || this.devices.hidden(i) || this.devices.on[i] !== 0 || this.hands.busy(i);
   }
 
   commanderOf(owner: number): number {
@@ -1487,6 +1513,7 @@ export class Sim {
     this.awareness.hash(mix);
     this.ropes.hash(mix);
     this.devices.hash(mix);
+    this.hands.hash(mix);
     return h >>> 0;
   }
 }

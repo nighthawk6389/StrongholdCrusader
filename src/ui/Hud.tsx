@@ -1028,7 +1028,8 @@ function ControlOverlay({ game }: { game: GameActions }) {
             : 'WASD drive · mouse aim · LMB fire · RMB zoom · Esc exit';
       default:
         if (c.roped) return 'W climb · S let yourself down · Space slide down · Esc exit';
-        return `WASD move · LMB fire · RMB aim · R reload · B auto/single · C crouch${c.charges ? ' · G plant charge' : ''} · V flare${c.nvgAvailable ? ' · N night vision' : ''} · T slow-mo · Esc exit`;
+        if (c.hauling) return 'WASD drag the body · somewhere dark, behind something, is best · Space leave it there';
+        return `WASD move · LMB fire · RMB aim · R reload · B auto/single · C crouch${c.toss !== null ? ' · Q throw a stone' : ''}${c.charges ? ' · G plant charge' : ''} · V flare${c.nvgAvailable ? ' · N night vision' : ''} · T slow-mo · Esc exit`;
     }
   };
   return (
@@ -1159,6 +1160,11 @@ function ControlOverlay({ game }: { game: GameActions }) {
               {c?.kind === 'soldier' && (
                 <Btn onClick={() => game.toggleCrouch()} active={c.crouched} className="round small-round">
                   Crouch
+                </Btn>
+              )}
+              {c && c.toss !== null && !c.roped && !c.hauling && (
+                <Btn onClick={() => game.toss()} disabled={c.toss < 1} className="round small-round" title="Throw a stone where you're aiming: the nearest guard goes to look">
+                  Stone
                 </Btn>
               )}
               {c?.nvgAvailable && (
@@ -1321,6 +1327,7 @@ function ResultOverlay({ game }: { game: GameActions }) {
   const trail = useHud((s) => s.trail);
   const win = result.result === 'victory';
   const mission = useHud((s) => s.mission?.key ?? null);
+  const checkpoint = useHud((s) => s.mission?.checkpoint ?? null);
   const after = mission && win ? nextMission(mission) : null;
   return (
     <div className="modal-backdrop">
@@ -1354,9 +1361,16 @@ function ResultOverlay({ game }: { game: GameActions }) {
                 Next: {missionTitle(after)}
               </Btn>
             </>
+          ) : checkpoint && !win ? (
+            <>
+              <Btn onClick={() => game.restart(mode)}>Start over</Btn>
+              <Btn className="primary" onClick={() => game.retryStage()}>
+                Retry from: {checkpoint.title}
+              </Btn>
+            </>
           ) : (
             <Btn className="primary" onClick={() => game.restart(mode)}>
-              {trail && win ? 'Play again' : trail ? 'Try again' : 'Play again'}
+              {(trail || mission) && !win ? 'Try again' : 'Play again'}
             </Btn>
           )}
         </div>
@@ -1418,11 +1432,22 @@ function Help({ game }: { game: GameActions }) {
           see and hear, and your squad keeps low with you. At a wall, {s.isTouch ? 'the prompt' : <b>Space</b>} throws a rope over it. Guards who find a rope cut it.
         </p>
         <p className="muted">
+          <b>Without a shot:</b> creep up behind a guard who has no idea and {s.isTouch ? 'tap the prompt' : <>press <b>Space</b></>} to
+          take them down without a sound. Operators need about a second for it, others nearly two, and only somebody who is
+          looking (or standing right there) notices. Then <b>drag the body away</b>: in the dark and tucked in beside a wall or
+          a rock nobody finds it. {s.isTouch ? <><b>Stone</b> throws one</> : <><b>Q</b> throws a stone</>} where you're aiming, and the nearest guard walks
+          over to look. They fall for that only so often. On Hard, guards see further and catch on sooner; on Easy they are slow and easily fooled.
+        </p>
+        <p className="muted">
           <b>Things to use:</b> alarm boxes, breakers, locks, fuel drums, tunnels, even an enemy gun with nobody left at
           it. On foot, {s.isTouch ? 'tap the prompt' : <>press <b>Space</b></>} next to one. From above, send soldiers to it with a{' '}
           {s.isTouch ? 'tap' : 'right-click'} on it or its label; {s.isTouch ? 'tap' : 'click'} twice to shoot at it
           instead. Lamps can be shot out, but somebody may hear it. A guard who finds you runs for the alarm: stop him in time and nobody
           else knows.
+        </p>
+        <p className="muted">
+          <b>Missions:</b> {s.isTouch ? <>tap the mission's name on its card</> : <>press <b>M</b></>} to read the briefing and see the map again. Every new
+          stage is a checkpoint: if it goes wrong you can start again from there.
         </p>
         <p className="muted">
           <b>Direct control:</b> take over any soldier and the rest of the selection follows you. Every gun handles

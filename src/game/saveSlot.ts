@@ -2,12 +2,15 @@ import type { Difficulty, OpponentKey } from '../sim/ai';
 import type { MapKey } from '../sim/maps';
 import type { MissionKey } from '../sim/missions';
 import type { GameMode } from '../sim/scenario';
+import type { SimEvent } from '../sim/sim';
 import type { SimSave } from '../sim/save';
-import type { MatchSetup } from './setup';
+import { sameMatch, type MatchSetup } from './setup';
 
 /** One autosave slot in localStorage: the game itself plus a small summary for the main menu. */
 const DATA_KEY = 'siege-save';
 const META_KEY = 'siege-save-meta';
+/** Missions: the battle as it was when the latest stage began. */
+const CHECK_KEY = 'siege-checkpoint';
 /** Which running copy of the game (tab, window, page kept in the back/forward cache) the slot belongs to. */
 const OWNER_KEY = 'siege-save-owner';
 
@@ -30,7 +33,13 @@ export interface StoredGame {
   meta: SaveMeta;
   save: SimSave;
   view: { x: number; z: number; yaw: number; dist: number; speed: number };
+  /** The numbered groups (number, who is in it). */
+  groups?: [number, number[]][];
+  /** Saved at the very start of a mission stage: how that stage puts you in the picture. */
+  begin?: StageBegin;
 }
+
+export type StageBegin = Extract<SimEvent, { type: 'mission' }>;
 
 /** The match a saved game belongs to. */
 export function metaSetup(m: SaveMeta): MatchSetup {
@@ -68,13 +77,55 @@ export function readGame(): StoredGame | null {
 
 /** Returns false if the browser refused (private mode, storage full). */
 export function writeGame(g: StoredGame): boolean {
-  try {
-    localStorage.setItem(DATA_KEY, JSON.stringify({ save: g.save, view: g.view }));
+  const write = (): void => {
+    localStorage.setItem(DATA_KEY, JSON.stringify({ save: g.save, view: g.view, groups: g.groups, begin: g.begin }));
     localStorage.setItem(META_KEY, JSON.stringify(g.meta));
+  };
+  try {
+    write();
+    return true;
+  } catch {
+    // Full? The game itself matters more than its checkpoint.
+    clearCheckpoint();
+  }
+  try {
+    write();
     return true;
   } catch {
     clearGame();
     return false;
+  }
+}
+
+// ------------------------------------------------------------------ mission checkpoints
+
+export function writeCheckpoint(g: StoredGame): boolean {
+  try {
+    localStorage.setItem(CHECK_KEY, JSON.stringify(g));
+    return true;
+  } catch {
+    clearCheckpoint();
+    return false;
+  }
+}
+
+/** The checkpoint of this mission (same difficulty), if there is one. */
+export function readCheckpoint(setup: MatchSetup): (StoredGame & { begin: StageBegin }) | null {
+  try {
+    const raw = localStorage.getItem(CHECK_KEY);
+    const g = raw ? (JSON.parse(raw) as StoredGame) : null;
+    if (!g?.begin || !g.meta || !sameMatch(metaSetup(g.meta), setup)) return null;
+    return { ...g, begin: g.begin };
+  } catch {
+    return null;
+  }
+}
+
+export function clearCheckpoint(): void {
+  try {
+    localStorage.removeItem(CHECK_KEY);
+  } catch {
+    /* storage unavailable */
   }
 }
 

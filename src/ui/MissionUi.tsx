@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import type { GameActions } from '../game/Game';
+import { BRIEFINGS, LEVELS } from '../game/briefings';
 import { starCount, type MissionProgress } from '../game/missionProgress';
 import { MISSION_KEYS, MISSIONS, type MissionKey } from '../sim/missions';
+import { BriefingMap } from './BriefingMap';
 import { useHud, type MissionHud } from './store';
 
 /** Seconds the instructions stay up on a phone. */
@@ -78,9 +80,10 @@ export function MissionCard({ game }: { game: GameActions }) {
   return (
     <div className={`panel mission-card ${control ? 'in-control' : ''}`} role="status">
       <div className="tut-head">
-        <span className="tut-step">
+        <button type="button" className="tut-step mission-brief" onClick={() => game.openBriefing()} title="Read the briefing again (M)">
           {small && control ? 'Goal' : m.name} {m.stage + 1}/{m.stages}
-        </span>
+          <span aria-hidden="true"> ⓘ</span>
+        </button>
         {m.timer !== null ? <span className="mission-timer">{clock(m.timer)}</span> : way}
         <button type="button" className="tut-x" onClick={() => setHidden(true)} title="Hide">
           –
@@ -118,35 +121,110 @@ function Goals() {
   );
 }
 
-/** Before it starts: the plan and the bonus goals. */
+/** What you're told before it starts (or when you look it up again): how things stand, the ground, the plan. */
 export function Briefing({ game }: { game: GameActions }) {
   const m = useHud((s) => s.mission);
+  const touch = useHud((s) => s.isTouch);
   if (!m?.briefing) return null;
+  const b = BRIEFINGS[m.key];
+  // Coming back to a stage: it begins when this is closed.
+  const back = !m.begun && m.stage > 0;
   return (
     <div className="modal-backdrop">
       <div className="panel modal briefing" role="dialog" aria-label={`Briefing: ${m.name}`}>
-        <h2>{m.name}</h2>
-        <p>{MISSIONS[m.key].brief}</p>
-        <div className="briefing-cols">
-          <div>
-            <h3>The plan</h3>
-            <ol className="mission-plan">
-              {m.plan.map((s) => (
-                <li key={s}>{s}</li>
-              ))}
-            </ol>
-          </div>
-          <div>
-            <h3>Bonus goals</h3>
-            <Goals />
-          </div>
+        <div className="briefing-head">
+          <h2>{m.name}</h2>
+          <span className="muted">{MISSIONS[m.key].views}</span>
         </div>
-        <div className="row end">
+        <div className="briefing-body">
+          <div className="briefing-cols">
+            <BriefingMap game={game} />
+            <div>
+              <p>{b.situation}</p>
+              <h3>The plan</h3>
+              <ol className="mission-plan">
+                {m.plan.map((s, k) => (
+                  <li key={s.title} className={k === m.stage && (m.begun || back) ? 'now' : k < m.stage ? 'past' : ''}>
+                    <b>{s.title}</b>
+                    {k === m.stage && (m.begun || back) && <span className="briefing-now">{back ? 'You start here' : 'You are here'}</span>}
+                    <div>{s.text}</div>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          </div>
+          <div className="briefing-lists">
+            <section>
+              <h3>What you have</h3>
+              <ul>
+                {b.have.map((t) => (
+                  <li key={t}>{t}</li>
+                ))}
+              </ul>
+            </section>
+            <section>
+              <h3>Watch out for</h3>
+              <ul>
+                {b.watch.map((t) => (
+                  <li key={t}>{t}</li>
+                ))}
+              </ul>
+            </section>
+            <section>
+              <h3>Good to know</h3>
+              <ul>
+                {b.tips.map((t) => (
+                  <li key={t}>{t}</li>
+                ))}
+              </ul>
+            </section>
+            <section>
+              <h3>Bonus goals</h3>
+              <Goals />
+            </section>
+          </div>
+          {b.quiet && (
+            <section className="briefing-quiet">
+              <h3>Going unseen</h3>
+              <ul>
+                <li>
+                  <b>Stay low, stay dark.</b> {touch ? 'The crouch button' : <kbd>C</kbd>} gets you down: harder to see and to hear. Walls and rocks hide you; so does the back of a
+                  guard's head.
+                </li>
+                <li>
+                  <b>Take a guard down</b> from behind: get right up to them, then {touch ? 'tap the prompt' : <kbd>Space</kbd>}. The same again <b>drags the body</b> somewhere dark, before
+                  somebody trips over it.
+                </li>
+                <li>
+                  <b>Throw a stone</b> with {touch ? 'the Stone button' : <kbd>Q</kbd>}: the nearest guard goes to see what that was.
+                </li>
+                <li>
+                  <b>If they find you</b>, one of them runs for an alarm box. Stop that one and nobody else will know.
+                </li>
+              </ul>
+              <p className="muted">{LEVELS[m.difficulty]}</p>
+            </section>
+          )}
+        </div>
+        <div className="row end briefing-foot">
+          <span className="muted briefing-hint">
+            {touch ? 'Tap the mission name on the card to read this again.' : <>Read this again at any time with <kbd>M</kbd>.</>}
+          </span>
           <button type="button" className="btn" onClick={() => game.restart()}>
             Main menu
           </button>
+          {(m.begun || back) && (
+            <button type="button" className="btn" onClick={() => game.restart('mission')}>
+              Start over
+            </button>
+          )}
+          {m.checkpoint && !back && (
+            <button type="button" className="btn" onClick={() => game.retryStage()}>
+              {m.begun ? 'Retry' : 'Start'} from: {m.checkpoint.title}
+            </button>
+          )}
           <button type="button" className="btn primary" onClick={() => game.beginMission()}>
-            Begin
+            {m.begun ? 'Back to it' : 'Begin'}
           </button>
         </div>
       </div>

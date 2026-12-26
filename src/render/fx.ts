@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import type { BattleDetail } from './detail/battle';
 import { UNIT_TYPES } from '../sim/unitTypes';
 import type { GameMap } from '../sim/map';
-import type { SimEvent } from '../sim/sim';
+import type { Sim, SimEvent } from '../sim/sim';
 import type { Flare } from '../sim/vision';
 import { FLARE_SEC } from '../sim/vision';
 import { COLORS, TEAM_COLORS } from './palette';
@@ -38,7 +38,7 @@ export class Fx {
   private v2 = new THREE.Vector3();
   private flareMeshes: THREE.Mesh[] = [];
   /** Howitzer shells in flight: arc from gun to impact. */
-  private shells: { mesh: THREE.Mesh; fx: number; fy: number; fz: number; tx: number; ty: number; tz: number; t: number; T: number }[] = [];
+  private shells: { mesh: THREE.Mesh; lob: number; fx: number; fy: number; fz: number; tx: number; ty: number; tz: number; t: number; T: number }[] = [];
   private shellGeo = new THREE.SphereGeometry(0.12, 6, 4);
   private shellMat = new THREE.MeshBasicMaterial({ color: 0x2a2620 });
   readonly flareLights: THREE.PointLight[] = [];
@@ -165,26 +165,26 @@ export class Fx {
           }
           this.particles.bodyFall(e.x, e.y, e.z);
           if (this.battle) this.battle.fall(e);
-          else this.addBody(e.x, e.z, e.y, e.owner, e.unit);
+          else this.addBody(e.x, e.z, e.y, e.owner, e.unit, e.body);
           break;
         case 'explosion':
           this.flash(e.x, e.z);
           this.particles.explosion(e.x, e.z);
           break;
-        case 'shell': {
+        case 'shell':
           // Muzzle blast at the gun, then a shell arcing toward the target.
           this.particles.gunBlast(e.fromX, e.fromY + 0.4, e.fromZ);
-          let s = this.shells.find((x) => !x.mesh.visible);
-          if (!s) {
-            const mesh = new THREE.Mesh(this.shellGeo, this.shellMat);
-            this.group.add(mesh);
-            s = { mesh, fx: 0, fy: 0, fz: 0, tx: 0, ty: 0, tz: 0, t: 0, T: 1 };
-            this.shells.push(s);
-          }
-          Object.assign(s, { fx: e.fromX, fy: e.fromY, fz: e.fromZ, tx: e.toX, ty: e.toY, tz: e.toZ, t: 0, T: e.flight });
-          s.mesh.visible = true;
+          this.lob(e, 1.12, 1);
           break;
-        }
+        case 'stone':
+          this.lob(e, 0.75, 0.42);
+          break;
+        case 'hands':
+          if (e.what === 'clink') {
+            this.particles.impact(e.x, this.map.heightAt(e.x, e.z), e.z);
+            if (e.owner === this.team) this.moveMarker(e.x, e.z);
+          } else if (e.what === 'drop' || e.what === 'lift') this.particles.dust(e.x, this.map.heightAt(e.x, e.z) + 0.1, e.z, 0.3, 0.25, 0.8);
+          break;
         case 'ignited': {
           const y = this.map.heightAt(e.x, e.z);
           for (let k = 0; k < 6; k++) this.particles.flame(e.x + (Math.random() - 0.5), y, e.z + (Math.random() - 0.5), 1.3);
@@ -214,6 +214,20 @@ export class Fx {
     }
   }
 
+  /** Something flying in an arc. */
+  private lob(e: { fromX: number; fromY: number; fromZ: number; toX: number; toY: number; toZ: number; flight: number }, lob: number, size: number): void {
+    let s = this.shells.find((x) => !x.mesh.visible);
+    if (!s) {
+      const mesh = new THREE.Mesh(this.shellGeo, this.shellMat);
+      this.group.add(mesh);
+      s = { mesh, lob: 1, fx: 0, fy: 0, fz: 0, tx: 0, ty: 0, tz: 0, t: 0, T: 1 };
+      this.shells.push(s);
+    }
+    Object.assign(s, { lob, fx: e.fromX, fy: e.fromY, fz: e.fromZ, tx: e.toX, ty: e.toY, tz: e.toZ, t: 0, T: e.flight });
+    s.mesh.scale.setScalar(size);
+    s.mesh.visible = true;
+  }
+
   /** Put a tracer where it is on its way: a streak that leaves the gun, crosses, and runs into the target. */
   private fly(slot: number): void {
     const t = this.tracers[slot];
@@ -227,6 +241,8 @@ export class Fx {
 
   /** Detailed flashes, brass and fallen soldiers, when that look is on. */
   battle: BattleDetail | null = null;
+  /** Whose stones get a mark where they land. */
+  team = 1;
   /** Called when a vehicle is destroyed. */
   wreck: ((unit: number) => void) | null = null;
   private eye = new THREE.Vector3();
@@ -244,17 +260,39 @@ export class Fx {
     this.blastLife = 0.25;
   }
 
-  private addBody(x: number, z: number, y: number, owner: number, seed: number): void {
-    const i = this.bodyCursor++ % 160;
+  /** Plain bodies that can be moved: the number they go by in the battle, and their place in the batch. */
+  private places = new Map<number, number>();
+
+  /** Bodies being dragged about, and those from before a battle was loaded (see BattleDetail for the detailed ones). */
+  follow(sim: Sim): void {
+    if (this.battle) return;
+    const { units: u, map } = sim;
+    for (const b of sim.awareness.bodies) {
+      if (!b.id) continue;
+      const y = map.heightAt(b.x, b.z) + b.elev;
+      const at = this.places.get(b.id);
+      if (at === undefined) {
+        if (sim.tick - b.at > 10) this.addBody(b.x, b.z, y, b.owner, b.id, b.id);
+      } else if (b.by) this.layBody(at, b.x, y, b.z, Math.atan2(u.x[b.by - 1] - b.x, u.z[b.by - 1] - b.z));
+    }
+  }
+
+  private layBody(i: number, x: number, y: number, z: number, yaw: number): void {
     const m = new THREE.Matrix4();
-    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), (seed * 2.399) % (Math.PI * 2));
-    m.compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(1, 1, 1));
+    m.compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw), new THREE.Vector3(1, 1, 1));
     this.bodies.setMatrixAt(i, m);
+    this.bodies.instanceMatrix.needsUpdate = true;
+  }
+
+  private addBody(x: number, z: number, y: number, owner: number, seed: number, body = 0): void {
+    const i = this.bodyCursor++ % 160;
+    for (const [id, at] of this.places) if (at === i) this.places.delete(id);
+    if (body) this.places.set(body, i);
+    this.layBody(i, x, y, z, (seed * 2.399) % (Math.PI * 2));
     this.col.setHex(TEAM_COLORS[owner] ?? 0xffffff).multiplyScalar(0.55);
     this.bodies.setColorAt(i, this.col);
     this.bodyCount = Math.min(160, this.bodyCount + 1);
     this.bodies.count = this.bodyCount;
-    this.bodies.instanceMatrix.needsUpdate = true;
     if (this.bodies.instanceColor) this.bodies.instanceColor.needsUpdate = true;
   }
 
@@ -293,7 +331,7 @@ export class Fx {
       const d = Math.hypot(s.tx - s.fx, s.tz - s.fz);
       s.mesh.position.set(
         s.fx + (s.tx - s.fx) * k,
-        s.fy + (s.ty - s.fy) * k + 4 * (d * 0.28) * k * (1 - k),
+        s.fy + (s.ty - s.fy) * k + s.lob * d * k * (1 - k),
         s.fz + (s.tz - s.fz) * k,
       );
       if (k >= 1) s.mesh.visible = false;

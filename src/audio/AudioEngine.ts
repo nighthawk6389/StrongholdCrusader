@@ -37,6 +37,9 @@ export type SoundKind =
   | 'hire'
   | 'rope'
   | 'cloth'
+  | 'scuffle'
+  | 'thud'
+  | 'clink'
   | 'snap'
   | 'shout'
   | 'mutter'
@@ -419,6 +422,23 @@ export class AudioEngine {
       case 'cloth':
         this.sweepBand(out, t, 500, 1100, 0.25, 0.16);
         return 0.3;
+      case 'scuffle':
+        // Cloth on cloth, boots on sand, and somebody trying to shout through a sleeve.
+        for (let k = 0; k < 5; k++) this.sweepBand(out, t + k * 0.17 + Math.random() * 0.05, 420 + Math.random() * 300, 900 + Math.random() * 500, 0.16, 0.2 - k * 0.025);
+        this.voice(out, t + 0.06, 138, 0.16, 0.14);
+        this.voice(out, t + 0.34, 122, 0.22, 0.09);
+        return 1;
+      case 'thud':
+        this.burst(out, t, 150, 0.9, 0.12, 0.7, 'lowpass');
+        this.sweepBand(out, t + 0.05, 700, 350, 0.3, 0.16);
+        return 0.4;
+      case 'clink':
+        // A stone: once on something hard, then a couple of hops.
+        for (const [at, g] of [[0, 0.75], [0.13, 0.4], [0.22, 0.2], [0.28, 0.1]]) {
+          this.clack(out, t + at, 2300 + Math.random() * 700, g);
+          this.tone(out, t + at, 'triangle', 3100 + Math.random() * 500, 2700, 0.05, g * 0.35);
+        }
+        return 0.4;
       case 'snap':
         this.burst(out, t, 2600, 1.1, 0.05, 0.5);
         this.sweepBand(out, t + 0.03, 1200, 300, 0.4, 0.22);

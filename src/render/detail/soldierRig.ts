@@ -54,6 +54,18 @@ export interface SoldierPose {
   work?: 'dig' | 'fix' | null;
   /** On a rope against a wall, facing it. */
   rope?: RopePose | null;
+  /** An arm round somebody's neck from behind, or the neck in question. */
+  grip?: GripPose | null;
+  /** Where the shoulders of the body he's dragging are (world). */
+  tow?: { x: number; z: number } | null;
+}
+
+export interface GripPose {
+  holding: boolean;
+  /** How far along, 0..1. */
+  k: number;
+  /** Between the two of them, in game units. */
+  gap: number;
 }
 
 /** Heights and distances in game units. */
@@ -173,6 +185,9 @@ export class SoldierRig {
 
   /** How much of him is on the rope, and the pose he had before that. */
   private hang = 0;
+  /** The same for an arm round a neck, and for a hand on a body's collar. */
+  private clinch = 0;
+  private hauls = 0;
   private was = { pos: REST.map(() => new V()), rot: REST.map(() => new Q()) };
 
   /** `seed` keeps soldiers out of step with each other. */
@@ -193,6 +208,10 @@ export class SoldierRig {
     else this.walk(p, dt, gameDt);
     this.hang += ((p.rope ? 1 : 0) - this.hang) * (1 - Math.exp(-(p.rope ? 9 : 6) * dt));
     if (this.hang > 0.004) this.rope(p.rope ?? this.last, SOLDIER_SCALE * p.scale);
+    this.clinch += ((p.grip ? 1 : 0) - this.clinch) * (1 - Math.exp(-(p.grip ? 14 : 7) * dt));
+    if (this.clinch > 0.004) this.grapple(p.grip ?? this.lastGrip, SOLDIER_SCALE * p.scale);
+    this.hauls += ((p.tow ? 1 : 0) - this.hauls) * (1 - Math.exp(-8 * dt));
+    if (p.tow && this.hauls > 0.004) this.haul(p, p.tow, SOLDIER_SCALE * p.scale);
     this.place(p);
   }
 
@@ -262,6 +281,85 @@ export class SoldierRig {
       pos[b].lerpVectors(was.pos[b], v0.copy(pos[b]), k);
       rot[b].slerpQuaternions(was.rot[b], this.q[2].copy(rot[b]), k);
     }
+  }
+
+  private lastGrip: GripPose = { holding: true, k: 0, gap: 0.24 };
+
+  /** An arm across the throat from behind, the other hand locking it; and whoever is on the inside of that, fighting it. */
+  private grapple(r: GripPose, S: number): void {
+    const { pos, rot, was } = this;
+    const [v0, v1, v2, v3, v4] = this.v;
+    if (r !== this.lastGrip) Object.assign(this.lastGrip, r);
+    for (let b = 0; b < BONES; b++) {
+      was.pos[b].copy(pos[b]);
+      was.rot[b].copy(rot[b]);
+    }
+    const gap = r.gap / S;
+    const k = smooth01(r.k);
+    // He goes on struggling, less and less.
+    const jerk = Math.sin(this.breath * 23) * (1 - k * k);
+    const sag = 0.24 * k;
+    if (r.holding) {
+      pos[Bone.Hips].set(0.03 + jerk * 0.012, 0.88 - sag * 0.55, -0.05);
+      rot[Bone.Hips].setFromEuler(this.e.set(-0.04, 0.16 + jerk * 0.05, 0, 'YXZ'));
+      rot[Bone.Spine].setFromEuler(this.e.set(0.06 - 0.1 * k, 0.1, 0, 'YXZ'));
+      rot[Bone.Chest].setFromEuler(this.e.set(0.1 - 0.12 * k, 0.05 + jerk * 0.05, 0, 'YXZ'));
+    } else {
+      pos[Bone.Hips].set(jerk * 0.03, 0.9 - sag, 0.06 + 0.05 * k);
+      rot[Bone.Hips].setFromEuler(this.e.set(-0.1 - 0.12 * k, jerk * 0.14, 0, 'YXZ'));
+      rot[Bone.Spine].setFromEuler(this.e.set(-0.16 - 0.1 * k, jerk * 0.1, 0, 'YXZ'));
+      rot[Bone.Chest].setFromEuler(this.e.set(-0.2 - 0.06 * k, jerk * -0.12, jerk * 0.05, 'YXZ'));
+    }
+    this.child(Bone.Spine, Bone.Hips);
+    this.child(Bone.Chest, Bone.Spine);
+    this.child(Bone.Head, Bone.Chest);
+    rot[Bone.Head].setFromEuler(r.holding ? this.e.set(0.12, -0.35, 0.18, 'YXZ') : this.e.set(-0.42 + 0.5 * k * k, jerk * 0.2, -0.12, 'YXZ'));
+
+    const throat = 1.44 - sag;
+    if (r.holding) {
+      // Right forearm across the throat; the left hand behind the head, pushing.
+      this.arm(false, v0.set(0.15, throat, gap + 0.1), v2.set(-0.85, -0.35, 0.45), v3.set(0.9, 0.1, -0.35).normalize(), v4.set(0, 1, 0.1));
+      this.arm(true, v1.set(0.06, throat + 0.12, gap - 0.13), v2.set(0.9, -0.5, 0.1), v3.set(-0.55, 0.75, 0.3).normalize(), v4.set(0, 0.2, 1));
+    } else {
+      // Both hands at the arm round his neck, then they drop.
+      const drop = 0.42 * smooth01((r.k - 0.6) / 0.4);
+      for (const left of [false, true]) {
+        const s = left ? 1 : -1;
+        this.arm(left, v0.set(s * (0.1 + drop * 0.45), throat - 0.03 - drop + jerk * 0.02 * s, 0.16), v2.set(s * 0.9, -0.55, 0.25), v3.set(-s * 0.5, 0.8 - drop * 3, 0.1).normalize(), v4.set(0, 0.1, 1));
+      }
+    }
+    for (const left of [false, true]) {
+      const s = left ? 1 : -1;
+      if (r.holding) this.legTo(left, v0.set(s * 0.17, 0.09, left ? 0.16 : -0.26), s, 0, s * 0.25);
+      else {
+        // Heels digging in, then sliding away.
+        const kick = Math.max(0, Math.sin(this.breath * 13 + (left ? 0 : 2))) * (1 - k);
+        this.legTo(left, v0.set(s * 0.13, 0.09 + kick * 0.07, 0.1 + 0.34 * k + kick * 0.1), s, -0.35 * k - kick * 0.3, s * 0.15);
+      }
+    }
+    // The rifle hangs on its sling: across the back, or down the front.
+    const holding = r.holding;
+    rot[Bone.Gun].copy(rot[Bone.Chest]).multiply(this.q[2].setFromEuler(this.e.set(Math.PI / 2 - 0.12, 0, holding ? 0.6 : -0.5, 'ZYX')));
+    pos[Bone.Gun].copy(v0.set(holding ? 0.08 : -0.12, holding ? 0.02 : -0.22, holding ? -0.21 : 0.2).applyQuaternion(rot[Bone.Chest])).add(pos[Bone.Chest]);
+
+    const f = smooth01(this.clinch);
+    for (let b = 0; b < BONES; b++) {
+      pos[b].lerpVectors(was.pos[b], v0.copy(pos[b]), f);
+      rot[b].slerpQuaternions(was.rot[b], this.q[2].copy(rot[b]), f);
+    }
+  }
+
+  /** The left hand on the collar of somebody lying on the ground, wherever that is. */
+  private haul(p: SoldierPose, to: { x: number; z: number }, S: number): void {
+    const { pos } = this;
+    const [v0, v1, v2, v3] = this.v;
+    const [sin, cos] = [Math.sin(p.heading), Math.cos(p.heading)];
+    const [dx, dz] = [(to.x - p.x) / S, (to.z - p.z) / S];
+    const at = v0.set(dx * cos - dz * sin, 0.34, dx * sin + dz * cos);
+    const k = smooth01(this.hauls);
+    const hand = v1.copy(pos[Bone.HandL]).lerp(at, k);
+    const back = at.z < 0;
+    this.arm(true, hand, v2.set(0.9, back ? 0.2 : -0.3, back ? 0.5 : -0.4), v3.subVectors(hand, pos[Bone.ArmL]).normalize(), this.v[4].set(0, 1, 0.1));
   }
 
   /** Body and legs from the recordings; weapon, aim, actions and slopes on top. */
@@ -348,6 +446,14 @@ export class SoldierRig {
       // Wind up and follow through from the hips, whatever the legs are doing.
       const q = this.q[3].set(-this.acted[3], -this.acted[4], -this.acted[5], this.acted[6]).premultiply(rot[Bone.Hips]);
       for (const b of TRUNK) this.mix(b, this.acted, gesture * (1 - lying), q);
+    }
+    if (this.hauls > 0.004 && p.tow) {
+      // Bent low, and twisted towards what he's pulling.
+      const [dx, dz] = [p.tow.x - p.x, p.tow.z - p.z];
+      const side = Math.atan2(dx * cos - dz * sin, dx * sin + dz * cos);
+      const k = 0.75 * smooth01(this.hauls);
+      this.lean(Bone.Spine, 0.42, Math.max(-0.5, Math.min(0.9, side * 0.35)), 0, k);
+      this.lean(Bone.Chest, 0.55, Math.max(-0.7, Math.min(1.2, side * 0.5)), 0, k);
     }
     // Eyes on the way ahead, not on his boots.
     const look = v0.set(0, 0, 1).applyQuaternion(rot[Bone.Head]);

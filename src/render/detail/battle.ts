@@ -101,6 +101,8 @@ function flashMaterial(): THREE.ShaderMaterial {
   });
 }
 
+type Down = Fallen & { body: number; slot: number; t: number; acted: number; state: 'falling' | 'still' | 'hidden'; d: number; moving: number };
+
 /** What a fight leaves behind and throws about: muzzle flashes, brass, the fallen, and heaps of rubble. */
 export class BattleDetail {
   readonly group = new THREE.Group();
@@ -115,7 +117,11 @@ export class BattleDetail {
 
   private fallen: { team: THREE.InstancedMesh; rest: THREE.InstancedMesh; gear: THREE.InstancedMesh; next: number }[] = [];
   /** Everyone lying about. `acted`: seconds a detailed soldier plays the fall for (0 = not); `state`: which matrix is in place. */
-  private down: (Fallen & { slot: number; t: number; acted: number; state: 'falling' | 'still' | 'hidden'; d: number })[] = [];
+  private down: Down[] = [];
+  /** Those the battle keeps track of, by the number they go by there: they can be moved. */
+  private known = new Map<number, Down>();
+  /** Gets a sculpted body ready for being moved. */
+  shoulder: ((f: Fallen) => void) | null = null;
   /** Plays the fall with the sculpted soldier, if he is drawn that way: seconds until he lies still, or 0. */
   act: ((unit: number, f: Fallen) => number) | null = null;
 
@@ -193,19 +199,69 @@ export class BattleDetail {
   /** A soldier goes down where he stood: on his face, on his back or on his side. */
   fall(e: Death): void {
     const u = this.sim.units;
+    // (Already lying there: after loading a battle, say.)
+    if (e.body && this.known.has(e.body)) return;
     const h = Math.abs(Math.floor(e.x * 7 + e.z * 13 + e.unit));
     // Someone lying down stays on his face, and nobody running forward lands on his back.
     const run = Math.hypot(u.x[e.unit] - u.px[e.unit], u.z[e.unit] - u.pz[e.unit]) * 20 > 1.2;
     const variant = u.posture[e.unit] === Posture.Prone ? 0 : run ? [0, 0, 2][h % 3] : h % LYING;
+    const d = this.place(variant, e, u.heading[e.unit] ?? 0, Math.floor(h / LYING));
+    d.acted = this.act?.(e.unit, d) ?? 0;
+    if (d.acted) this.put(variant, d.slot, ZERO, false);
+  }
+
+  private place(variant: number, at: { x: number; y: number; z: number; owner: number; kind: number; body: number }, yaw: number, pick: number): Down {
     const f = this.fallen[variant];
     const slot = f.next++ % (FALLEN / LYING);
-    f.team.setColorAt(slot, this.col.setHex(e.kind === UnitKind.Civilian ? IDLE_COLOR : (TEAM_COLORS[e.owner] ?? 0xffffff)).multiplyScalar(0.8));
+    f.team.setColorAt(slot, this.col.setHex(at.kind === UnitKind.Civilian ? IDLE_COLOR : (TEAM_COLORS[at.owner] ?? 0xffffff)).multiplyScalar(0.8));
     if (f.team.instanceColor) f.team.instanceColor.needsUpdate = true;
-    this.down = this.down.filter((o) => o.variant !== variant || o.slot !== slot);
-    const d = { variant, slot, x: e.x, y: e.y, z: e.z, yaw: u.heading[e.unit] ?? 0, owner: e.owner, kind: e.kind, pick: Math.floor(h / LYING), t: 0, acted: 0, state: 'falling' as const, d: 0 };
-    d.acted = this.act?.(e.unit, d) ?? 0;
+    this.down = this.down.filter((o) => {
+      const gone = o.variant === variant && o.slot === slot;
+      if (gone) this.known.delete(o.body);
+      return !gone;
+    });
+    const d: Down = { variant, slot, body: at.body, x: at.x, y: at.y, z: at.z, yaw, owner: at.owner, kind: at.kind, pick, t: 0, acted: 0, state: 'falling', d: 0, moving: 0 };
     this.down.push(d);
-    if (d.acted) this.put(variant, slot, ZERO, false);
+    if (at.body) this.known.set(at.body, d);
+    return d;
+  }
+
+  /** Bodies being dragged about go where they're dragged, by the shoulders; and those from before a battle was loaded appear. */
+  private follow(dt: number, alpha: number): void {
+    const { sim } = this;
+    const { units: u, map } = sim;
+    for (const b of sim.awareness.bodies) {
+      if (!b.id) continue;
+      let f = this.known.get(b.id);
+      if (!f) {
+        if (sim.tick - b.at < 10) continue;
+        f = this.place(b.id % LYING, { x: b.x, y: map.heightAt(b.x, b.z) + b.elev, z: b.z, owner: b.owner, kind: b.kind, body: b.id }, (b.id * 2.4) % (Math.PI * 2), b.id);
+        f.t = 9;
+      }
+      if (f.acted && f.t < f.acted) continue;
+      if (b.by) {
+        if (!f.moving) this.shoulder?.(f);
+        f.moving = 0.5;
+      } else if (!f.moving) continue;
+      else f.moving = Math.max(0, f.moving - dt);
+      const i = b.by - 1;
+      const [ox, oz] = i >= 0 ? [(u.px[i] - u.x[i]) * (1 - alpha), (u.pz[i] - u.z[i]) * (1 - alpha)] : [0, 0];
+      const hips = f.hips ?? { x: 0, z: 0.18, head: f.variant === 1 ? Math.PI : 0 };
+      const k = 1 - Math.exp(-14 * dt);
+      if (i >= 0) {
+        const want = Math.atan2(u.x[i] - b.x, u.z[i] - b.z) - hips.head;
+        f.yaw += Math.atan2(Math.sin(want - f.yaw), Math.cos(want - f.yaw)) * (1 - Math.exp(-9 * dt));
+      }
+      f.lift = (f.lift ?? 0) + ((i >= 0 ? 0.3 : 0) - (f.lift ?? 0)) * k;
+      const [sin, cos] = [Math.sin(f.yaw), Math.cos(f.yaw)];
+      const x = b.x + ox - (hips.x * cos + hips.z * sin);
+      const z = b.z + oz - (hips.z * cos - hips.x * sin);
+      f.x += (x - f.x) * k;
+      f.z += (z - f.z) * k;
+      f.y = map.heightAt(f.x, f.z) + b.elev;
+      f.tilt = undefined;
+      if (f.state === 'still') f.state = 'falling';
+    }
   }
 
   private put(variant: number, slot: number, m: THREE.Matrix4, armed: boolean): void {
@@ -253,7 +309,7 @@ export class BattleDetail {
   }
 
   /** `dt`: real time, for flashes; `gameDt`: stops while the game is paused. `laid`: draws someone lying still with the sculpted model, if they're big enough on screen. */
-  update(dt: number, gameDt: number, near: (x: number, y: number, z: number) => boolean, eye: THREE.Vector3, laid: ((f: Fallen, was: boolean) => boolean) | null): void {
+  update(dt: number, gameDt: number, alpha: number, near: (x: number, y: number, z: number) => boolean, eye: THREE.Vector3, laid: ((f: Fallen, was: boolean) => boolean) | null): void {
     for (let i = 0; i < FLASHES; i++) {
       const life = this.flashLife[i];
       if (life === OUT) continue;
@@ -292,6 +348,7 @@ export class BattleDetail {
     });
     if (moved) this.casings.instanceMatrix.needsUpdate = true;
 
+    this.follow(gameDt, alpha);
     this.lay(gameDt, eye, laid);
 
     if (this.rubble.length || this.heaps.some((h) => h.some((m) => m.count))) {

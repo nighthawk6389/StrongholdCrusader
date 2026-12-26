@@ -1423,7 +1423,7 @@ export class Tactics {
       this.leg[i] = Leg.None;
     } else if (leg !== Leg.None) this.leg[i] = Leg.None;
     const g = this.gait[i];
-    return sim.navigate(i, g === Gait.Run ? RUN : g === Gait.Bound ? (SPRINT + 1) / 2 : 1);
+    return sim.navigate(i, g === Gait.Run ? RUN : g === Gait.Bound ? (SPRINT + 1) / 2 : sim.awareness.amble(i));
   }
 
   private halt(i: number): void {

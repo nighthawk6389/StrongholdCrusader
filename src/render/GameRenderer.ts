@@ -309,6 +309,7 @@ export class GameRenderer {
     this.fx.handle(this.closeUp?.adjust(events) ?? events, f.controlled, cs ? { x: cs.tx + cs.w / 2, z: cs.tz + cs.h / 2 } : null);
     const gdt = f.gameDt ?? f.dt;
     this.fx.update(f.dt, gdt, this.camera);
+    this.fx.follow(this.sim);
     this.ambientFx(gdt);
     this.updateGround(f.events);
 

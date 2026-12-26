@@ -1692,14 +1692,15 @@ export class Combat {
     return best;
   }
 
-  /** `ap`: armor-piercing (rockets, tank guns, explosives) ignores a vehicle's armor. */
-  damageUnit(j: number, dmg: number, attacker: number, ap = false): void {
+  /** `ap`: armor-piercing (rockets, tank guns, explosives) ignores a vehicle's armor. `quiet`: without a sound. */
+  damageUnit(j: number, dmg: number, attacker: number, ap = false, quiet = false): void {
     const sim = this.sim;
     const u = sim.units;
     if (!u.alive[j] || sim.devices.hidden(j)) return;
     if (!ap) dmg *= UNIT_TYPES[u.kind[j]].armor;
     sim.service.credit(attacker, j, dmg);
     u.hp[j] -= dmg;
+    if (u.hp[j] > 0) sim.hands.hurt(j);
     if (u.hp[j] > 0) sim.tactics.nearMiss(j, attacker >= 0 ? u.x[attacker] : u.x[j], attacker >= 0 ? u.z[attacker] : u.z[j], true);
     if (u.hp[j] <= 0) {
       sim.emit({
@@ -1709,6 +1710,7 @@ export class Combat {
         x: u.x[j],
         z: u.z[j],
         y: sim.map.heightAt(u.x[j], u.z[j]) + u.elev[j],
+        body: sim.awareness.bodyOf(j),
         kind: u.kind[j],
         who: u.who[j],
         rank: u.rank[j],
@@ -1720,7 +1722,7 @@ export class Combat {
       u.kill(j);
       sim.tactics.onDeath(j);
       const from = attacker >= 0 ? attacker : j;
-      sim.awareness.died(j, u.x[from], u.z[from], attacker >= 0 && !UNIT_TYPES[u.kind[attacker]].silenced);
+      sim.awareness.died(j, u.x[from], u.z[from], attacker >= 0 && !quiet && !UNIT_TYPES[u.kind[attacker]].silenced, quiet);
     } else if ((u.order[j] === Order.Idle || u.order[j] === Order.Follow) && u.target[j] < 0 && UNIT_TYPES[u.kind[j]].armed && attacker >= 0) {
       u.target[j] = attacker; // return fire
     }

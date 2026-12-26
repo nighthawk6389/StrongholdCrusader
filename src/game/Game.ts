@@ -4,7 +4,8 @@ import type { MissionKey } from '../sim/missions';
 import { TAX_LEVELS } from '../sim/economy';
 import { createScenario, ENEMY, type GameMode, type Scenario } from '../sim/scenario';
 import { loadSim, saveSim } from '../sim/save';
-import { claimSlot, clearGame, newInstanceId, ownsSlot, readMeta, writeGame, type StoredGame } from './saveSlot';
+import { briefingMap, type BriefingMap } from './briefings';
+import { claimSlot, clearCheckpoint, clearGame, newInstanceId, ownsSlot, readCheckpoint, readMeta, writeCheckpoint, writeGame, type StageBegin, type StoredGame } from './saveSlot';
 import type { Sim, SimEvent } from '../sim/sim';
 import { PRICES, RES_INFO, Res, STRUCTURE_DEFS, costText, footprint, maxHp, nextUpgrade, type ResId, type StructureKind } from '../sim/structures';
 import type { Difficulty } from '../sim/ai';
@@ -100,12 +101,18 @@ export interface GameActions {
   skipTutorialStep(): void;
   /** Missions: close the briefing and start; skip the time left to prepare; play one. */
   beginMission(): void;
+  /** Read the briefing again, or put it away; start the latest stage again. */
+  openBriefing(): void;
+  retryStage(): void;
+  briefingMap(): BriefingMap;
+  drawGround(ctx: CanvasRenderingContext2D, view: { x: number; z: number; w: number; h: number }): void;
   missionReady(): void;
   playMission(key: MissionKey): void;
   reload(): void;
   plantCharge(): void;
   use(): void;
   toggleCrouch(): void;
+  toss(): void;
   toggleFireMode(): void;
   toggleNvg(): void;
   toggleSlowMo(): void;
@@ -227,6 +234,9 @@ export class Game implements GameActions {
   private lastVeteranToast = -1e9;
   /** Missions: the briefing is open; time until the card is refreshed. */
   private briefing = false;
+  /** The stage that begins when the briefing is closed (coming back to a checkpoint), and the latest one to come back to. */
+  private pending: StageBegin | null = null;
+  private checkpoint: { stage: number; title: string } | null = null;
   private missionTimer = 0;
   private lastDepartToast = -1e9;
 
@@ -266,6 +276,7 @@ export class Game implements GameActions {
       } catch {
         // An old or damaged save: start fresh rather than crash.
         clearGame();
+        clearCheckpoint();
         scenario = null;
         loadFailed = true;
       }
@@ -324,7 +335,13 @@ export class Game implements GameActions {
       this.tut.camStart = { x: r.target.x, z: r.target.z, yaw: r.yaw, dist: r.dist };
     }
     if (this.sim.mission) {
-      this.briefing = !resume || loadFailed;
+      const back = resume && !loadFailed ? resume : null;
+      // (One from an earlier go is good too: the briefing offers to start from there.)
+      const cp = readCheckpoint(this.setup);
+      if (cp) this.checkpoint = this.stageOf(cp.begin.stage);
+      // Back at the start of a stage: a look at the plan first, then straight into it.
+      this.pending = back?.begin ?? null;
+      this.briefing = !back || !!this.pending;
       if (this.briefing) {
         this.paused = true;
         setHud({ paused: true });
@@ -368,18 +385,20 @@ export class Game implements GameActions {
     const u = this.sim.units;
     for (let i = 0; i < u.count; i++) {
       if (!u.alive[i] || u.owner[i] !== this.player) continue;
-      if (u.order[i] === Order.Control || u.order[i] === Order.Follow) {
+      // (At the start of a stage you're about to be back in the boots, so whoever follows you still does.)
+      if (u.order[i] === Order.Control || (u.order[i] === Order.Follow && !this.pending)) {
         u.order[i] = Order.Idle;
         u.vx[i] = u.vz[i] = 0;
         u.plantTimer[i] = 0;
       }
     }
+    for (const [n, ids] of g.groups ?? []) this.groups.set(n, ids.filter((id) => u.isAlive(id) && u.owner[id] === this.player));
     this.renderer.rts.jumpTo(g.view.x, g.view.z);
     this.renderer.rts.setView(g.view.yaw, g.view.dist);
     this.speed = g.view.speed || 1;
     this.paused = true;
     setHud({ speed: this.speed, paused: true, showHelp: false });
-    this.toast(isTouchDevice() ? 'Welcome back! Paused: tap ▶ to carry on' : 'Welcome back! Paused: press P to carry on', 5);
+    if (!this.pending) this.toast(isTouchDevice() ? 'Welcome back! Paused: tap ▶ to carry on' : 'Welcome back! Paused: press P to carry on', 5);
   }
 
   private onLeave(): void {
@@ -396,9 +415,18 @@ export class Game implements GameActions {
   saveNow(): boolean {
     // Another copy of the game (a newer game, or this one continued elsewhere) owns the slot: leave it be.
     if (this.leaving || this.sim.result || !ownsSlot(this.instanceId)) return false;
+    const ok = writeGame(this.snapshot());
+    if (!ok && !this.warnedStorage) {
+      this.warnedStorage = true;
+      this.toast("Couldn't save: this browser isn't letting the game store data", 4);
+    }
+    return ok;
+  }
+
+  private snapshot(): StoredGame {
     const info = this.sim.cycle;
     const rts = this.renderer.rts;
-    const ok = writeGame({
+    return {
       meta: {
         mode: this.mode,
         difficulty: this.difficulty,
@@ -412,12 +440,42 @@ export class Game implements GameActions {
       },
       save: saveSim(this.sim, this.mode, this.seed, this.difficulty, { opponent: this.setup.opponent, map: this.setup.map, mission: this.setup.mission ?? undefined }),
       view: { x: rts.target.x, z: rts.target.z, yaw: rts.yaw, dist: rts.dist, speed: this.speed },
-    });
-    if (!ok && !this.warnedStorage) {
-      this.warnedStorage = true;
-      this.toast("Couldn't save: this browser isn't letting the game store data", 4);
+      groups: [...this.groups],
+      begin: this.pending ?? undefined,
+    };
+  }
+
+  // ------------------------------------------------------------------ mission checkpoints
+
+  private stageOf(k: number): { stage: number; title: string } | null {
+    const s = this.sim.mission?.plan[k];
+    return s ? { stage: k, title: s.title } : null;
+  }
+
+  /** A new stage has just begun: from here on you can come back to this moment. */
+  private saveCheckpoint(e: StageBegin): void {
+    if (this.leaving || this.sim.result || !ownsSlot(this.instanceId)) return;
+    // Some stages leave you where you were: in the same boots.
+    const mine = e.units.length || this.controlled < 0 ? null : [this.controlled, ...this.followers];
+    const begin: StageBegin = mine ? { ...e, view: 'foot', units: mine, x: this.sim.units.x[this.controlled], z: this.sim.units.z[this.controlled] } : e;
+    if (!writeCheckpoint({ ...this.snapshot(), begin })) return;
+    this.checkpoint = this.stageOf(e.stage);
+    this.pushMission();
+    this.toast('Checkpoint: you can start again from here', 3);
+  }
+
+  /** Start the latest stage again. */
+  retryStage(): void {
+    const g = readCheckpoint(this.setup);
+    if (!g) return;
+    this.leaving = true;
+    if (!writeGame(g)) {
+      this.leaving = false;
+      this.toast("Couldn't go back: this browser isn't letting the game store data", 4);
+      return;
     }
-    return ok;
+    claimSlot(this.instanceId);
+    location.reload();
   }
 
   /** Still getting ready behind the loading screen; the battle hasn't begun. */
@@ -757,6 +815,8 @@ export class Game implements GameActions {
       use: null,
       gun: null,
       fireMode: null,
+      toss: null,
+      hauling: false,
       roped: false,
       crouched: false,
       stealth: null,
@@ -781,8 +841,8 @@ export class Game implements GameActions {
         plant:
           u.plantTimer[c] > 0
             ? 1 - u.plantTimer[c] / (t.dozer && this.sim.structureById(u.targetStruct[c])?.kind === 'ditch' ? DOZER_FILL_SEC : t.plantSec)
-            : (this.sim.devices.progress(c)?.k ?? null),
-        doing: this.sim.devices.progress(c)?.doing ?? null,
+            : ((this.sim.hands.progress(c) ?? this.sim.devices.progress(c))?.k ?? null),
+        doing: (this.sim.hands.progress(c) ?? this.sim.devices.progress(c))?.doing ?? null,
         battery: t.fly ? Math.max(0, u.battery[c] / t.battery) : null,
         batterySec: Math.max(0, Math.round(u.battery[c])),
         strike: !!t.blast,
@@ -792,6 +852,8 @@ export class Game implements GameActions {
         use: this.sim.offer(c),
         gun: gunOf(u.kind[c])?.name ?? null,
         fireMode: gunOf(u.kind[c])?.auto ? (this.input.single ? 'single' : 'auto') : null,
+        toss: this.sim.vision.sneaks(c) && this.sim.tactics.eligible(c) ? Math.min(1, 1 - (this.sim.hands.next[c] - this.sim.tick) / 32) : null,
+        hauling: this.sim.hands.drag[c] !== 0,
         roped: this.sim.ropes.busy(c),
         crouched: this.input.crouched && !t.fly && !t.vehicle,
         stealth: this.stealthInfo(c),
@@ -971,14 +1033,59 @@ export class Game implements GameActions {
       // Yaw grows anticlockwise seen from above, a screen angle clockwise.
       bearing = this.renderer.ots.yaw - Math.atan2(dx, dz);
     }
-    setHud({ mission: { ...status, key: m.key, name: m.info.title, briefing: this.briefing, plan: m.plan, distance, bearing } });
+    setHud({ mission: { ...status, key: m.key, name: m.info.title, briefing: this.briefing, begun: m.stage >= 0 && !this.pending, difficulty: this.difficulty, plan: m.plan, checkpoint: this.checkpoint, distance, bearing } });
   }
 
   beginMission(): void {
+    if (!this.briefing) return;
     this.briefing = false;
     this.paused = false;
     setHud({ paused: false });
+    const { pending } = this;
+    this.pending = null;
+    if (pending) {
+      // Another go: whoever was badly hurt has been seen to (except on Hard).
+      const u = this.sim.units;
+      if (this.difficulty !== 'hard') for (let i = 0; i < u.count; i++) if (u.alive[i] && u.owner[i] === this.player) u.hp[i] = Math.max(u.hp[i], 0.7 * UNIT_TYPES[u.kind[i]].hp);
+      this.beginStage(pending);
+    } else if (this.controlled >= 0 && !isTouchDevice()) this.input.lockPointer();
     this.pushMission();
+  }
+
+  /** Look at the briefing again (the battle waits). */
+  openBriefing(): void {
+    if (!this.sim.mission || this.sim.result || this.loading) return;
+    if (this.briefing) {
+      if (this.sim.mission.stage >= 0) this.beginMission();
+      return;
+    }
+    this.briefing = true;
+    this.paused = true;
+    this.input.exitPointer();
+    setHud({ paused: true });
+    this.pushMission();
+  }
+
+  /** Everything known about the ground, from where you are now. */
+  briefingMap(): BriefingMap {
+    const u = this.sim.units;
+    let you: { x: number; z: number } = this.pending ?? this.basePos;
+    if (!this.pending && this.controlled >= 0) you = { x: u.x[this.controlled], z: u.z[this.controlled] };
+    else if (this.sim.mission!.stage < 0) {
+      // Whoever goes in first.
+      const mine: number[] = [];
+      for (let i = 0; i < u.count; i++) if (u.alive[i] && u.owner[i] === this.player && UNIT_TYPES[u.kind[i]].armed) mine.push(i);
+      if (mine.length) you = { x: mine.reduce((a, i) => a + u.x[i], 0) / mine.length, z: mine.reduce((a, i) => a + u.z[i], 0) / mine.length };
+    }
+    return briefingMap(this.sim, this.sim.mission!.key, this.difficulty, this.player, you);
+  }
+
+  /** A part of the map (in tiles), drawn over the whole of a canvas. */
+  drawGround(ctx: CanvasRenderingContext2D, view: { x: number; z: number; w: number; h: number }): void {
+    this.miniTerrain ??= minimapTerrain(this.sim.map);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(this.miniTerrain, view.x, view.z, view.w, view.h, 0, 0, ctx.canvas.width, ctx.canvas.height);
   }
 
   missionReady(): void {
@@ -1077,6 +1184,12 @@ export class Game implements GameActions {
           break;
         case 'device':
           this.hearDevice(e, L);
+          break;
+        case 'stone':
+          audio.play('cloth', { x: e.fromX, z: e.fromZ }, L, 0.6);
+          break;
+        case 'hands':
+          audio.play(e.what === 'grab' ? 'scuffle' : e.what === 'down' ? 'thud' : e.what === 'clink' ? 'clink' : e.what === 'loose' ? 'shout' : 'cloth', e, { ...L, range: Math.max(14, L.range) }, e.what === 'clink' ? 0.9 : 0.7);
           break;
         case 'rope':
           audio.play(e.what === 'throw' ? 'rope' : e.what === 'cut' ? 'snap' : 'cloth', e, L, 0.7);
@@ -1190,6 +1303,7 @@ export class Game implements GameActions {
         }
         case 'mission':
           this.beginStage(e);
+          if (e.stage > 0) this.saveCheckpoint(e);
           break;
         case 'result': {
           if (ownsSlot(this.instanceId)) clearGame(); // a finished match isn't worth resuming (but don't wipe another game's save)
@@ -1198,7 +1312,11 @@ export class Game implements GameActions {
           setHud({ result: { result: e.result, reason: e.reason, roll: this.rollCall(going) } });
           const m = this.sim.mission;
           if (m) {
-            if (e.result === 'victory') clearMission(m.key, m.stars);
+            if (e.result === 'victory') {
+              clearMission(m.key, m.stars);
+              clearCheckpoint();
+              this.checkpoint = null;
+            }
             this.pushMission();
           }
           if (stage !== null) {
@@ -1231,6 +1349,10 @@ export class Game implements GameActions {
           break;
         case 'launched':
           if (e.owner === this.player) this.toast(`${UNIT_TYPES[e.kind].name} launched`);
+          break;
+        case 'hands':
+          if (e.what === 'down' && e.unit === this.controlled) setHud({ hitMarker: { kind: 'kill', t: performance.now() } });
+          else if (e.what === 'loose' && e.unit === this.controlled) this.toast('They got loose!');
           break;
         case 'shot':
           this.onShot(e);
@@ -2157,6 +2279,13 @@ export class Game implements GameActions {
     this.input.useReq = true;
   }
 
+  /** Throw a stone, so that somebody goes and looks. */
+  toss(): void {
+    const c = this.controlled;
+    if (c < 0 || !this.sim.tactics.eligible(c)) return;
+    this.input.tossReq = true;
+  }
+
   toggleCrouch(): void {
     const c = this.controlled;
     if (c < 0) return;
@@ -2263,7 +2392,13 @@ export class Game implements GameActions {
     setHud({ speed, paused: false });
   }
 
+  /** A briefing is up: nothing else listens to the keys. */
+  get reading(): boolean {
+    return this.briefing;
+  }
+
   togglePause(): void {
+    if (this.briefing) return;
     this.paused = !this.paused;
     setHud({ paused: this.paused });
   }
