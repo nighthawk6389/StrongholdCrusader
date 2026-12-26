@@ -7,6 +7,7 @@ import { AiCommander, DIFFICULTY, PERSONALITIES, isOpponentKey, type Difficulty,
 import { MAPS, isMapKey, type MapKey } from './maps';
 import { ringBlueprint, type Side } from './blueprint';
 import { createMission, isMissionKey, type MissionKey } from './missions';
+import { campPosts, doorPosts, forwardPosts, gatePosts, manPosts } from './stations';
 import { WaveDirector, type Wave } from './waves';
 
 export const PLAYER = 1;
@@ -186,7 +187,9 @@ function createTutorial(seed: number): Scenario {
   sim.placeStructure('house', ENEMY, E.x + 2, E.z + 3);
   buildWalledBase(sim, ENEMY, E.x, E.z, 6, ['west']);
   sim.placeStructure('floodlight', ENEMY, E.x - 4, E.z - 3, -Math.PI / 2);
-  for (let i = 0; i < 3; i++) sim.spawnUnit(UnitKind.Rifleman, ENEMY, E.x - 3 + (i % 2) * 1.2, E.z - 3.5 + Math.floor(i / 2) * 7, -Math.PI / 2);
+  const guards = [0, 1, 2].map((i) => sim.spawnUnit(UnitKind.Rifleman, ENEMY, E.x - 3 + (i % 2) * 1.2, E.z - 3.5 + Math.floor(i / 2) * 7, -Math.PI / 2));
+  // Two at the gate, one by the HQ.
+  manPosts(sim, guards, [...gatePosts(sim, ENEMY, E, -Math.PI / 2).slice(0, 2), ...doorPosts(sim, ENEMY)]);
   sim.spawnUnit(UnitKind.Commander, ENEMY, E.x + 3.5, E.z - 3.5, -Math.PI / 2);
   sim.defender = PLAYER;
   sim.opponent = ENEMY;
@@ -285,18 +288,20 @@ export function createScenario(mode: GameMode, seed = 1337, difficulty: Difficul
   sim.placeStructure('floodlight', ENEMY, E.x - 5, E.z - 3, -Math.PI / 2);
   sim.placeStructure('floodlight', ENEMY, E.x - 5, E.z + 3, -Math.PI / 2);
   sim.placeStructure('floodlight', ENEMY, E.x + 5, E.z, Math.PI / 2);
-  for (let i = 0; i < 8; i++) {
-    sim.spawnUnit(UnitKind.Rifleman, ENEMY, E.x - 3 + (i % 4) * 1.2, E.z - 1 + Math.floor(i / 4) * 1.2, -Math.PI / 2);
-  }
+  const guards = Array.from({ length: 8 }, (_, i) =>
+    sim.spawnUnit(UnitKind.Rifleman, ENEMY, E.x - 3 + (i % 4) * 1.2, E.z - 1 + Math.floor(i / 4) * 1.2, -Math.PI / 2),
+  );
+  manPosts(sim, guards, campPosts(sim, ENEMY, E, 7, -Math.PI / 2));
 
   if (mode === 'hold') {
     sim.director = new WaveDirector(ENEMY, PLAYER, HOLD_WAVES, { x: E.x - 12, z: E.z });
     sim.defender = PLAYER;
   } else {
     // Sandbox: a patrol camped outside the hostile gate to skirmish with.
-    for (let i = 0; i < 6; i++) {
-      sim.spawnUnit(UnitKind.Rifleman, ENEMY, E.x - 14 + (i % 3) * 0.9, E.z - 1 + Math.floor(i / 3) * 0.9, -Math.PI / 2);
-    }
+    const outpost = Array.from({ length: 6 }, (_, i) =>
+      sim.spawnUnit(UnitKind.Rifleman, ENEMY, E.x - 14 + (i % 3) * 0.9, E.z - 1 + Math.floor(i / 3) * 0.9, -Math.PI / 2),
+    );
+    manPosts(sim, outpost, forwardPosts(sim, ENEMY, E, -Math.PI / 2, 6, 11, 16));
   }
 
   return { sim, mode, ai: null, player: PLAYER, playerBase, enemyBase };

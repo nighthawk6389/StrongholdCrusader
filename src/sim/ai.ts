@@ -1,3 +1,5 @@
+import type { Post } from './awareness';
+import { beats, doorPosts, forwardPosts, gatePosts, outward } from './stations';
 import { ringBlueprint, ringReserve, type Piece, type Side } from './blueprint';
 import { Tile } from './map';
 import type { Controller, Sim, SimEvent } from './sim';
@@ -1601,6 +1603,8 @@ export class AiCommander implements Controller {
       }
     }
 
+    this.station(sim, free);
+
     // Defend: hit intruders near the base with whoever is free.
     const intruder = this.nearestIntruder(sim, 26);
     if (intruder >= 0) {
@@ -1645,6 +1649,78 @@ export class AiCommander implements Controller {
     // Nightshade waits for darkness unless the odds are overwhelming.
     if (this.personality.nightOps && sim.cycle.daylight > 0.35 && strength < this.attackSize * 1.6) return;
     this.launchAttack(sim, free, strength);
+  }
+
+  /** Where soldiers wait between fights: gates, rounds, and forward positions in cover. Looked at again now and then. */
+  private stations: Post[] = [];
+  private stationsAt = -1e9;
+
+  /** Nobody stands about: whoever has nothing to do goes to a post and keeps watch. */
+  private station(sim: Sim, free: readonly number[]): void {
+    const u = sim.units;
+    const { posts } = sim.awareness;
+    const face = this.front === 'west' ? -Math.PI / 2 : this.front === 'east' ? Math.PI / 2 : this.front === 'north' ? Math.PI : 0;
+    if (sim.elapsed - this.stationsAt > 20) {
+      this.stationsAt = sim.elapsed;
+      const gates = gatePosts(sim, this.owner, this.home, face);
+      const rounds = beats(sim, this.owner, this.home, this.ring + (this.outer.length ? 4 : 0));
+      const out = this.ring + (this.outer.length ? 7 : 3);
+      this.stations = [
+        ...gates.slice(0, 2),
+        ...doorPosts(sim, this.owner).slice(0, 1),
+        ...rounds.slice(3),
+        ...forwardPosts(sim, this.owner, this.home, face, 28, out, out + 8),
+        ...gates.slice(2),
+        ...rounds.slice(0, 3),
+      ];
+    }
+    for (const g of this.garrison) {
+      if (u.layer[g] !== 1 || u.order[g] !== Order.Idle || posts.has(g)) continue;
+      const p = this.deckSpot(sim, g);
+      sim.awareness.post(g, { ...p, layer: 1, face: outward(this.home, p.x, p.z), scan: 0.8 });
+    }
+    const loose = free.filter((i) => u.order[i] === Order.Idle && !posts.has(i) && !sim.awareness.partyOf[i] && u.target[i] < 0);
+    if (loose.length === 0) return;
+    const key = (p: Post): number => Math.round(p.x * 2) * 4096 + Math.round(p.z * 2);
+    const taken = new Set<number>();
+    for (const [i, p] of posts) if (u.owner[i] === this.owner) taken.add(key(p));
+    // (Someone out on the rounds has no post while they walk.)
+    for (let i = 0; i < u.count; i++) if (u.alive[i] && u.owner[i] === this.owner && u.order[i] === Order.Patrol) taken.add(Math.round(u.patrolX[i] * 2) * 4096 + Math.round(u.patrolZ[i] * 2)).add(Math.round(u.goalX[i] * 2) * 4096 + Math.round(u.goalZ[i] * 2));
+    for (const i of loose) {
+      const t = UNIT_TYPES[u.kind[i]];
+      const p = this.stations.find((s) => !taken.has(key(s)) && (!s.beat || (u.kind[i] === UnitKind.Rifleman && !taken.has(Math.round(s.beat.x * 2) * 4096 + Math.round(s.beat.z * 2)))) && (!t.vehicle || !!t.artillery || Math.hypot(s.x - this.home.x, s.z - this.home.z) > this.ring + 3));
+      // The big guns stay behind the walls.
+      if (!p || t.artillery) continue;
+      taken.add(key(p));
+      sim.awareness.post(i, p);
+    }
+  }
+
+  /** The nearest bit of wall top to where g has got to that isn't somebody else's. */
+  private deckSpot(sim: Sim, g: number): { x: number; z: number } {
+    const u = sim.units;
+    const { map } = sim;
+    const [cx, cz] = [Math.floor(u.x[g]), Math.floor(u.z[g])];
+    let best = { x: u.x[g], z: u.z[g] };
+    let bestD = Infinity;
+    for (let z = cz - 6; z <= cz + 6; z++) {
+      for (let x = cx - 6; x <= cx + 6; x++) {
+        if (!map.walkable(x, z, 1, this.owner) || map.stairs[map.idx(x, z)]) continue;
+        const [px, pz] = [x + 0.5, z + 0.5];
+        const d = Math.hypot(px - u.x[g], pz - u.z[g]);
+        if (d >= bestD) continue;
+        let free = true;
+        for (const o of this.garrison) {
+          if (o === g || !u.alive[o]) continue;
+          const p = sim.awareness.posts.get(o);
+          if (p && p.layer === 1 && Math.hypot(p.x - px, p.z - pz) < 1.9) free = false;
+        }
+        if (!free) continue;
+        bestD = d;
+        best = { x: px, z: pz };
+      }
+    }
+    return best;
   }
 
   // ---------------------------------------------------------------- strategy
