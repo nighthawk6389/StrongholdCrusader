@@ -81,6 +81,10 @@ export class Overheads {
         this.mark(sim, view, i, alpha, 'runner', 1);
         continue;
       }
+      if (sim.habits.asleep(i)) {
+        this.mark(sim, view, i, alpha, 'doze', 1);
+        continue;
+      }
       const level = awareness.level[i];
       if (level === Alert.Wary && tick < awareness.lookUntil[i]) this.mark(sim, view, i, alpha, 'wary', 1);
       else if (level === Alert.Alarmed && awareness.partyOf[i] > 0) this.mark(sim, view, i, alpha, 'alarmed', 1);
@@ -93,7 +97,7 @@ export class Overheads {
     if (!this.place(sim, view, i, alpha, 1.5, el)) return;
     if (el.dataset.kind !== kind) {
       el.dataset.kind = kind;
-      el.textContent = kind === 'wary' ? '?' : kind === 'alarmed' ? '!' : kind === 'runner' ? '!!' : '';
+      el.textContent = kind === 'wary' ? '?' : kind === 'alarmed' ? '!' : kind === 'runner' ? '!!' : kind === 'doze' ? 'z z' : '';
     }
     const f = `${Math.round(fill * 20) * 5}%`;
     if (el.dataset.fill !== f) {

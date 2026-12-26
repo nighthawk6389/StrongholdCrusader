@@ -40,6 +40,9 @@ export type SoundKind =
   | 'scuffle'
   | 'thud'
   | 'clink'
+  | 'pea'
+  | 'lighter'
+  | 'snore'
   | 'snap'
   | 'shout'
   | 'mutter'
@@ -432,6 +435,42 @@ export class AudioEngine {
         this.burst(out, t, 150, 0.9, 0.12, 0.7, 'lowpass');
         this.sweepBand(out, t + 0.05, 700, 350, 0.3, 0.16);
         return 0.4;
+      case 'pea': {
+        // A sergeant's whistle: a rattling note, twice.
+        for (const [at, d] of [[0, 0.16], [0.24, 0.42]]) {
+          const o = this.ctx!.createOscillator();
+          const trill = this.ctx!.createOscillator();
+          const depth = this.ctx!.createGain();
+          const g = this.ctx!.createGain();
+          o.type = 'triangle';
+          o.frequency.value = 2650;
+          trill.type = 'square';
+          trill.frequency.value = 34;
+          depth.gain.value = 190;
+          trill.connect(depth).connect(o.frequency);
+          g.gain.setValueAtTime(0.0001, t + at);
+          g.gain.exponentialRampToValueAtTime(0.16, t + at + 0.02);
+          g.gain.setValueAtTime(0.16, t + at + d - 0.05);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + at + d);
+          o.connect(g).connect(out);
+          o.start(t + at);
+          trill.start(t + at);
+          o.stop(t + at + d);
+          trill.stop(t + at + d);
+        }
+        return 0.8;
+      }
+      case 'lighter':
+        this.clack(out, t, 3400, 0.35);
+        this.burst(out, t + 0.12, 5200, 0.8, 0.05, 0.3);
+        this.burst(out, t + 0.34, 5200, 0.8, 0.05, 0.34);
+        this.burst(out, t + 0.38, 1100, 0.5, 0.28, 0.12);
+        this.clack(out, t + 1.1, 2700, 0.4);
+        return 1.3;
+      case 'snore':
+        this.sweepBand(out, t, 210, 330, 0.95, 0.3);
+        this.sweepBand(out, t + 1.35, 520, 260, 0.8, 0.1);
+        return 2.3;
       case 'clink':
         // A stone: once on something hard, then a couple of hops.
         for (const [at, g] of [[0, 0.75], [0.13, 0.4], [0.22, 0.2], [0.28, 0.1]]) {

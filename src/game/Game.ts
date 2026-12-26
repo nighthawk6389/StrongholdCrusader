@@ -1212,6 +1212,12 @@ export class Game implements GameActions {
           }
           break;
         }
+        case 'shift':
+          audio.play('pea', e, { ...L, range: Math.max(30, L.range) }, 0.6);
+          break;
+        case 'habit':
+          audio.play(e.what === 'light' ? 'lighter' : 'snore', e, { ...L, range: Math.min(12, L.range) }, 0.5);
+          break;
         case 'explosion':
           audio.play('explosion', e, L);
           audio.intensity = Math.min(1, audio.intensity + 0.05);

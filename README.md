@@ -45,7 +45,8 @@ world (high quality only). `?scale=1` turns off the adaptive resolution. `?seed=
 - **Missions:** seven battles played partly on foot and partly from above, each with something of its own to use and
   three bonus goals. Stars are kept in your browser. Each starts with a briefing: how things stand, what you have,
   what to watch for, and a map with everything known (tap the mission's name or press **M** to read it again). Every new
-  stage is a checkpoint: lose, and you can start again from there.
+  stage is a checkpoint: lose, and you can start again from there. Their guards have lives of their own: they smoke,
+  talk, nod off at night and change shifts at the whistle. Watch them for a while, and move when they aren't looking.
   - **Blackout**: over the wall by rope at night, kill the power, then lead the assault through the dark.
   - **Hold for Relief**: dig in, man the gun tower while three attacks break on your wall, then go for their guns.
   - **Homecoming**: find a captured officer by drone, break the lock on foot, and cover the way home from above.

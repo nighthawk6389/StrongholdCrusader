@@ -67,12 +67,14 @@ export interface Wits {
   think: number;
   /** How many times one of them goes to look for a stone before they know better. */
   patience: number;
+  /** How readily they light one, chat or nod off (0 = never). */
+  slack: number;
 }
 
 export const WITS: Record<Difficulty, Wits> = {
-  easy: { keen: 0.65, reach: 0.82, checks: 9, think: 2.4, patience: 3 },
-  normal: { keen: 1.15, reach: 1, checks: 0.75, think: 0.9, patience: 2 },
-  hard: { keen: 1.5, reach: 1.12, checks: 0.6, think: 0.4, patience: 1 },
+  easy: { keen: 0.65, reach: 0.82, checks: 9, think: 2.4, patience: 3, slack: 1.3 },
+  normal: { keen: 1.15, reach: 1, checks: 0.75, think: 0.9, patience: 2, slack: 1 },
+  hard: { keen: 1.5, reach: 1.12, checks: 0.6, think: 0.4, patience: 1, slack: 0.55 },
 };
 /** How far a look carries in daylight. */
 const DAY_SIGHT = 1.25;
@@ -153,7 +155,7 @@ export class Vision {
   /** Seconds a unit's position stays given away by its gunfire. */
   readonly reveal = new Float32Array(MAX_UNITS);
   /** How sharp the computer's soldiers are (see WITS; battles without a difficulty keep the ordinary). */
-  wits: Wits = { keen: 1, reach: 1, checks: 0.75, think: 0.9, patience: 2 };
+  wits: Wits = { keen: 1, reach: 1, checks: 0.75, think: 0.9, patience: 2, slack: 0 };
   /** Bumped whenever the light grid is recomputed (renderers watch this). */
   lightVersion = 0;
   private timer = 0;
@@ -378,6 +380,7 @@ export class Vision {
       const t = UNIT_TYPES[u.kind[i]];
       if (!t.armed && !t.fly) continue;
       const alert = sim.awareness.level[i];
+      const dull = sim.habits.dulled(i);
       out.push({
         unit: i,
         x: u.x[i],
@@ -388,10 +391,10 @@ export class Vision {
         sight: t.sight * (1 + 0.12 * Math.min(u.elev[i], 3)),
         nv: t.nightVision,
         above: t.fly > 0,
-        keen: t.fly ? 12 : (alert === 2 ? 2 : alert ? 1.4 : 1) * keen,
+        keen: t.fly ? 12 : (alert === 2 ? 2 : alert ? 1.4 : 1) * keen * dull.keen,
         senses: !t.fly && !t.vehicle,
-        reach: t.fly ? 1 : reach,
-        ears: Math.hypot(u.x[i] - u.px[i], u.z[i] - u.pz[i]) > 0.02 ? FOOTFALLS : 1,
+        reach: t.fly ? 1 : reach * dull.reach,
+        ears: Math.hypot(u.x[i] - u.px[i], u.z[i] - u.pz[i]) > 0.02 ? FOOTFALLS : dull.ears,
       });
     }
     for (const s of sim.structures) {

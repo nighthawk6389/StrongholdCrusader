@@ -220,6 +220,12 @@ export function Briefing({ game }: { game: GameActions }) {
                   <b>Throw a stone</b> with {touch ? 'the Stone button' : <kbd>Q</kbd>}: the nearest guard goes to see what that was.
                 </li>
                 <li>
+                  <b>Watch before you move.</b> Guards light a cigarette, talk, and nod off at night. While they do, they hardly look or listen, and a sleeping one can be taken from any side.
+                </li>
+                <li>
+                  <b>Wait for the whistle.</b> Every couple of minutes they change shifts: for a few seconds the posts stand empty.
+                </li>
+                <li>
                   <b>If they find you</b>, one of them runs for an alarm box. Stop that one and nobody else will know.
                 </li>
               </ul>

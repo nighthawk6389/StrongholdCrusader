@@ -173,6 +173,11 @@ export class CloseUp {
     return this.motor;
   }
 
+  /** Where the end of a detailed soldier's cigarette is, or null. */
+  ember(id: number): THREE.Vector3 | null {
+    return this.soldiers?.ember(id) ?? null;
+  }
+
   /** Shots leave from the detailed gun's muzzle rather than from the plain model's. */
   adjust(events: SimEvent[]): SimEvent[] {
     for (const e of events) if (e.type === 'structureAdded' || e.type === 'structureRemoved' || e.type === 'upgraded') this.fort?.invalidate();

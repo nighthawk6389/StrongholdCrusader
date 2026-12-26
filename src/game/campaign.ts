@@ -61,7 +61,7 @@ const QUIET: readonly MissionKey[] = ['homecoming', 'storm', 'blackout', 'longsh
 /** What a day's bonus goals (by number) win you for the days after. */
 export const EDGE_INFO: Record<EdgeKey, { day: MissionKey; bonus: number; on: readonly MissionKey[]; name: string; text: string }> = {
   stores: { day: 'relief', bonus: 1, on: ['convoy'], name: 'The stores came through', text: 'More money and steel for the ambush.' },
-  schedule: { day: 'convoy', bonus: 0, on: QUIET, name: 'Their duty roster', text: 'The rounds their patrols walk are on your briefing map and on the small map in the corner, even on Hard.' },
+  schedule: { day: 'convoy', bonus: 0, on: QUIET, name: 'Their duty roster', text: 'The rounds their patrols walk are on your briefing map and on the small map in the corner, even on Hard, and you can see when they change shifts.' },
   shortages: { day: 'convoy', bonus: 1, on: QUIET, name: 'They are short of men', text: 'Their guards walk their rounds alone, no longer in pairs.' },
   captain: { day: 'homecoming', bonus: 1, on: [], name: 'Captain Vale is planning', text: 'You can take one more piece of gear every day.' },
   skies: { day: 'storm', bonus: 1, on: ['turncoat'], name: 'The sky is clear', text: 'Your wounded are flown out and back on their feet at once, and on the last day the helicopters come early.' },

@@ -568,6 +568,16 @@ export class Particles {
     });
   }
 
+  /** The end of a cigarette, seen from far off at night; `bright` while somebody draws on it, or as it's lit. Call it every frame (`dt` long); `size` in world units. */
+  ember(x: number, y: number, z: number, bright: number, size: number, dt: number): void {
+    this.glow.spawn({ x, y, z, life: 0.02 + 2 * dt, s0: size * (1 + 0.7 * bright), s1: size * (1 + 0.7 * bright), c0: [4 + 2.5 * bright, 1.2 + 1.1 * bright, 0.25 + 0.45 * bright], a: Math.min(1, 0.7 + 0.4 * bright), fadeIn: 0.001, drag: 0 });
+  }
+
+  /** A breath of cigarette smoke. */
+  wisp(x: number, y: number, z: number, vx: number, vz: number, size: number): void {
+    this.smoke.spawn({ x, y, z, vx: vx + rand(-0.04, 0.04), vy: rand(0.1, 0.22), vz: vz + rand(-0.04, 0.04), life: rand(1, 1.8), s0: 0.05 * size, s1: 0.34 * size, c0: 0xc4c1bb, a: 0.38, lift: 0.08, drag: 0.8, fadeIn: 0.15 });
+  }
+
   /** Kicked-up sand, spreading along the ground. */
   dust(x: number, y: number, z: number, size = 1, out = 0, life = 1.6): void {
     const a = Math.random() * Math.PI * 2;

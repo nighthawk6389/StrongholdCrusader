@@ -1,3 +1,4 @@
+import { toMouth } from '../smoking';
 import * as THREE from 'three';
 import { Act } from '../../sim/units';
 import { Animator, type ClipName, type MoveSet } from './animator';
@@ -58,6 +59,10 @@ export interface SoldierPose {
   grip?: GripPose | null;
   /** Where the shoulders of the body he's dragging are (world). */
   tow?: { x: number; z: number } | null;
+  /** What a bored sentry is up to (`Habit` in the sim), for how many seconds, and whether he's the one talking. */
+  habit?: number;
+  habitAge?: number;
+  talking?: boolean;
 }
 
 export interface GripPose {
@@ -212,7 +217,56 @@ export class SoldierRig {
     if (this.clinch > 0.004) this.grapple(p.grip ?? this.lastGrip, SOLDIER_SCALE * p.scale);
     this.hauls += ((p.tow ? 1 : 0) - this.hauls) * (1 - Math.exp(-8 * dt));
     if (p.tow && this.hauls > 0.004) this.haul(p, p.tow, SOLDIER_SCALE * p.scale);
+    this.idle(p, dt);
     this.place(p);
+  }
+
+  /** How far each habit shows: smoking, talking, asleep. */
+  private readonly idles = [0, 0, 0, 0];
+  private says = 0;
+  /** The burning end of his cigarette, in the world. */
+  readonly ember = new THREE.Vector3();
+
+  /** Bored: a cigarette in the left hand, a word with the other one, or the chin on the chest. */
+  private idle(p: SoldierPose, dt: number): void {
+    const { pos, rot, idles } = this;
+    const [v0, v1, v2, v3, v4] = this.v;
+    const armed = p.hands === 'rifle' && p.aim < 0.5;
+    for (let h = 1; h < 4; h++) idles[h] += ((p.habit === h && armed ? 1 : 0) - idles[h]) * (1 - Math.exp(-4 * dt));
+    this.says += ((p.talking ? 1 : 0) - this.says) * (1 - Math.exp(-6 * dt));
+    const [, smoke, chat, doze] = idles;
+    if (smoke + chat + doze < 0.01) return;
+    const t = this.breath;
+    // Asleep on his feet: the head sinks, and every so often he catches himself.
+    const sink = (t % 6.5) / 6.5;
+    const down = sink < 0.94 ? 0.3 + 0.42 * smooth01(sink * 1.4) : 0.72 - 0.42 * smooth01((sink - 0.94) / 0.06);
+    const bow = doze * down + smoke * 0.12 + chat * (0.05 + 0.07 * this.says * Math.sin(t * 5.1));
+    const turn = chat * 0.12 * Math.sin(t * 1.3) + smoke * 0.2 * Math.sin(t * 0.7);
+    rot[Bone.Head].multiply(this.q[2].setFromEuler(this.e.set(bow, turn, doze * 0.14 + chat * 0.05 * Math.sin(t * 0.9), 'YXZ')));
+    const k = Math.max(smoke, chat * this.says);
+    if (k < 0.01) return;
+    const mouth = v0.set(0.02, 0.05, 0.13).applyQuaternion(rot[Bone.Head]).add(pos[Bone.Head]);
+    const wrist = v1.set(0.23, 1.02, 0.2);
+    if (smoke >= chat) {
+      const up = toMouth(p.habitAge ?? 0);
+      const tip = this.ember.copy(v2.set(0, -0.01, 0.13).applyQuaternion(rot[Bone.Head])).add(mouth);
+      wrist.lerp(mouth.add(v2.set(0.07, -0.07, 0.05)), up);
+      // Between the fingers on the way, between the lips at the end of it.
+      tip.lerp(v2.set(wrist.x - 0.05, wrist.y + 0.06, wrist.z + 0.13), 1 - up);
+      const S = SOLDIER_SCALE * p.scale;
+      const [sin, cos] = [Math.sin(p.heading), Math.cos(p.heading)];
+      tip.set(p.x + S * (tip.x * cos + tip.z * sin), p.y + S * tip.y, p.z + S * (tip.z * cos - tip.x * sin));
+    } else wrist.set(0.2 + 0.06 * Math.sin(t * 3.1), 1.17 + 0.07 * Math.sin(t * 4.3), 0.3 + 0.04 * Math.sin(t * 2.3));
+    const bones = [Bone.ArmL, Bone.ForeL, Bone.HandL];
+    for (const b of bones) {
+      this.was.pos[b].copy(pos[b]);
+      this.was.rot[b].copy(rot[b]);
+    }
+    this.arm(true, wrist, v2.set(0.7, -0.75, -0.2), v3.set(-0.55, 0.75, 0.35).normalize(), v4.set(0, 0.2, 1));
+    for (const b of bones) {
+      pos[b].lerpVectors(this.was.pos[b], v0.copy(pos[b]), k);
+      rot[b].slerpQuaternions(this.was.rot[b], this.q[2].copy(rot[b]), k);
+    }
   }
 
   private last: RopePose = { h: 0, over: 0, way: 1, edge: 1.5, wall: 0.24 };

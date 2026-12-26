@@ -142,6 +142,12 @@ export class CloseSoldiers {
     return this.actors.has(id);
   }
 
+  /** World position of the end of a sculpted soldier's cigarette, or null. */
+  ember(id: number): THREE.Vector3 | null {
+    const e = this.actors.get(id)?.rig.ember;
+    return e && e.y !== 0 ? e : null;
+  }
+
   /** World position of a sculpted soldier's muzzle, or null. */
   muzzle(id: number): THREE.Vector3 | null {
     return this.actors.get(id)?.rig.muzzle ?? null;
@@ -278,6 +284,10 @@ export class CloseSoldiers {
       p.rope = this.roped(id, elev, p.x, p.z);
       p.grip = this.inGrip(id, v.alpha);
       p.tow = this.towing(id, p.x, p.z);
+      const { habits } = this.sim;
+      p.habit = habits.kind[id];
+      p.habitAge = (this.sim.tick - 1 + v.alpha - habits.since[id]) / 20;
+      p.talking = habits.speaking(id);
       p.pitch = 0;
       if (p.hands !== 'rifle') p.aim = 0;
       else if (id === v.controlled) {

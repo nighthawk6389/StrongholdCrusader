@@ -117,6 +117,13 @@ export class Mission implements Controller {
     return this.groups[name] ?? [];
   }
 
+  /** With their duty roster in hand: when they change shifts. */
+  private shiftNote(sim: Sim): MissionStatus['note'] {
+    const left = this.has('schedule') && !this.alarm ? sim.habits.untilShift : null;
+    if (left === null || (sim.tick - sim.habits.shiftSince) / 20 < 12) return left === null ? null : { text: 'They are changing shifts', good: true };
+    return { text: `They change shifts in ${Math.ceil(left)} s`, good: left < 6 };
+  }
+
   /** Bonus goals won, as bits. */
   get stars(): number {
     return this.bonus.reduce((n, b, i) => n | (b === 'won' ? 1 << i : 0), 0);
@@ -146,7 +153,7 @@ export class Mission implements Controller {
       skippable: this.timer !== null && this.timer > 1 && !this.ready && !!this.script.builds && k === 0,
       exposure: sneaking ? (this.alarm ? 1 : Math.min(1, this.exposure)) : null,
       mood: this.alarm ? 'alarm' : this.mood,
-      note: this.note,
+      note: this.note ?? this.shiftNote(sim),
       marker: this.marker,
       bonus: this.info.bonus.map((text, i) => ({ text, state: this.bonus[i] })),
     };
@@ -323,5 +330,6 @@ export class Mission implements Controller {
       sim.service.taken = [...[...this.waiting, ...this.missing].map((v) => v.who), ...this.others];
     }
     this.script.setUp(this, sim);
+    sim.habits.startShifts();
   }
 }

@@ -10,6 +10,7 @@ import { Rng } from './rng';
 import { STRUCTURE_DEFS, footprint, type ResId, type Structure, type StructureKind } from './structures';
 import { Awareness } from './awareness';
 import { Devices } from './devices';
+import { Habits } from './habits';
 import { PLAIN, type Outfit } from './missions/orders';
 import { DRAG_SPEED, Hands } from './hands';
 import { Ropes, type RopeOffer } from './ropes';
@@ -185,6 +186,10 @@ export type SimEvent =
   /** Quiet work without a gun (see Hands): somebody grabbed, down or loose again; a body taken hold of or left; a stone landing. */
   | { type: 'hands'; what: 'grab' | 'down' | 'loose' | 'lift' | 'drop' | 'clink'; unit: number; owner: number; x: number; z: number }
   | { type: 'stone'; unit: number; owner: number; fromX: number; fromY: number; fromZ: number; toX: number; toY: number; toZ: number; flight: number }
+  /** They change shifts: a whistle at (x, z). */
+  | { type: 'shift'; owner: number; x: number; z: number }
+  /** A sentry lights a cigarette, or snores. */
+  | { type: 'habit'; what: 'light' | 'snore'; unit: number; x: number; z: number }
   /** Somebody calls out (seen as a line over their head, heard if they're close). */
   | { type: 'bark'; unit: number; owner: number; text: string; loud: boolean }
   /** A fireteam leader on the radio. */
@@ -250,6 +255,7 @@ export class Sim {
   readonly ropes: Ropes;
   readonly devices: Devices;
   readonly hands: Hands;
+  readonly habits: Habits;
   /** What one side's soldiers wear and carry (campaign missions). */
   outfit: Outfit = { ...PLAIN };
   director: WaveDirector | null = null;
@@ -293,6 +299,7 @@ export class Sim {
     this.ropes = new Ropes(this);
     this.devices = new Devices(this);
     this.hands = new Hands(this);
+    this.habits = new Habits(this);
     this.cellHead = new Int32Array(this.map.width * this.map.height).fill(-1);
     this.cellNext = new Int32Array(this.units.alive.length).fill(-1);
   }
@@ -485,6 +492,7 @@ export class Sim {
     const id = this.units.spawn(kind, owner, x, z, heading);
     this.tactics.onSpawn(id);
     this.awareness.onSpawn(id);
+    this.habits.onSpawn(id);
     this.ropes.onSpawn(id);
     this.devices.onSpawn(id);
     this.hands.onSpawn(id);
@@ -644,6 +652,7 @@ export class Sim {
 
     this.tactics.update();
     this.awareness.update();
+    this.habits.update();
     this.ropes.update();
     this.devices.update();
     this.hands.update();

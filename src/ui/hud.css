@@ -3258,6 +3258,20 @@ kbd {
   color: #fff;
 }
 
+/* Asleep on their feet. */
+.head-mark[data-kind='doze'] {
+  width: 26px;
+  border-radius: 9px;
+  color: #dfe8ff;
+  background: rgba(40, 52, 84, 0.85);
+  animation: doze 1.8s ease-in-out infinite alternate;
+}
+@keyframes doze {
+  from {
+    opacity: 0.45;
+  }
+}
+
 /* An eye that fills up as somebody makes them out. */
 .head-mark[data-kind='eye'],
 .head-mark[data-kind='seen'],

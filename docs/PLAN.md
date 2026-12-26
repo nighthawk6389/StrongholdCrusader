@@ -657,6 +657,11 @@ docs/
     blackout, longshot, turncoat). Rules and storage in `src/game/campaign.ts`, words in `src/game/story.ts`, screens in
     `src/ui/CampaignScreen.tsx`. A mission gets its named soldiers, gear and earlier wins as `CampaignOrders`
     (`src/sim/missions/orders.ts`); without them it is the single mission it always was.
+19. ~~**Guards with more life**~~ Done (`src/sim/habits.ts`). Sentries with nothing to do smoke, talk in pairs and, at
+    night, nod off; every 110 s or so a whistle sends those on the ground to each other's posts. Meanwhile their eyes,
+    reach and ears are dulled (`DULLED`), and a sleeper can be taken from any side. `slack` in `WITS` sets how much of it
+    there is per difficulty. Whoever mans a gun or a lookout (`Post.strict`) does none of it, and any alarm ends it.
+    It runs off the clock and unit numbers, not `sim.rng`, so it never changes how a battle's dice fall.
 
 ---
 

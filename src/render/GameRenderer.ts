@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import type { Sim, SimEvent } from '../sim/sim';
+import { Habit } from '../sim/habits';
+import { breathingOut, drawing, toMouth } from './smoking';
 import { CameraDirector, OtsCameraRig, RtsCameraRig } from './cameras';
 import { getSettings } from '../game/settings';
 import { DayNight } from './daynight';
@@ -441,6 +443,9 @@ export class GameRenderer {
     this.gate.work();
   }
 
+  private readonly puff = new THREE.Vector3();
+  private readonly tip = new THREE.Vector3();
+
   /**
    * Effects that run on their own: burning fuel trenches, smoke from badly damaged buildings,
    * factory chimneys and the hub's cooking fire, dust behind moving vehicles.
@@ -483,9 +488,22 @@ export class GameRenderer {
         p.greySmoke(cx + 0.3, map.heightAt(cx, cz) + 0.5, cz + 0.45, 0.4, 2.5);
       }
     }
-    // Vehicles throw up dust when they drive over sand.
     const u = sim.units;
     const seen = sim.vision.seen[this.team];
+    // Sentries with a cigarette: the glow gives them away.
+    for (let i = 0; i < u.count; i++) {
+      if (sim.habits.kind[i] !== Habit.Smoke || !u.alive[i] || (u.owner[i] !== this.team && seen[i] !== 1)) continue;
+      const age = (sim.tick - sim.habits.since[i]) / 20;
+      const up = toMouth(age);
+      const [sin, cos] = [Math.sin(u.heading[i]), Math.cos(u.heading[i])];
+      const y = map.heightAt(u.x[i], u.z[i]) + u.elev[i];
+      const mouth = this.puff.set(u.x[i] + sin * 0.12, y + 0.94, u.z[i] + cos * 0.12);
+      if (age > 2.4 && breathingOut(age) && chance(16)) p.wisp(mouth.x, mouth.y, mouth.z, sin * 0.35, cos * 0.35, 1);
+      const tip = this.closeUp?.ember(i) ?? this.tip.set(mouth.x + sin * 0.08 + cos * 0.12 * (1 - up), mouth.y - 0.3 * (1 - up), mouth.z + cos * 0.08 - sin * 0.12 * (1 - up));
+      p.ember(tip.x, tip.y, tip.z, age < 0.9 ? 2.4 : drawing(age) ? 1 : 0, Math.min(0.3, Math.max(0.045, 0.0045 * tip.distanceTo(this.camera.position))), dt);
+      if (chance(5)) p.wisp(tip.x, tip.y + 0.03, tip.z, 0, 0, 0.6);
+    }
+    // Vehicles throw up dust when they drive over sand.
     for (let i = 0; i < u.count; i++) {
       if (!u.alive[i] || u.layer[i] !== 0) continue;
       const t = UNIT_TYPES[u.kind[i]];

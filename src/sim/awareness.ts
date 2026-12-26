@@ -27,6 +27,8 @@ export interface Post {
   scan: number;
   /** Other end of the beat for someone who walks one. */
   beat?: { x: number; z: number };
+  /** On a gun or a lookout: no smoking, no sleeping, no changing places. */
+  strict?: boolean;
 }
 
 /** Soldiers dealing with the same threat. */
@@ -387,7 +389,7 @@ export class Awareness {
     const u = this.sim.units;
     if (!this.minds.has(u.owner[i]) || this.level[i] === Alert.Alarmed) return 1;
     if (this.checks.has(i)) return BRISK;
-    if (u.order[i] === Order.Move) return this.posts.has(i) ? BRISK : 1;
+    if (u.order[i] === Order.Move) return !this.posts.has(i) ? 1 : this.level[i] === Alert.Calm ? STROLL : BRISK;
     return u.order[i] === Order.Patrol ? (this.level[i] === Alert.Calm ? STROLL : BRISK) : 1;
   }
 
@@ -575,7 +577,13 @@ export class Awareness {
 
   /** Look slowly from one side to the other; more restlessly when something has happened. */
   private scan(i: number, p: Post): void {
-    const u = this.sim.units;
+    const { units: u, habits } = this.sim;
+    if (habits.kind[i]) {
+      // Not looking round for once: at the other one, or straight ahead.
+      const j = habits.partnerOf(i);
+      u.heading[i] = turnToward(u.heading[i], j >= 0 ? Math.atan2(u.x[j] - u.x[i], u.z[j] - u.z[i]) : p.face, 2.6 * TICK_SEC);
+      return;
+    }
     const wary = this.level[i] > Alert.Calm;
     const t = (this.sim.tick * TICK_SEC) / (wary ? 5 : 9 + (i % 5)) + i * 0.37;
     // Holds each end for a moment rather than swinging like a pendulum.
@@ -585,8 +593,12 @@ export class Awareness {
 
   /** Paused on a beat to look at something? Turns them to it. */
   pausing(i: number): boolean {
-    if (this.sim.tick >= this.lookUntil[i]) return false;
-    const u = this.sim.units;
+    const { units: u, habits } = this.sim;
+    if (this.sim.tick >= this.lookUntil[i]) {
+      const j = habits.partnerOf(i);
+      if (j >= 0) u.heading[i] = turnToward(u.heading[i], Math.atan2(u.x[j] - u.x[i], u.z[j] - u.z[i]), 2.6 * TICK_SEC);
+      return habits.kind[i] !== 0;
+    }
     u.heading[i] = turnToward(u.heading[i], Math.atan2(this.hintX[i] - u.x[i], this.hintZ[i] - u.z[i]), 5 * TICK_SEC);
     return true;
   }

@@ -26,7 +26,7 @@ export function towerPosts(sim: Sim, owner: number, c: Point): Post[] {
   return sim.structures
     .filter((s) => s.owner === owner && (s.kind === 'guntower' || s.kind === 'tower'))
     .sort((a, b) => (a.kind === b.kind ? a.id - b.id : a.kind === 'guntower' ? -1 : 1))
-    .map((s) => ({ ...centre(s), layer: 1, face: outward(c, centre(s).x, centre(s).z), scan: 0.9 }));
+    .map((s) => ({ ...centre(s), layer: 1, face: outward(c, centre(s).x, centre(s).z), scan: 0.9, strict: true }));
 }
 
 /** Places along the walls, evenly spread (`front`: that heading first). */
