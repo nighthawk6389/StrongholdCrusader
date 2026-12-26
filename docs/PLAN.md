@@ -219,7 +219,7 @@ The analog of the original's wall-climbing, hidden assassins.
 
 | Unit | Role |
 |---|---|
-| **SF operator** | NVG, suppressed weapons (no noise ping). **Climbs walls.** Plants C4 on gates, generators and turrets. Stealthed in the dark. |
+| **SF operator** | NVG, suppressed weapons (no noise ping). **Ropes over walls** (`sim/ropes.ts`; others can use the rope, guards cut it). Plants C4 on gates, generators and turrets. Stealthed in the dark. |
 | **Ghillie sniper** | Invisible when stationary and unlit. Thermal optic. |
 | **EW specialist** | Jams sensors, radar, drones and turrets in a radius |
 | **K9 handler** | Detects stealth units and mines |
@@ -306,12 +306,20 @@ they replace the starting riflemen.
 
 #### Missions
 
-`sim/missions.ts`. A mission is a scripted controller inside the simulation, so
+`sim/missions/`, one file each. A mission is a scripted controller inside the simulation, so
 it saves and replays like any battle. It lays out the ground, runs through its
 stages, and emits a `mission` event for each one that says who you are and which
 view it's played in. Night missions stop the clock (`Sim.holdClock`). A stage
 going wrong changes the battle but rarely ends it: lose the operators in
 Blackout and the assault still goes in, with the lights on.
+
+What makes each one its own is on the map rather than in the script.
+`sim/devices.ts` holds everything a soldier can work on: alarm boxes, breakers,
+junctions, drums, cages, tunnels, rigged rock, lamps and cables, trucks, guns
+with nobody at them. The other side uses them as well: somebody who has found you
+runs for the alarm, and somebody has to walk over to put the lights back on.
+Two numbers change what everybody can sense: `sim.haze` (the share of normal
+sight left in blown sand) and `awareness.din` (until when nobody can hear a shot).
 
 
 ### 3.6 Day/night & stealth
@@ -330,7 +338,9 @@ cheating).
 - Each unit has **signatures**: visual (lit or unlit, moving or still, camo),
   thermal and noise.
 - **Detection** is the observer's capability against the target's signature,
-  given the light level and range.
+  given the light level and range. Special forces are the exception: suspicion
+  of them builds up only while they're inside somebody's field of view
+  (`vision.ts`), and light sets how fast.
 - **Noise pings:** unsuppressed fire and explosions reveal the shooter on the
   enemy minimap for a few seconds.
 - **Flares and illumination rounds** light an area for about 30 s.
@@ -340,8 +350,8 @@ Powered and lit buildings with **night shifts** on keep working at a morale
 cost. Solar produces nothing at night.
 
 **Emergent play:**
-- Cut the substation, and lights, turrets and sensors die. SF climb the wall
-  and open the gate for the tanks.
+- Cut the substation, and lights, turrets and sensors die. SF go over the wall
+  on a rope and open the gate for the tanks.
 - Searchlights become sniper priority targets.
 - Defenders answer with dogs, flares and thermals.
 
@@ -585,7 +595,7 @@ docs/
 | **M2** | **Fortifications & combat** ✅ | Wall lines (drag), watchtowers, gatehouses (only your troops pass, rotatable), stairs. Two-layer navigation (ground + wall tops) with a height range bonus and 50% cover. Scrap yard → steel → arms factory (selectable recipes) → armory → barracks recruiting (civilian + weapon + funds). Riflemen, machine gunners (suppression), marksmen, combat engineers (breach charges). Attack orders, building damage and destruction. "Hold the Line": 6 waves with breach-and-raid AI, victory/defeat, start menu. |
 | **M3** | **Skirmish AI v1** ✅ | 1v1 on a mirrored map against **Old Sarge**: a personality-driven build order with automatic rebuilding and resource-aware placement. He builds a blueprint fortress (front wall first, then the full ring with towers, gatehouses and stairs). He manages morale (food capacity, moderate taxes) and trades surplus at a new **Trade Post**. He picks weapons to match his army mix, recruits, garrisons the front wall, defends his base and launches growing assaults with engineers. He sends radio taunts. Easy/Normal/Hard. Against a passive player Normal wins in ~12 min; Hard in ~10. |
 | **M4** | **Night & stealth** ✅ | Per-team detection with the same rules for the AI. By day lookouts see the whole map. At night sight shrinks unless the target is lit, or the observer has night vision. Unseen enemies are hidden and can't be targeted. A sim light grid (floodlight cones you aim, sweeping searchlights, HQ lamps, burning buildings, $15 flares) drives smooth light pools on the ground. A power grid: the HQ plus staffed generators feed lights and sensors, oldest first, shown in a power gauge. Motion sensors catch movers; K9 kennels catch everyone. Unsilenced fire gives the shooter away for 3 s. Night shifts keep work at full speed for a morale cost. SF operators need a night-ops kit from the arms factory: night vision, stealth (harder still to spot when still), silenced rifles, wall climbing and a fast demolition charge. Night-vision optics when you take control of one. Old Sarge builds a night kit (floodlights, a searchlight, a sensor) and fires flares at intruders, and Hold the Line's night waves bring operators. |
-| **M5** | **Direct control, full** ✅ | Aimed fire is a 3D ray from the camera through the crosshair, against body and head hitboxes. Head hits ×2 (×3 through a scope). Walls, rocks and buildings stop rounds by height, so parapets cover bodies but not heads. Magazines and reloads, aim bloom, and a moving penalty. Charges planted by hand; operators climb walls by walking into them; anyone takes stairs both ways. The rest of the selection follows as a squad. **Gun Tower**: a crewed HMG that fires on its own and can be aimed by hand. Searchlights can be swept by hand. **Drone Bay**: recon drones (thermal, fly over walls) and strike drones (dive and explode) on batteries that recharge at the bay. HUD: hit, headshot and kill markers, damage direction, ammo, reload, battery, scope, optional slow motion; phone buttons for every action. Old Sarge builds gun towers and a drone bay and sends strike drones during assaults. |
+| **M5** | **Direct control, full** ✅ | Aimed fire is a 3D ray from the camera through the crosshair, against body and head hitboxes. Head hits ×2 (×3 through a scope). Walls, rocks and buildings stop rounds by height, so parapets cover bodies but not heads. Magazines and reloads, aim bloom, and a moving penalty. Charges planted by hand; operators throw a rope over a wall and climb it hand over hand; anyone takes stairs both ways. The rest of the selection follows as a squad. **Gun Tower**: a crewed HMG that fires on its own and can be aimed by hand. Searchlights can be swept by hand. **Drone Bay**: recon drones (thermal, fly over walls) and strike drones (dive and explode) on batteries that recharge at the bay. HUD: hit, headshot and kill markers, damage direction, ammo, reload, battery, scope, optional slow motion; phone buttons for every action. Old Sarge builds gun towers and a drone bay and sends strike drones during assaults. |
 | **M6a** | **Siege depth** ✅ | Fuel from oil derricks. A Motor Pool builds armored cars, battle tanks and howitzers (crewed by idle civilians). Armor vs armor-piercing damage, splash, and siege guns that knock down walls. Howitzers deploy and lob shells with flight time and scatter. AT specialists. Ground-only flow fields for vehicles. Line-placed minefields (hidden until engineers or dogs find them; engineers defuse them), anti-tank ditches (block everyone, shots pass, engineers fill them), fuel trenches (lit by command, flares or blasts; spread and burn), razor wire (slows infantry, flattened by vehicles). Tank and howitzer direct control. Old Sarge fields armor; Hold the Line's late waves bring a car, tanks and a howitzer. |
 | — | **Playtest round 1** ✅ | Crowds no longer jam (formation slots never collide; stalled units near their goal settle; head-on walkers slide past). Mixed selections split by type. Normal and Hard think faster and attack earlier and harder. Recon drones see through stealth; strike drones hit harder and need no breach kit. Gun towers weaker and pricier; heavy weapons do +75% to them. Darker unlit nights. Flares limited to 3 (+1 a minute). Building upgrades (levels; watchtower → gun tower). Generator workers now stay at their post. |
 | **M6b** | **Variety** ✅ | Four new AI commanders on a data-driven personality system (tempo, armor wants, build order, upgrade priorities): **Jackal** (farm raids, cars, early attacks), **The Engineer** (wire, mines, ditches and fuel trenches outside the walls, lit under the enemy; howitzers and a Breacher), **The Broker** (taxes, trading, PMC hires), **Warden** (gun towers on every wall, searchlights, big garrison, late tank assaults). Four mirrored skirmish maps (Oasis Basin, Dune Sea, Rocky Pass, Oil Fields) with tinted terrain. Commander's Trail: six stages, progress in localStorage, "Next stage" on victory. Contracts Office (instant PMC teams for cash, one a minute). Breacher vehicle: mine plow, fast ditch filling, assault ramps that let infantry over walls. Skirmish setup menu (opponent, map, difficulty); saves remember the match. Fixes: the AI no longer builds against doorways; workers who can't reach a store try another. |
@@ -636,6 +646,8 @@ docs/
     smarter AI sieges.~~ Done.
 15. ~~**Fireteams, recorded movement, names and ranks, leading on foot, missions.**~~ Done. Recorded movement:
     see [ANIMATION.md](ANIMATION.md).
+16. ~~**Enemies that notice, react and search; stealth by line of sight; ropes; guns with their own rate, recoil and
+    sound; things on the map to use; four more missions.**~~ Done.
 
 ---
 

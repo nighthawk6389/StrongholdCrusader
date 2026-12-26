@@ -7,7 +7,7 @@ import motionFile from '../src/render/detail/people.motion.bin?url&inline';
 import { Bone, BONES, GUN_LEFT_HAND, REST, SOLDIER_SCALE } from '../src/render/detail/soldierModel';
 import { actSec, SoldierRig, type SoldierPose } from '../src/render/detail/soldierRig';
 import { Act, Posture } from '../src/sim/units';
-import { DRONE_KINDS, UNIT_TYPES, VEHICLES } from '../src/sim/unitTypes';
+import { UNIT_TYPES } from '../src/sim/unitTypes';
 import { main, type Io } from '../tools/animation/cli';
 import { build, standIn } from '../tools/animation/build';
 import { Source } from '../tools/animation/load';
@@ -133,7 +133,7 @@ describe('motion file', () => {
     expect(speeds).toEqual([...speeds].sort((a, b) => a - b));
     expect(speeds[0]).toBeLessThan(1.6);
     // Nobody on foot is faster than the fastest recording, so nobody's legs have to be sped up for long.
-    const fastest = Math.max(...UNIT_TYPES.filter((_, k) => ![...VEHICLES, ...DRONE_KINDS].includes(k as never)).map((t) => t.speed)) / SOLDIER_SCALE;
+    const fastest = Math.max(...UNIT_TYPES.filter((t) => !t.vehicle && !t.fly).map((t) => t.speed)) / SOLDIER_SCALE;
     expect(speeds[3]).toBeGreaterThan(fastest);
     expect(set.lowwalk.speed).toBeLessThan(set.lowrun.speed);
     for (const n of ['walk', 'jog', 'run', 'sprint', 'lowwalk', 'lowrun'] as const) {

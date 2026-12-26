@@ -32,6 +32,11 @@ const BODY_H = 0.86;
 const HEAD_Y = 0.97;
 const HEAD_R = 0.14;
 const FLYER_R = 0.42;
+/** How long an engineer lets the others clear the way in before going all the same, and from how far off. */
+const WAIT_TICKS = 14 * TICK_RATE;
+const WAIT_RANGE = 14;
+/** How deep into a gateway a round still finds somebody. */
+const GATEWAY = 2.2;
 /** A round passing this close makes a soldier get down. */
 const NEAR_MISS = 1.1;
 /** Body height and head height by posture (standing, kneeling, prone). */
@@ -114,6 +119,9 @@ export class Combat {
   readonly assaultTarget = new Uint8Array(MAX_UNITS);
   /** Ticks before a blocked raider looks for another soft target. */
   private raidCooldown = new Uint16Array(MAX_UNITS);
+  /** Engineers in an assault: for how many ticks they have let the others go first, and who for (unit + 1). */
+  private waited = new Uint16Array(MAX_UNITS);
+  private waitFor = new Uint16Array(MAX_UNITS);
   /** Firing at a target without hurting it (shots blocked by a wall corner, say): who, since when, its health then. */
   private engaged = new Int32Array(MAX_UNITS).fill(-1);
   private engagedAt = new Int32Array(MAX_UNITS);
@@ -524,6 +532,7 @@ export class Combat {
       if (!u.alive[i] || !UNIT_TYPES[u.kind[i]].armed) continue;
       this.assault[i] = 1;
       this.assaultTarget[i] = targetOwner;
+      this.waited[i] = this.waitFor[i] = 0;
       u.order[i] = Order.Assault;
       u.repath[i] = 0;
       u.target[i] = -1;
@@ -582,7 +591,7 @@ export class Combat {
         this.autoFire(i, t, sim.tactics.fight(i, t));
         return;
       }
-    }
+    } else if (this.letOthersGoFirst(i)) return;
 
     // Close to the target HQ: attack it directly.
     if (goal.hq && distToRect(u.x[i], u.z[i], goal.hq) < Math.min(this.rangeOf(i), 6) && this.losToStructure(i, goal.hq)) {
@@ -622,6 +631,40 @@ export class Combat {
     } else if (r === Nav.Arrived || r === Nav.Stuck) {
       u.repath[i] = 0;
     }
+  }
+
+  /**
+   * An engineer with somebody shooting at the way in, and friends about who can deal with them: stays low behind them
+   * until they have, for as long as there's patience.
+   */
+  private letOthersGoFirst(i: number): boolean {
+    const { sim } = this;
+    const u = sim.units;
+    if (UNIT_TYPES[u.kind[i]].vehicle || this.waited[i] >= WAIT_TICKS) return false;
+    if ((sim.tick + i) % 6 === 0) {
+      let foe = -1;
+      let foeD = WAIT_RANGE;
+      let friends = 0;
+      for (let j = 0; j < u.count; j++) {
+        if (!u.alive[j] || j === i) continue;
+        const t = UNIT_TYPES[u.kind[j]];
+        if (!t.armed || t.fly) continue;
+        const d = Math.hypot(u.x[j] - u.x[i], u.z[j] - u.z[i]);
+        if (u.owner[j] === u.owner[i]) {
+          if (d < WAIT_RANGE && this.assault[j] && u.charges[j] === 0) friends++;
+        } else if (d < foeD && u.suppressed[j] <= 0 && sim.vision.isSeen(u.owner[i], j) && this.los(i, j)) {
+          foe = j;
+          foeD = d;
+        }
+      }
+      this.waitFor[i] = foe >= 0 && friends >= 2 ? foe + 1 : 0;
+    }
+    const foe = this.waitFor[i] - 1;
+    if (foe < 0 || !u.alive[foe]) return false;
+    this.waited[i]++;
+    const steady = sim.tactics.fight(i, foe);
+    if (Math.hypot(u.x[foe] - u.x[i], u.z[foe] - u.z[i]) <= this.rangeOf(i)) this.autoFire(i, foe, steady);
+    return true;
   }
 
   /** Nearest ground tile next to a structure that this unit can stand on. */
@@ -689,6 +732,12 @@ export class Combat {
     u.lastShot[i] = sim.tick;
   }
 
+  /** Standing in the passage of this gate: they shoot out of it, so shots come in as well. */
+  private inGateway(j: number, gate: number): boolean {
+    const { units: u, map } = this.sim;
+    return u.layer[j] === 0 && map.structAt[map.idx(Math.floor(u.x[j]), Math.floor(u.z[j]))] === gate;
+  }
+
   /**
    * Hitscan along `yaw`. Rocks stop every shot; at ground level so do structures (but a target
    * standing on a wall top can still be hit). Returns the unit hit, or -1.
@@ -722,6 +771,7 @@ export class Combat {
 
     let maxT = range;
     let block = 0;
+    let gate = 0;
     for (let t = 0.45; t <= range; t += 0.2) {
       const tx = Math.floor(ox + dx * t);
       const tz = Math.floor(oz + dz * t);
@@ -735,6 +785,7 @@ export class Combat {
       if (b === Block.Terrain || (!elevated && (b === Block.Structure || b === Block.Gate))) {
         maxT = t;
         if (b === Block.Structure) block = map.structAt[tile];
+        else if (b === Block.Gate) gate = map.structAt[tile];
         break;
       }
     }
@@ -750,7 +801,7 @@ export class Combat {
       const t = rx * dx + rz * dz;
       if (t <= 0 || t >= hitT) continue;
       const type = UNIT_TYPES[u.kind[j]];
-      const reach = type.fly ? range : u.layer[j] === 1 ? maxT + 1.3 : maxT;
+      const reach = type.fly ? range : u.layer[j] === 1 ? maxT + 1.3 : gate && this.inGateway(j, gate) ? maxT + GATEWAY : maxT;
       if (t >= reach) continue;
       const perp = Math.abs(rx * dz - rz * dx);
       // Drones are small, quick targets.
@@ -865,10 +916,13 @@ export class Combat {
     let hit = -1;
     let hitT = maxT;
     let head = false;
+    const gate = block?.kind === 'gate' ? block.id : 0;
     let whizzed = 0;
     const hl = dx * dx + dz * dz;
     for (let j = 0; j < u.count; j++) {
       if (!u.alive[j] || u.owner[j] === o.owner || j === o.shooter) continue;
+      // (Nobody behind the wall can be hit, whatever has been hit in its gateway.)
+      const far = gate && this.inGateway(j, gate) ? (hit < 0 ? maxT + GATEWAY / Math.hypot(dx, dz) : hitT) : Math.min(hitT, maxT);
       const type = UNIT_TYPES[u.kind[j]];
       const bx = u.x[j];
       const bz = u.z[j];
@@ -876,11 +930,11 @@ export class Combat {
       const rx = bx - ex;
       const rz = bz - ez;
       const along = hl > 1e-6 ? (rx * dx + rz * dz) / hl : 0;
-      if (hl > 1e-6 && (along < o.startT - 1 || along > hitT + 1)) continue;
+      if (hl > 1e-6 && (along < o.startT - 1 || along > far + 1)) continue;
       const by = map.heightAt(bx, bz) + u.elev[j];
       if (type.fly) {
         const th = raySphere(ex, ey, ez, dx, dy, dz, bx, by + 0.15, bz, FLYER_R);
-        if (th >= o.startT && th < hitT) {
+        if (th >= o.startT && th < far) {
           hit = j;
           hitT = th;
           head = false;
@@ -892,14 +946,14 @@ export class Combat {
         if (hl < 1e-6) continue;
         const [vr, vh] = type.hitbox;
         const tc = along;
-        if (tc < o.startT || tc >= hitT + vr) continue;
+        if (tc < o.startT || tc >= far + vr) continue;
         const px = ex + dx * tc - bx;
         const pz = ez + dz * tc - bz;
         const perp2 = px * px + pz * pz;
         if (perp2 > vr * vr) continue;
         const enter = Math.max(o.startT, tc - Math.sqrt(vr * vr - perp2) / Math.sqrt(hl));
         const yy = ey + dy * enter;
-        if (enter >= hitT || yy < by - 0.05 || yy > by + vh) continue;
+        if (enter >= far || yy < by - 0.05 || yy > by + vh) continue;
         hit = j;
         hitT = enter;
         head = false;
@@ -908,14 +962,14 @@ export class Combat {
       const p = u.posture[j];
       const lie = p === Posture.Prone ? PRONE_REACH : 0;
       const th = raySphere(ex, ey, ez, dx, dy, dz, bx + Math.sin(u.heading[j]) * lie, by + HEAD_BY_POSTURE[p], bz + Math.cos(u.heading[j]) * lie, HEAD_R);
-      if (th >= o.startT && th < hitT) {
+      if (th >= o.startT && th < far) {
         hit = j;
         hitT = th;
         head = true;
       }
       if (hl < 1e-6) continue;
       const tc = along;
-      if (tc < o.startT || tc >= hitT) continue;
+      if (tc < o.startT || tc >= far) continue;
       const px = ex + dx * tc - bx;
       const pz = ez + dz * tc - bz;
       const rr = type.radius * 0.85;

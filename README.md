@@ -37,11 +37,16 @@ world (high quality only). `?scale=1` turns off the adaptive resolution. `?seed=
   (Nightshade), Iron Duchess (Duchess Varga, Hard), The Long Siege (The Quartermaster, Hard) and The Fortress
   (Warden, Hard). Win a stage to unlock the next; progress is kept in your browser. Your best soldiers (up to six)
   come along to the next stage.
-- **Missions:** three short battles played partly on foot and partly from above. **Blackout**: slip into a fortress at
-  night as one operator, kill the power, then lead the assault through the dark. **Hold for Relief**: dig in, man the
-  gun tower while three attacks break on your wall, then send the relief column after the enemy guns.
-  **Homecoming**: find a captured officer by drone, break them out on foot, and cover the way home from above. Each
-  has three bonus goals; stars are kept in your browser.
+- **Missions:** seven battles played partly on foot and partly from above, each with something of its own to use and
+  three bonus goals. Stars are kept in your browser.
+  - **Blackout**: over the wall by rope at night, kill the power, then lead the assault through the dark.
+  - **Hold for Relief**: dig in, man the gun tower while three attacks break on your wall, then go for their guns.
+  - **Homecoming**: find a captured officer by drone, break the lock on foot, and cover the way home from above.
+  - **The Long Shot**: three men dressed as one colonel. Tap the telephone line to learn which, then shoot while their
+    own battery drowns it out.
+  - **Turncoat Guns**: free eight prisoners inside a fort, turn its gun towers round and hold it until morning.
+  - **Eye of the Storm**: cross open desert by day between gusts of sand, blind the cameras, blow up a radar.
+  - **Dead Man's Road**: a convoy and two passes. Bring the rock down on one, mine the other.
 - **Skirmish:** a 1v1 against an AI commander of your choice, on a map of your choice. Every commander runs a
   real economy, builds a walled fortress, mans the walls and attacks. Destroy their HQ or kill their Commander,
   and protect yours. Easy, Normal and Hard differ in reaction speed, attack timing and size, and a small
@@ -171,11 +176,26 @@ Fight at night:
     hold up to 3 and get another one every minute (the count is on the Flare button).
 - **Power:** lights and sensors need power. The HQ gives a little; a staffed **Generator** gives 12. The power
   gauge sits next to the resources.
+- **Being seen:** special forces are hidden until somebody looks their way: a soldier, a gun tower or a camera, within
+  their field of view and close enough for the light there is. Standing in a lamp's light makes them easier to make
+  out, but nobody notices without eyes on them. The eye over an operator fills while that happens and empties when they
+  get out of view. Crouching helps, sand in the air helps a lot. Hidden operators hold their fire until you shoot,
+  they're shot at or they're spotted.
 - **Detection:**
   - **Motion sensors** catch anything that moves nearby, lit or not.
   - **K9 kennels** sniff out everyone close by, even operators lying still.
   - Unsilenced gunfire gives the shooter away for a few seconds.
 - **Night vision:** take control of an SF Operator or a Marksman at night to see through their optics.
+
+Enemy soldiers have jobs: they man walls and gates, walk rounds and watch from cover. Shoot at one and those nearby take
+cover, call out, and go looking for you where they think the shot came from.
+
+Things to use, on foot (**Space** or the prompt) or by sending soldiers (right-click or tap; twice to shoot at it instead):
+- **Alarm boxes**: a guard who finds you runs for one. Stop them, or cut the box first.
+- **Breakers** put a base's lights out until somebody walks over to put them on. Lamps and cameras can be shot out too.
+- **Fuel drums** burn and set each other off: a fuse, or one round.
+- **Tunnels**, **cages**, **telephone junctions**, **rigged rock faces**, trucks standing still, and any enemy gun tower
+  or mortar pit with nobody left at it.
 
 Upgrades: select a building and press **⬆** to improve it (a gold chevron marks each level).
 - Housing → Apartment block (+6 housing). Depots, ration stores and the armory store 80% more.

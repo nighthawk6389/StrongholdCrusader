@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { TICK_RATE } from '../src/sim/clock';
-import { createScenario, ENEMY } from '../src/sim/scenario';
-import type { Sim } from '../src/sim/sim';
+import { GameMap, Tile } from '../src/sim/map';
+import { createScenario, ENEMY, PLAYER } from '../src/sim/scenario';
+import { Sim } from '../src/sim/sim';
 import { UNIT_TYPES, UnitKind } from '../src/sim/unitTypes';
 import { Order } from '../src/sim/units';
 
@@ -50,5 +51,44 @@ describe('soldiers with nothing to do hold sensible positions', () => {
     console.log({ idle, posted, covered, clumped });
     expect(posted / idle).toBeGreaterThan(0.8);
     expect(clumped / idle).toBeLessThan(0.1);
+  });
+
+  it('standing in your own gateway to shoot out of it, you can be shot; behind the wall you cannot', () => {
+    const map = new GameMap(40, 40, 1);
+    map.tiles.fill(Tile.Sand);
+    const sim = new Sim({ map, seed: 7, startSec: 100 });
+    sim.economy.player(PLAYER);
+    sim.economy.player(ENEMY);
+    const u = sim.units;
+    const gate = sim.placeStructure('gate', ENEMY, 19, 20, 0)!;
+    for (let x = 0; x < 40; x++) if (x < gate.tx || x >= gate.tx + gate.w) sim.placeStructure('wall', ENEMY, x, 20);
+    const x = gate.tx + gate.w / 2;
+    const within = sim.spawnUnit(UnitKind.Rifleman, ENEMY, x, 20.5);
+    const behind = sim.spawnUnit(UnitKind.Rifleman, ENEMY, x, 23.5);
+    const man = sim.spawnUnit(UnitKind.Rifleman, PLAYER, x, 12.5);
+    const by = (yaw: number): number => sim.combat.fire(man, yaw, 20, 5, false, 0);
+    expect(by(0)).toBe(within);
+    // By hand as well.
+    const hp = u.hp[within];
+    for (let k = 0; k < 6; k++) {
+      sim.enqueue({ type: 'control', owner: PLAYER, id: man, mx: 0, mz: 0, yaw: 0, fire: true, aim: true, pitch: 0, ex: x, ey: map.heightAt(x, 12.5) + 0.7, ez: 12.5 });
+      sim.step();
+    }
+    expect(u.hp[within]).toBeLessThan(hp);
+    sim.combat.damageUnit(within, 1e6, -1);
+    expect(u.isAlive(behind)).toBe(true);
+    expect(by(0)).toBe(-1);
+  });
+
+  it('engineers in an assault let the others deal with the guards at the gate first', () => {
+    const { sim } = createScenario('tutorial');
+    const u = sim.units;
+    const men = [...Array(u.count).keys()].filter((i) => u.alive[i] && u.owner[i] === PLAYER && UNIT_TYPES[u.kind[i]].armed && u.kind[i] !== UnitKind.Commander);
+    const engineers = men.filter((i) => u.kind[i] === UnitKind.Engineer);
+    const guards = soldiers(sim);
+    sim.enqueue({ type: 'assault', owner: PLAYER, ids: men, target: ENEMY });
+    for (let t = 0; t < 60 * TICK_RATE && guards.some((g) => u.isAlive(g)); t++) sim.step();
+    expect(guards.filter((g) => u.isAlive(g))).toHaveLength(0);
+    expect(engineers.filter((e) => u.isAlive(e) && u.owner[e] === PLAYER && u.kind[e] === UnitKind.Engineer).length).toBeGreaterThanOrEqual(1);
   });
 });

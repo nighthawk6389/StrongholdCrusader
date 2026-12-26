@@ -187,6 +187,8 @@ function createTutorial(seed: number): Scenario {
   sim.placeStructure('house', ENEMY, E.x + 2, E.z + 3);
   buildWalledBase(sim, ENEMY, E.x, E.z, 6, ['west']);
   sim.placeStructure('floodlight', ENEMY, E.x - 4, E.z - 3, -Math.PI / 2);
+  // One engineer's charges are enough for its old gate.
+  for (const s of sim.structures) if (s.kind === 'gate' && s.owner === ENEMY) s.hp = 1000;
   const guards = [0, 1, 2].map((i) => sim.spawnUnit(UnitKind.Rifleman, ENEMY, E.x - 3 + (i % 2) * 1.2, E.z - 3.5 + Math.floor(i / 2) * 7, -Math.PI / 2));
   // Two at the gate, one by the HQ.
   manPosts(sim, guards, [...gatePosts(sim, ENEMY, E, -Math.PI / 2).slice(0, 2), ...doorPosts(sim, ENEMY)]);
