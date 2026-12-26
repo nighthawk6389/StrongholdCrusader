@@ -10,6 +10,7 @@ interface Point {
   z: number;
 }
 
+const apart = (a: Point, b: Point): number => Math.sqrt((a.x - b.x) ** 2 + (a.z - b.z) ** 2);
 const centre = (s: Structure): Point => ({ x: s.tx + s.w / 2, z: s.tz + s.h / 2 });
 
 /** Straight out from the middle of the base through whichever side (x, z) is on. */
@@ -120,19 +121,18 @@ export function forwardPosts(sim: Sim, owner: number, c: Point, face: number, n:
     }
   }
   spots.sort((a, b) => b.score - a.score || a.x - b.x || a.z - b.z);
-  const team: { x: number; z: number }[] = [];
+  // How near each spot is to one already taken, and how much it crowds the other teams.
+  const near = new Float64Array(spots.length).fill(99);
+  const crowd = new Float64Array(spots.length);
+  let team: Point | null = null;
   for (let k = 0; k < n; k++) {
     const lead = k % 4 === 0;
     let best = -1;
     let bestScore = -Infinity;
     for (let q = 0; q < spots.length; q++) {
+      if (near[q] < 1.5) continue;
       const p = spots[q];
-      let near = 99;
-      for (const o of out) near = Math.min(near, Math.hypot(o.x - p.x, o.z - p.z));
-      if (near < 1.5) continue;
-      let v = p.score;
-      if (lead) for (const o of team) v -= Math.max(0, 6 - Math.hypot(o.x - p.x, o.z - p.z));
-      else v -= Math.max(0, Math.hypot(team[team.length - 1].x - p.x, team[team.length - 1].z - p.z) - 2.2) * 1.2;
+      const v = p.score - (lead ? crowd[q] : Math.max(0, apart(team!, p) - 2.2) * 1.2);
       if (v > bestScore) {
         bestScore = v;
         best = q;
@@ -140,7 +140,12 @@ export function forwardPosts(sim: Sim, owner: number, c: Point, face: number, n:
     }
     if (best < 0) break;
     const p = spots[best];
-    if (lead) team.push(p);
+    if (lead) team = p;
+    for (let q = 0; q < spots.length; q++) {
+      const d = apart(p, spots[q]);
+      if (d < near[q]) near[q] = d;
+      if (lead && d < 6) crowd[q] += 6 - d;
+    }
     out.push({ x: p.x, z: p.z, layer: 0, face: face + Math.max(-0.7, Math.min(0.7, p.side * -0.06)), scan: 0.6 });
   }
   return out;

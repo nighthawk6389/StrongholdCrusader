@@ -47,11 +47,11 @@ describe('fortifications: wall tops, stairs and gates', () => {
     const mine = buildFlowField(sim.map, { goal, goalLayer: 0, team: PLAYER, breach: false });
     const theirs = buildFlowField(sim.map, { goal, goalLayer: 0, team: ENEMY, breach: false });
     const start = sim.map.idx(23, 10);
-    expect(mine.dir[start]).toBeGreaterThanOrEqual(0);
-    expect(theirs.dir[start]).toBe(UNREACHABLE);
+    expect(mine.dirAt(start)).toBeGreaterThanOrEqual(0);
+    expect(theirs.dirAt(start)).toBe(UNREACHABLE);
     // Attackers in breach mode route through the wall line at a cost.
     const breach = buildFlowField(sim.map, { goal, goalLayer: 0, team: ENEMY, breach: true });
-    expect(breach.dir[start]).toBeGreaterThanOrEqual(0);
+    expect(breach.dirAt(start)).toBeGreaterThanOrEqual(0);
   });
 
   it('wall lines cost concrete per tile and become walkable decks', () => {

@@ -1052,7 +1052,7 @@ export class Tactics {
     const map = this.sim.map;
     if (u.field[i] < 0) return Infinity;
     const f = this.sim.flow.get(FlowFieldCache.decode(map, u.field[i]));
-    return f.dist[u.layer[i] * map.width * map.height + Math.floor(u.z[i]) * map.width + Math.floor(u.x[i])];
+    return f.distAt(u.layer[i] * map.width * map.height + Math.floor(u.z[i]) * map.width + Math.floor(u.x[i]));
   }
 
   /** On the way somewhere under an order a squad can carry out tactically. */
@@ -1224,8 +1224,8 @@ export class Tactics {
     let bz = tz;
     for (let k = 0; k < 64; k++) {
       const tile = tz * map.width + tx;
-      if (f.dist[tile] <= rem) break;
-      const d = f.dir[tile];
+      if (f.distAt(tile) <= rem) break;
+      const d = f.dirAt(tile);
       if (d > 7) return false;
       if (d < 0) break;
       tx += DIR_X[d];
@@ -1315,13 +1315,13 @@ export class Tactics {
           const tz = tz0 + dz;
           if (!map.walkable(tx, tz, 0, u.owner[i])) continue;
           const tile = tz * w + tx;
-          if (Math.abs(f.dist[tile] - goal) > 5 || !this.free(tile, i) || this.narrow(tx, tz)) continue;
+          if (Math.abs(f.distAt(tile) - goal) > 5 || !this.free(tile, i) || this.narrow(tx, tz)) continue;
           const px = tx + 0.5;
           const pz = tz + 0.5;
           const c = threat ? this.cover.from(px, pz, t.ex, t.ez) : this.cover.against(px, pz, fx, fz);
           // Straight behind a wall is safe but blind; a corner lets you shoot past it.
           const worth = threat && c > 0.9 ? 0.75 : c;
-          const score = worth * 2.6 - Math.hypot(px - cx, pz - cz) * 0.7 - Math.max(0, f.dist[tile] - goal) * 0.15;
+          const score = worth * 2.6 - Math.hypot(px - cx, pz - cz) * 0.7 - Math.max(0, f.distAt(tile) - goal) * 0.15;
           if (score > bestScore) {
             bestScore = score;
             best = tile;

@@ -569,7 +569,7 @@ export class Sim {
       const tz = Math.floor(z);
       if (!map.inBounds(tx, tz)) return Nav.Unreachable;
       const tile = map.idx(tx, tz);
-      const d = field.dir[layer * map.width * map.height + tile];
+      const d = field.dirAt(layer * map.width * map.height + tile);
       if (d === SWITCH_LAYER) {
         u.layer[i] = 1 - layer;
         return Nav.Moving;

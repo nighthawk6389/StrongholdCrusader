@@ -114,8 +114,7 @@ export function planBreaches(
   if (!hq) return [];
   const field = homeField(sim, owner, home.x, home.z);
   if (!field) return [];
-  const dist = field.dist;
-  const reach = (tx: number, tz: number): number => (map.inBounds(tx, tz) ? dist[map.idx(tx, tz)] : Infinity);
+  const reach = (tx: number, tz: number): number => (map.inBounds(tx, tz) ? field.distAt(map.idx(tx, tz)) : Infinity);
   const cx = hq.tx + hq.w / 2;
   const cz = hq.tz + hq.h / 2;
   // Already a way in on foot: no breach needed.

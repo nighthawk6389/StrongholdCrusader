@@ -243,15 +243,17 @@ export class Combat {
     const skip = this.sim.tick < this.ignoredUntil[i] ? this.ignored[i] : -1;
     // Special forces pick a man each, so the first volley counts.
     const taken = this.sim.awareness.sneaky(i) ? this.targetsNear(i) : null;
+    const [x, z, owner] = [u.x[i], u.z[i], u.owner[i]];
+    const ap = UNIT_TYPES[u.kind[i]].ap && UNIT_TYPES[u.kind[i]].infantryMul < 1;
     for (let j = 0; j < u.count; j++) {
-      if (!u.alive[j] || u.owner[j] === u.owner[i] || !seen[j] || j === skip) continue;
-      const dx = u.x[j] - u.x[i];
-      const dz = u.z[j] - u.z[i];
+      if (!seen[j] || !u.alive[j] || u.owner[j] === owner || j === skip) continue;
+      const dx = u.x[j] - x;
+      const dz = u.z[j] - z;
+      if (dx > range || dx < -range || dz > range || dz < -range) continue;
       const d = Math.hypot(dx, dz);
       if (d > range) continue;
       // Prefer soldiers over civilians.
       const tj = UNIT_TYPES[u.kind[j]];
-      const ap = UNIT_TYPES[u.kind[i]].ap && UNIT_TYPES[u.kind[i]].infantryMul < 1;
       const score = d * (tj.armed ? 1 : 1.4) * (ap ? (tj.vehicle ? 0.3 : 1.6) : 1) + (taken?.has(j) ? 8 : 0);
       if (score < bestScore && this.los(i, j)) {
         bestScore = score;

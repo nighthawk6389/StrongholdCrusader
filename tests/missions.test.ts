@@ -3,10 +3,10 @@ import { setupFromParams, setupQuery, sameMatch } from '../src/game/setup';
 import { missionSetup, nextMission, starCount } from '../src/game/missionProgress';
 import { MISSION_KEYS, type Mission, type MissionKey } from '../src/sim/missions';
 import { loadSim, saveSim } from '../src/sim/save';
-import { createScenario } from '../src/sim/scenario';
+import { createScenario, type GameMode, type MatchOptions } from '../src/sim/scenario';
 import type { Sim, SimEvent } from '../src/sim/sim';
 import type { Structure } from '../src/sim/structures';
-import { UnitKind } from '../src/sim/unitTypes';
+import { UNIT_TYPES, UnitKind } from '../src/sim/unitTypes';
 
 const PLAYER = 1;
 const ENEMY = 2;
@@ -530,5 +530,21 @@ describe('missions', () => {
     expect(nextMission('homecoming')).toBe('storm');
     expect(nextMission('turncoat')).toBeNull();
     expect(starCount(0b101)).toBe(2);
+  });
+});
+
+describe('setting out', () => {
+  const starts: [GameMode, MatchOptions][] = [...MISSION_KEYS.map((mission) => ['mission', { mission }] as [GameMode, MatchOptions]), ['tutorial', {}], ['hold', {}], ['skirmish', {}]];
+  it.each(starts)('nobody starts inside something: %s %o', (mode, opts) => {
+    for (const difficulty of ['easy', 'normal', 'hard'] as const) {
+      const { sim } = createScenario(mode, 3, difficulty, opts);
+      const u = sim.units;
+      sim.step();
+      for (let i = 0; i < u.count; i++) {
+        if (!u.alive[i] || UNIT_TYPES[u.kind[i]].fly) continue;
+        const [x, z] = [Math.floor(u.x[i]), Math.floor(u.z[i])];
+        expect(sim.map.walkable(x, z, u.layer[i], u.owner[i]), `${difficulty}: ${UNIT_TYPES[u.kind[i]].name} of side ${u.owner[i]} at ${x},${z} in ${sim.structureAt(x, z)?.kind}`).toBe(true);
+      }
+    }
   });
 });

@@ -170,7 +170,10 @@ export class Awareness {
     const u = this.sim.units;
     for (let j = 0; j < u.count; j++) {
       if (u.alive[j] && u.owner[j] === owner) {
-        const d = Math.hypot(u.x[j] - x, u.z[j] - z);
+        const dx = u.x[j] - x;
+        const dz = u.z[j] - z;
+        if (Math.abs(dx) >= r || Math.abs(dz) >= r) continue;
+        const d = Math.hypot(dx, dz);
         if (d < r) this.alarm(j, ex, ez, 2 + Math.round(d * 0.7) + ((j * 7) % 5));
       }
     }
@@ -181,6 +184,11 @@ export class Awareness {
     const u = this.sim.units;
     if (watcher >= 0) this.bark(watcher, ['Contact!', 'There! Enemy!', 'Intruder!'], true);
     this.shout(owner, x, z, u.x[j], u.z[j], 14);
+  }
+
+  /** Alarmed, and with fresh news of it: hearing it again wouldn't change anything. */
+  private engrossed(i: number): boolean {
+    return this.level[i] === Alert.Alarmed && this.sim.tick <= this.until[i] - ALARM_TICKS + 2 * TICK_RATE;
   }
 
   /** Somebody fired. */
@@ -204,7 +212,7 @@ export class Awareness {
       const d = Math.hypot(dx, dz);
       if (d > r) continue;
       if (silenced) this.curious(j, x, z);
-      else if (this.level[j] < Alert.Alarmed || tick > this.until[j] - ALARM_TICKS + 2 * TICK_RATE) {
+      else if (!this.engrossed(j)) {
         const [ex, ez] = this.guess(x, z, d * 0.12);
         this.alarm(j, ex, ez, 3 + Math.round(d * 0.4) + ((j * 7) % 5));
       }
@@ -249,16 +257,21 @@ export class Awareness {
     const { tick } = this.sim;
     this.bodies.push({ x: u.x[j], z: u.z[j], owner: u.owner[j], at: tick });
     if (this.bodies.length > 40) this.bodies.shift();
-    // Whoever saw them go down knows roughly where it came from.
+    // Whoever saw them go down knows roughly where it came from, and says so unless they're in the thick of it already.
+    const calling: number[] = [];
     for (let i = 0; i < u.count; i++) {
       if (!u.alive[i] || u.owner[i] !== u.owner[j]) continue;
-      const d = Math.hypot(u.x[i] - u.x[j], u.z[i] - u.z[j]);
+      const dx = u.x[i] - u.x[j];
+      const dz = u.z[i] - u.z[j];
+      if (Math.abs(dx) > 10 || Math.abs(dz) > 10) continue;
+      const d = Math.hypot(dx, dz);
       if (d > 10 || (d > 3.5 && !this.sim.vision.lookingAt(i, u.x[j], u.z[j]))) continue;
       const [ex, ez] = known ? this.whence(u.x[j], u.z[j], x, z) : [u.x[j], u.z[j]];
+      if (!this.engrossed(i)) calling.push(i, ex, ez);
       if (this.level[i] < Alert.Alarmed) this.bark(i, ['Man down!', 'They got him! Get down!', 'Sniper!'].slice(known ? 0 : 1), true);
       this.alarm(i, ex, ez, 3 + ((i * 7) % 6));
-      this.shout(u.owner[i], u.x[i], u.z[i], ex, ez);
     }
+    for (let k = 0; k < calling.length; k += 3) this.shout(u.owner[j], u.x[calling[k]], u.z[calling[k]], calling[k + 1], calling[k + 2]);
   }
 
   /** Roughly there: `off` tiles out at most. */

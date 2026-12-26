@@ -3,7 +3,7 @@ import { CYCLE_SEC, cycleInfo, formatHour, TICK_RATE } from '../src/sim/clock';
 import { AT_GOAL, buildFlowField, UNREACHABLE } from '../src/sim/flowfield';
 import { Block, GameMap, generateDesertMap, Tile } from '../src/sim/map';
 import { Rng } from '../src/sim/rng';
-import { createM0Scenario, ENEMY, PLAYER } from '../src/sim/scenario';
+import { createM0Scenario, createScenario, ENEMY, PLAYER } from '../src/sim/scenario';
 import { Sim } from '../src/sim/sim';
 import { UnitKind } from '../src/sim/unitTypes';
 import { Order } from '../src/sim/units';
@@ -52,12 +52,12 @@ describe('flow field', () => {
     for (let z = 0; z < 16; z++) if (z !== 14) m.setBlocked(8, z, Block.Structure);
     const goal = m.idx(12, 2);
     const f = buildFlowField(m, { goal: goal, goalLayer: 0, team: 1, breach: false });
-    expect(f.dir[goal]).toBe(AT_GOAL);
+    expect(f.dirAt(goal)).toBe(AT_GOAL);
     const start = m.idx(3, 2);
-    expect(f.dir[start]).toBeGreaterThanOrEqual(0);
+    expect(f.dirAt(start)).toBeGreaterThanOrEqual(0);
     // Path length must go via the gap: way longer than the straight-line 9 tiles.
-    expect(f.dist[start]).toBeGreaterThan(20);
-    expect(f.dir[m.idx(8, 5)]).toBe(UNREACHABLE); // the wall itself
+    expect(f.distAt(start)).toBeGreaterThan(20);
+    expect(f.dirAt(m.idx(8, 5))).toBe(UNREACHABLE); // the wall itself
   });
 
   it('marks enclosed areas unreachable', () => {
@@ -69,7 +69,7 @@ describe('flow field', () => {
       m.setBlocked(8, i, Block.Structure);
     }
     const f = buildFlowField(m, { goal: m.idx(1, 1), goalLayer: 0, team: 1, breach: false });
-    expect(f.dir[m.idx(6, 6)]).toBe(UNREACHABLE);
+    expect(f.dirAt(m.idx(6, 6))).toBe(UNREACHABLE);
   });
 
   it('never cuts corners diagonally', () => {
@@ -78,7 +78,25 @@ describe('flow field', () => {
     m.setBlocked(3, 4, Block.Structure);
     const f = buildFlowField(m, { goal: m.idx(4, 4), goalLayer: 0, team: 1, breach: false });
     // From (3,3) the diagonal to (4,4) squeezes between two blocked tiles; must not be taken.
-    expect(f.dist[m.idx(3, 3)]).toBeGreaterThan(Math.SQRT2 + 0.01);
+    expect(f.distAt(m.idx(3, 3))).toBeGreaterThan(Math.SQRT2 + 0.01);
+  });
+
+  it('gives the same way whoever asks first, near or far', () => {
+    const { sim } = createScenario('skirmish', 5);
+    const map = sim.map;
+    const n = 2 * map.width * map.height;
+    const hq = sim.economy.hqOf(1)!;
+    for (const breach of [false, true]) {
+      const spec = { goal: map.idx(Math.floor(hq.doorX), Math.floor(hq.doorZ)), goalLayer: 0, team: 1, breach, climb: breach };
+      const [near, far] = [buildFlowField(map, spec), buildFlowField(map, spec)];
+      const differ: number[] = [];
+      const ways = new Int8Array(n);
+      const dists = new Float32Array(n);
+      for (let k = 0; k < n; k++) [ways[k], dists[k]] = [near.dirAt(k), near.distAt(k)];
+      for (let k = n - 1; k >= 0; k--) if (far.distAt(k) !== dists[k] || far.dirAt(k) !== ways[k]) differ.push(k);
+      expect(differ).toEqual([]);
+      expect(dists.filter((d) => d < Infinity).length).toBeGreaterThan(5000);
+    }
   });
 });
 

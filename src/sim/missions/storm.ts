@@ -121,7 +121,7 @@ export const storm: MissionScript = {
       'garrison',
       ENEMY,
       [[UnitKind.Rifleman, m.many(6)]],
-      [...gatePosts(sim, ENEMY, E, EAST).slice(0, 2), place(0.8, -3.2, 0, 1.2), place(2.5, 4.5, Math.PI, 0.9), ...doorPosts(sim, ENEMY).slice(0, 1), place(-3.5, 0.5, EAST, 1), place(4.5, R + 2, 0, 1), place(5.5, 1.5, Math.PI)],
+      [...gatePosts(sim, ENEMY, E, EAST).slice(0, 2), place(0.4, -2.3, 0, 1.2), place(2.5, 4.5, Math.PI, 0.9), ...doorPosts(sim, ENEMY).slice(0, 1), place(-3.5, 0.5, EAST, 1), place(4.5, R + 2, 0, 1), place(5.5, 1.5, Math.PI)],
     );
     m.patrol(sim, 'garrison', UnitKind.Rifleman, { x: E.x - 14, z: E.z - 12 }, { x: E.x - 14, z: E.z + 11 });
     m.patrol(sim, 'garrison', UnitKind.Rifleman, { x: E.x - 4, z: E.z + 13 }, { x: E.x + 11, z: E.z + 13 });

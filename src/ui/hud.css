@@ -1462,7 +1462,7 @@ kbd {
   }
   .comms.in-control {
     /* Beside the panel of whoever you're controlling. */
-    max-width: calc(34vw - 8px);
+    max-width: calc(32vw - 12px);
   }
   .taunt-text {
     font-size: 12.5px;
