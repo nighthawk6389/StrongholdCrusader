@@ -14,6 +14,9 @@ const MUZZLE_Y = 0.76;
 const DECK_COVER = 0.5;
 /** Aim-error multiplier when shooting up at troops behind battlements. */
 const DECK_SPREAD = 1.6;
+/** Silenced fire at somebody who doesn't know you're there: damage multiplier for squadmates, and for your own aimed shots. */
+const AMBUSH_AUTO = 5.6;
+const AMBUSH_AIMED = 3.5;
 /** Raiders that fail to reach a target wait this long before picking another. */
 const RAID_COOLDOWN = 300;
 /** How far wave troops will wander to raid soft buildings when walls stop them. */
@@ -169,7 +172,7 @@ export class Combat {
           this.doAttackMove(i);
           break;
         default:
-          if (u.stance[i] !== STANCE_HOLD_FIRE) this.autoEngage(i, (u.order[i] === Order.Move && !sim.tactics.steady(i)) || u.order[i] === Order.Follow);
+          if (u.stance[i] !== STANCE_HOLD_FIRE && !sim.awareness.holding(i)) this.autoEngage(i, (u.order[i] === Order.Move && !sim.tactics.steady(i)) || u.order[i] === Order.Follow);
       }
     }
     this.updateTurrets();
@@ -220,6 +223,8 @@ export class Combat {
     let bestScore = Infinity;
     const seen = this.sim.vision.seen[u.owner[i]];
     const skip = this.sim.tick < this.ignoredUntil[i] ? this.ignored[i] : -1;
+    // Special forces pick a man each, so the first volley counts.
+    const taken = this.sim.awareness.sneaky(i) ? this.targetsNear(i) : null;
     for (let j = 0; j < u.count; j++) {
       if (!u.alive[j] || u.owner[j] === u.owner[i] || !seen[j] || j === skip) continue;
       const dx = u.x[j] - u.x[i];
@@ -229,13 +234,23 @@ export class Combat {
       // Prefer soldiers over civilians.
       const tj = UNIT_TYPES[u.kind[j]];
       const ap = UNIT_TYPES[u.kind[i]].ap && UNIT_TYPES[u.kind[i]].infantryMul < 1;
-      const score = d * (tj.armed ? 1 : 1.4) * (ap ? (tj.vehicle ? 0.3 : 1.6) : 1);
+      const score = d * (tj.armed ? 1 : 1.4) * (ap ? (tj.vehicle ? 0.3 : 1.6) : 1) + (taken?.has(j) ? 8 : 0);
       if (score < bestScore && this.los(i, j)) {
         bestScore = score;
         best = j;
       }
     }
     return best;
+  }
+
+  /** Who the friends around soldier i are already aiming at. */
+  private targetsNear(i: number): Set<number> {
+    const u = this.sim.units;
+    const out = new Set<number>();
+    for (let k = 0; k < u.count; k++) {
+      if (k !== i && u.alive[k] && u.owner[k] === u.owner[i] && u.target[k] >= 0 && Math.hypot(u.x[k] - u.x[i], u.z[k] - u.z[i]) < 12) out.add(u.target[k]);
+    }
+    return out;
   }
 
   /** Line of sight. Rocks always block; at ground level, structures block too. */
@@ -304,6 +319,14 @@ export class Combat {
     this.autoFire(i, t, moving);
   }
 
+  /** Unsilenced gunfire gives the shooter's position away, and people come to see what it is. */
+  private bang(shooter: number, owner: number, x: number, z: number): void {
+    const { sim } = this;
+    const silenced = shooter >= 0 && UNIT_TYPES[sim.units.kind[shooter]].silenced;
+    if (shooter >= 0 && !silenced) sim.vision.reveal[shooter] = NOISE_SEC;
+    sim.awareness.shot(shooter, owner, x, z, silenced);
+  }
+
   private autoFire(i: number, t: number, moving: boolean): void {
     const u = this.sim.units;
     if (u.cooldown[i] > 0 || u.reload[i] > 0) return;
@@ -318,8 +341,10 @@ export class Combat {
     const sup = u.suppressed[i] > 0;
     const upAtDeck = u.layer[t] === 1 && u.layer[i] === 0 ? DECK_SPREAD : 1;
     const spread = (type.spread * (0.6 + (0.8 * dist) / range) + (moving ? 0.08 : 0)) * (sup ? 2 : 1) * upAtDeck * tactics.aim(i) * this.sim.service.steady(i);
-    const yaw = Math.atan2(u.x[t] - u.x[i], u.z[t] - u.z[i]) + (this.sim.rng.next() - 0.5) * 2 * spread;
-    const hit = this.fire(i, yaw, range + 2, type.autoDamage, false, 0);
+    // Somebody who has no idea is an easy target.
+    const sly = type.silenced && this.sim.awareness.unaware(t, i);
+    const yaw = Math.atan2(u.x[t] - u.x[i], u.z[t] - u.z[i]) + (this.sim.rng.next() - 0.5) * 2 * spread * (sly ? 0.25 : 1);
+    const hit = this.fire(i, yaw, range + 2, type.autoDamage * (sly ? AMBUSH_AUTO : 1), false, 0);
     // Suppressive fire pins the intended target even on a near miss.
     const suppress = type.suppress || (tactics.suppressing(i) ? 0.6 : 0);
     if (suppress > 0) {
@@ -345,13 +370,15 @@ export class Combat {
       this.autoFire(i, t, sim.tactics.fight(i, t));
       return;
     }
-    if (u.repath[i] === 0) {
+    // Out of sight: go to where they were last seen, and leave it there if they've gone.
+    const known = sim.vision.isSeen(u.owner[i], t);
+    if (u.repath[i] === 0 && (known || u.field[i] < 0)) {
       const layer = u.layer[i] === 1 && u.layer[t] === 1 ? 1 : 0;
       sim.setDestination(i, u.x[t], u.z[t], layer);
       u.repath[i] = 20;
     }
     const r = sim.tactics.travel(i);
-    if (r === Nav.Unreachable) {
+    if (r === Nav.Unreachable || (!known && r !== Nav.Moving)) {
       u.order[i] = Order.Idle;
       u.target[i] = -1;
     }
@@ -408,7 +435,7 @@ export class Combat {
         const hx = Math.min(Math.max(u.x[i], s.tx + 0.2), s.tx + s.w - 0.2);
         const hz = Math.min(Math.max(u.z[i], s.tz + 0.2), s.tz + s.h - 0.2);
         this.shotAt(i, hx, hz, 0.8);
-        if (!type.silenced) sim.vision.reveal[i] = NOISE_SEC;
+        this.bang(i, u.owner[i], u.x[i], u.z[i]);
         if (type.splash > 0) sim.emit({ type: 'explosion', x: hx, z: hz, owner: u.owner[i] });
         sim.damageStructure(s, type.structDamage, type.siege);
         u.cooldown[i] = type.autoCooldown + sim.rng.int(type.autoJitter + 1);
@@ -500,6 +527,10 @@ export class Combat {
         this.autoFire(i, t, sim.tactics.fight(i, t));
         return;
       }
+    }
+    if (u.order[i] === Order.Patrol && sim.awareness.pausing(i)) {
+      u.vx[i] = u.vz[i] = 0;
+      return;
     }
     const r = sim.tactics.travel(i);
     if (r === Nav.Moving) return;
@@ -610,6 +641,7 @@ export class Combat {
     const bx = Math.min(Math.max(u.x[i], s.tx + 0.3), s.tx + s.w - 0.3);
     const bz = Math.min(Math.max(u.z[i], s.tz + 0.3), s.tz + s.h - 0.3);
     sim.emit({ type: 'explosion', x: bx, z: bz, owner: u.owner[i] });
+    this.bang(-1, u.owner[i], bx, bz);
     for (let j = 0; j < u.count; j++) {
       if (!u.alive[j] || u.owner[j] === u.owner[i]) continue;
       if (Math.hypot(u.x[j] - bx, u.z[j] - bz) < 1.6) this.damageUnit(j, CHARGE_SPLASH, i, true);
@@ -718,11 +750,8 @@ export class Combat {
       }
     }
 
-    // Unsilenced gunfire gives the shooter's position away.
-    if (shooter >= 0) {
-      if (!UNIT_TYPES[u.kind[shooter]].silenced) sim.vision.reveal[shooter] = NOISE_SEC;
-      u.lastShot[shooter] = sim.tick;
-    }
+    this.bang(shooter, owner, ox, oz);
+    if (shooter >= 0) u.lastShot[shooter] = sim.tick;
     const endT = hit >= 0 ? hitT : maxT;
     const toX = ox + dx * endT;
     const toZ = oz + dz * endT;
@@ -812,6 +841,7 @@ export class Combat {
     let hit = -1;
     let hitT = maxT;
     let head = false;
+    let whizzed = 0;
     const hl = dx * dx + dz * dz;
     for (let j = 0; j < u.count; j++) {
       if (!u.alive[j] || u.owner[j] === o.owner || j === o.shooter) continue;
@@ -866,6 +896,7 @@ export class Combat {
       const pz = ez + dz * tc - bz;
       const rr = type.radius * 0.85;
       const perp2 = px * px + pz * pz;
+      if (perp2 < NEAR_MISS * NEAR_MISS && Math.abs(ey + dy * tc - by - 0.6) < 1.6) this.whizzed[whizzed++ & 15] = j;
       if (perp2 > rr * rr) continue;
       const yy = ey + dy * tc;
       if (yy < by || yy > by + BODY_BY_POSTURE[p]) continue;
@@ -874,10 +905,8 @@ export class Combat {
       head = false;
     }
 
-    if (o.shooter >= 0) {
-      if (!UNIT_TYPES[u.kind[o.shooter]].silenced) sim.vision.reveal[o.shooter] = NOISE_SEC;
-      u.lastShot[o.shooter] = sim.tick;
-    }
+    this.bang(o.shooter, o.owner, o.mx, o.mz);
+    if (o.shooter >= 0) u.lastShot[o.shooter] = sim.tick;
     const x = ex + dx * hitT;
     const y = ey + dy * hitT;
     const z = ez + dz * hitT;
@@ -895,11 +924,16 @@ export class Combat {
       target: hit,
       head,
     });
+    for (let k = Math.min(whizzed, 16) - 1; k >= 0; k--) {
+      const j = this.whizzed[k];
+      if (j !== hit && (u.x[j] - ex) * dx + (u.z[j] - ez) * dz < hitT * hl + 1) sim.tactics.nearMiss(j, o.mx, o.mz, false);
+    }
     if (hit >= 0) {
       if (o.suppress > 0) u.suppressed[hit] = Math.max(u.suppressed[hit], o.suppress);
       const st = o.shooter >= 0 ? UNIT_TYPES[u.kind[o.shooter]] : null;
       const soft = !UNIT_TYPES[u.kind[hit]].vehicle;
-      this.damageUnit(hit, o.damage * (head ? o.headshot : 1) * (st && soft ? st.infantryMul : 1), o.shooter, !!st?.ap);
+      const sly = !!st?.silenced && sim.awareness.unaware(hit, o.shooter);
+      this.damageUnit(hit, o.damage * (head ? o.headshot : 1) * (sly ? AMBUSH_AIMED : 1) * (st && soft ? st.infantryMul : 1), o.shooter, !!st?.ap);
     } else if (
       block &&
       block.owner !== o.owner &&
@@ -1245,6 +1279,7 @@ export class Combat {
     const sim = this.sim;
     const u = sim.units;
     sim.emit({ type: 'explosion', x, z, owner });
+    this.bang(-1, owner, x, z);
     for (let j = 0; j < u.count; j++) {
       if (!u.alive[j] || u.owner[j] === owner) continue;
       const jy = sim.map.heightAt(u.x[j], u.z[j]) + u.elev[j] + 0.5;
@@ -1316,7 +1351,7 @@ export class Combat {
     this.shells.push({ owner: u.owner[i], shooter: i, kind: u.kind[i], x, z, t: 0, T });
     u.heading[i] = Math.atan2(tx - u.x[i], tz - u.z[i]);
     u.lastShot[i] = sim.tick;
-    sim.vision.reveal[i] = NOISE_SEC; // the muzzle blast gives it away
+    this.bang(i, u.owner[i], u.x[i], u.z[i]);
     sim.emit({
       type: 'shell',
       owner: u.owner[i],
@@ -1533,6 +1568,8 @@ export class Combat {
       this.assault[j] = 0;
       u.kill(j);
       sim.tactics.onDeath(j);
+      const from = attacker >= 0 ? attacker : j;
+      sim.awareness.died(j, u.x[from], u.z[from], attacker >= 0 && !UNIT_TYPES[u.kind[attacker]].silenced);
     } else if ((u.order[j] === Order.Idle || u.order[j] === Order.Follow) && u.target[j] < 0 && UNIT_TYPES[u.kind[j]].armed && attacker >= 0) {
       u.target[j] = attacker; // return fire
     }

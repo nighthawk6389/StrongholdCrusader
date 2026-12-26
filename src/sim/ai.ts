@@ -2291,7 +2291,7 @@ export class AiCommander implements Controller {
     let best = -1;
     let bestD = radius;
     for (let i = 0; i < u.count; i++) {
-      if (!u.alive[i] || u.owner[i] !== this.enemy || !UNIT_TYPES[u.kind[i]].armed) continue;
+      if (!u.alive[i] || u.owner[i] !== this.enemy || !UNIT_TYPES[u.kind[i]].armed || !sim.vision.isSeen(this.owner, i)) continue;
       const d = Math.hypot(u.x[i] - this.home.x, u.z[i] - this.home.z);
       if (d < bestD) {
         bestD = d;

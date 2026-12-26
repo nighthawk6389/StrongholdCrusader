@@ -113,7 +113,8 @@ export type StructureKind =
   | 'wire'
   | 'ramp'
   | 'contracts'
-  | 'mortar';
+  | 'mortar'
+  | 'camera';
 
 export interface Cost {
   funds?: number;
@@ -181,6 +182,8 @@ export interface StructureDef {
   light?: { kind: 'flood' | 'search' | 'area'; range: number };
   /** Detects enemies within this radius in any light: 'motion' sees movers, 'dogs' sees everyone. */
   sensor?: { kind: 'motion' | 'dogs'; range: number };
+  /** Watches a cone that swings to and fro (when powered) and spots special forces in it. */
+  camera?: { range: number; height: number };
   /** Mounted gun (gun towers): fires on its own while crewed; can be aimed by hand. */
   turret?: TurretSpec;
   /** Drone bay: how many drones it can keep in the air. */
@@ -560,6 +563,20 @@ export const STRUCTURE_DEFS: Record<StructureKind, StructureDef> = {
     cost: { concrete: 1 },
     deckH: 0.8,
     requires: 'besideWall',
+  },
+  camera: {
+    kind: 'camera',
+    name: 'Security Camera',
+    description: 'Swings to and fro and spots intruders in its view. Shoot it out, cut its power, or slip past behind its back.',
+    w: 1,
+    h: 1,
+    blocks: true,
+    hp: 40,
+    buildable: false,
+    cost: {},
+    power: -1,
+    camera: { range: 11, height: 2.4 },
+    top: 0.5,
   },
   floodlight: {
     kind: 'floodlight',

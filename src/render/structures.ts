@@ -333,6 +333,10 @@ export function bodyGeometry(kind: StructureKind, owner: number): THREE.BufferGe
           box(0.5, 0.32, 0.2, 0, 3.1, 0.05, COLORS.metal),
         ]),
       );
+    case 'camera':
+      return cached('camera', () =>
+        merge([box(0.36, 0.14, 0.36, 0, 0.07, 0, COLORS.concreteDark), cylinder(0.035, 0.05, 2.35, 0, 1.25, 0, COLORS.metal, 6), box(0.22, 0.05, 0.05, 0.08, 2.4, 0, COLORS.metal)]),
+      );
     case 'gate':
       // Gatehouse built along x (3 long); rotated a quarter turn when it sits in a north–south wall.
       return cached(`gate${owner}`, () =>

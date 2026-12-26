@@ -8,6 +8,7 @@ import { Vision } from './vision';
 import { Block, type GameMap } from './map';
 import { Rng } from './rng';
 import { STRUCTURE_DEFS, footprint, type ResId, type Structure, type StructureKind } from './structures';
+import { Awareness } from './awareness';
 import type { RadioMessage } from './radio';
 import { Tactics, type Intent, type OrderKind } from './tactics';
 import { UNIT_TYPES } from './unitTypes';
@@ -155,6 +156,8 @@ export type SimEvent =
   | { type: 'ramp'; owner: number; target: number; x: number; z: number }
   /** A mission stage begins: how to look at it, who with, and where. */
   | { type: 'mission'; stage: number; view: MissionViewKind; units: number[]; groups: number[][]; x: number; z: number }
+  /** Somebody calls out (seen as a line over their head, heard if they're close). */
+  | { type: 'bark'; unit: number; owner: number; text: string; loud: boolean }
   /** A fireteam leader on the radio. */
   | RadioMessage
   /** Feedback for a player action that didn't happen (shown as a toast). */
@@ -172,6 +175,9 @@ export interface SimInit {
   /** Seconds into the day/night cycle at tick 0. */
   startSec: number;
 }
+
+/** Commands that give soldiers something to do (and so end whatever they were posted to). */
+const ORDERS = new Set<Command['type']>(['move', 'follow', 'attack', 'attackStructure', 'assault', 'attackMove', 'patrol', 'stop']);
 
 const FORMATION_SPACING = 0.78;
 export const FLARE_COST = 15;
@@ -204,6 +210,7 @@ export class Sim {
   readonly traps: Traps;
   readonly service: ServiceRecords;
   readonly tactics: Tactics;
+  readonly awareness: Awareness;
   director: WaveDirector | null = null;
   /** Player whose victory/defeat is tracked. */
   defender = 1;
@@ -215,6 +222,8 @@ export class Sim {
   startSec: number;
   /** Missions can stop the sun: seconds into the day/night cycle, or null for a clock that runs. */
   holdClock: number | null = null;
+  /** How far anyone can see, against clear air (sandstorms). */
+  haze = 1;
   /** The mission being played (also in `controllers`), or null. */
   mission: Mission | null = null;
   /** Structure id a breach-mode navigation step ran into. */
@@ -239,6 +248,7 @@ export class Sim {
     this.traps = new Traps(this);
     this.service = new ServiceRecords(this, init.seed);
     this.tactics = new Tactics(this);
+    this.awareness = new Awareness(this);
     this.cellHead = new Int32Array(this.map.width * this.map.height).fill(-1);
     this.cellNext = new Int32Array(this.units.alive.length).fill(-1);
   }
@@ -427,6 +437,8 @@ export class Sim {
   spawnUnit(kind: number, owner: number, x: number, z: number, heading = 0): number {
     const id = this.units.spawn(kind, owner, x, z, heading);
     this.tactics.onSpawn(id);
+    this.awareness.onSpawn(id);
+    this.vision.onSpawn(id);
     return id;
   }
 
@@ -586,6 +598,7 @@ export class Sim {
     }
 
     this.tactics.update();
+    this.awareness.update();
     this.updateMovement();
     this.drones.update();
     this.combat.update();
@@ -610,6 +623,7 @@ export class Sim {
   private apply(c: Command): void {
     const u = this.units;
     const owned = (id: number): boolean => u.isAlive(id) && u.owner[id] === c.owner && UNIT_TYPES[u.kind[id]].selectable;
+    if (ORDERS.has(c.type) && 'ids' in c) this.awareness.ordered(c.ids.filter(owned));
     switch (c.type) {
       case 'move': {
         const ids = c.ids.filter((id) => owned(id) && u.order[id] !== Order.Control);
@@ -1386,6 +1400,7 @@ export class Sim {
     }
     for (const s of this.structures) if (STRUCTURE_DEFS[s.kind].turret) mix(s.ammo * 1000 + Math.round(s.aim * 100));
     this.tactics.hash(mix);
+    this.awareness.hash(mix);
     return h >>> 0;
   }
 }

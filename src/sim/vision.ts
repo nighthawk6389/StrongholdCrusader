@@ -1,8 +1,9 @@
 import { TICK_SEC } from './clock';
+import { Block, Tile } from './map';
 import type { Sim } from './sim';
-import { STRUCTURE_DEFS, maxHp, upgradeMul, type Structure } from './structures';
+import { STRUCTURE_DEFS, maxHp, structureTop, upgradeMul, type Structure } from './structures';
 import { UNIT_TYPES } from './unitTypes';
-import { MAX_UNITS } from './units';
+import { MAX_UNITS, Posture } from './units';
 
 /** Ticks between light/detection recomputes (4 Hz). */
 const VISION_TICKS = 5;
@@ -17,6 +18,31 @@ const SWEEP_AMP = 1.15;
 const SWEEP_PERIOD = 10;
 /** Floodlight cone half-angle cosine (~50°). */
 const FLOOD_COS = 0.64;
+
+// Spotting special forces: they have to be in somebody's view, and it takes a moment.
+/** Half the angle a soldier takes in, calm and on the alert; a gun's sights; a camera's. */
+export const VIEW_HALF = 1.1;
+const VIEW_ALERT = 1.45;
+export const GUN_HALF = 0.95;
+export const CAMERA_HALF = 0.55;
+/** Vehicle crews look out all round, more or less. */
+const CREW_HALF = 1.9;
+/** Someone moving this close behind you is heard. */
+const EARSHOT = 2.4;
+/** Seconds for a full look at someone right in front of you, and at the edge of what you can make out. */
+const NOTICE_NEAR = 0.3;
+const NOTICE_FAR = 2.6;
+/** Seconds until a half-formed suspicion is gone. */
+const FORGET_SEC = 5;
+/** Suspicion past "seen" (1) is how long they keep track of you once you're out of sight. */
+const NOTICE_MAX = 1.5;
+/** At this much suspicion they stop and look. */
+const CURIOUS = 0.4;
+/** How far a look carries in daylight. */
+const DAY_SIGHT = 1.25;
+const ROCK_TOP = 1.6;
+const EYE = 0.85;
+const TARGET_H = [0.7, 0.45, 0.2];
 
 export interface Flare {
   x: number;
@@ -34,6 +60,24 @@ interface Observer {
   thermal?: boolean;
 }
 
+/** Somebody (or something) that can catch sight of special forces. */
+export interface Watcher {
+  /** The soldier, or -1 for a gun or a camera. */
+  unit: number;
+  x: number;
+  z: number;
+  /** Eyes above the ground. */
+  h: number;
+  facing: number;
+  half: number;
+  sight: number;
+  nv: number;
+  /** Looks straight down from the air: nothing is in the way, and hiding in the dark doesn't help. */
+  above: boolean;
+  /** How fast it catches on. */
+  keen: number;
+}
+
 interface Sensor {
   x: number;
   z: number;
@@ -44,8 +88,11 @@ interface Sensor {
 /**
  * Light and detection. Each side only "sees" enemy units its lookouts can detect: full daylight
  * reveals everything; at night sight shrinks unless the target is lit (floodlights, searchlights,
- * flares, fires) or the observer has night vision. Stealthy units are harder to spot in the dark,
- * gunfire gives shooters away, and sensors/dogs catch what eyes miss.
+ * flares, fires) or the observer has night vision. Gunfire gives shooters away, and sensors/dogs
+ * catch what eyes miss.
+ *
+ * Special forces are different: a light on them isn't enough. A soldier, a crewed gun or a camera has to have them
+ * in its field of view with nothing in between, and for long enough to make out what it's looking at (`notice`).
  */
 export class Vision {
   /** Artificial light per tile, 0..1. */
@@ -53,6 +100,12 @@ export class Vision {
   /** seen[team][unit] = 1 when `team` currently detects `unit`. */
   readonly seen: Uint8Array[] = [];
   readonly flares: Flare[] = [];
+  /** notice[team][unit]: how far `team` is toward spotting a stealthy unit (1 = seen; a little more = being tracked). */
+  readonly notice: Float32Array[] = [];
+  /** Who is looking at a stealthy unit right now (for the screen): where from, and the soldier (-1 = gun or camera; -2 = nobody). */
+  readonly eyeX = new Float32Array(MAX_UNITS);
+  readonly eyeZ = new Float32Array(MAX_UNITS);
+  readonly eye = new Int32Array(MAX_UNITS).fill(-2);
   /** Seconds a unit's position stays given away by its gunfire. */
   readonly reveal = new Float32Array(MAX_UNITS);
   /** Bumped whenever the light grid is recomputed (renderers watch this). */
@@ -61,7 +114,36 @@ export class Vision {
 
   constructor(private sim: Sim) {
     this.light = new Float32Array(sim.map.width * sim.map.height);
-    for (let t = 0; t <= 8; t++) this.seen.push(new Uint8Array(MAX_UNITS));
+    for (let t = 0; t <= 8; t++) {
+      this.seen.push(new Uint8Array(MAX_UNITS));
+      this.notice.push(new Float32Array(MAX_UNITS));
+    }
+  }
+
+  onSpawn(i: number): void {
+    if (i < 0) return;
+    for (const n of this.notice) n[i] = 0;
+    this.eye[i] = -2;
+    this.reveal[i] = 0;
+  }
+
+  /** How well hidden this kind of soldier keeps (1 = not at all). */
+  stealthOf(i: number): number {
+    return UNIT_TYPES[this.sim.units.kind[i]].stealth;
+  }
+
+  /** Does unit i play by the rules for special forces (seen only by somebody who has them in view)? */
+  sneaks(i: number): boolean {
+    const t = UNIT_TYPES[this.sim.units.kind[i]];
+    return t.stealth < 1 && t.fly === 0;
+  }
+
+  /** 0..1.5: how close anyone hostile is to spotting unit i. */
+  suspicion(i: number): number {
+    const own = this.sim.units.owner[i];
+    let n = 0;
+    for (let t = 1; t < this.notice.length; t++) if (t !== own && this.notice[t][i] > n) n = this.notice[t][i];
+    return n;
   }
 
   /** Is `unit` visible to `team`? (Your own units always are.) */
@@ -166,6 +248,149 @@ export class Vision {
 
   // ------------------------------------------------------------------ detection
 
+  /**
+   * Can eyes `h0` above the ground at (x0, z0) see something `h1` above the ground at (x1, z1)? Rocks, walls and
+   * buildings are in the way as far up as they reach, so a guard on a wall looks over what one on the ground can't.
+   */
+  sightline(x0: number, z0: number, h0: number, x1: number, z1: number, h1: number): boolean {
+    const { sim } = this;
+    const { map } = sim;
+    const dx = x1 - x0;
+    const dz = z1 - z0;
+    const steps = Math.ceil(Math.hypot(dx, dz) / 0.35);
+    const y0 = map.heightAt(x0, z0) + h0;
+    const y1 = map.heightAt(x1, z1) + h1;
+    const own = Math.floor(z0) * map.width + Math.floor(x0);
+    const there = Math.floor(z1) * map.width + Math.floor(x1);
+    for (let k = 1; k < steps; k++) {
+      const t = k / steps;
+      const x = x0 + dx * t;
+      const z = z0 + dz * t;
+      const tile = Math.floor(z) * map.width + Math.floor(x);
+      if (tile === own || tile === there) continue;
+      const b = map.blocked[tile];
+      let top = 0;
+      if (b === Block.Terrain) top = map.tiles[tile] === Tile.Water ? 0 : ROCK_TOP;
+      else if (b === Block.Structure || b === Block.Gate) {
+        const s = sim.structureById(map.structAt[tile]);
+        top = s ? structureTop(s.kind) : 2.2;
+      }
+      if (top > 0 && y0 + (y1 - y0) * t < map.heightAt(x, z) + top) return false;
+    }
+    return true;
+  }
+
+  /** Is (x, z) in soldier i's view right now, as far as light and distance go? */
+  lookingAt(i: number, x: number, z: number): boolean {
+    const u = this.sim.units;
+    const dx = x - u.x[i];
+    const dz = z - u.z[i];
+    const d = Math.hypot(dx, dz);
+    if (d > UNIT_TYPES[u.kind[i]].sight) return false;
+    if (d > 0.5 && (dx * Math.sin(u.heading[i]) + dz * Math.cos(u.heading[i])) / d < Math.cos(VIEW_HALF)) return false;
+    return this.sightline(u.x[i], u.z[i], u.elev[i] + EYE, x, z, 0.3);
+  }
+
+  /** Everyone and everything of `team` that could spot special forces. */
+  watchers(team: number): Watcher[] {
+    const { sim } = this;
+    const u = sim.units;
+    const out: Watcher[] = [];
+    for (let i = 0; i < u.count; i++) {
+      if (!u.alive[i] || u.owner[i] !== team) continue;
+      const t = UNIT_TYPES[u.kind[i]];
+      if (!t.armed && !t.fly) continue;
+      const alert = sim.awareness.level[i];
+      out.push({
+        unit: i,
+        x: u.x[i],
+        z: u.z[i],
+        h: u.elev[i] + EYE,
+        facing: u.heading[i],
+        half: t.fly ? Math.PI : t.vehicle ? CREW_HALF : alert ? VIEW_ALERT : VIEW_HALF,
+        sight: t.sight * (1 + 0.12 * Math.min(u.elev[i], 3)),
+        nv: t.nightVision,
+        above: t.fly > 0,
+        keen: t.fly ? 12 : alert === 2 ? 2 : alert ? 1.4 : 1,
+      });
+    }
+    for (const s of sim.structures) {
+      if (s.owner !== team) continue;
+      const def = STRUCTURE_DEFS[s.kind];
+      const gun = !!def.turret && sim.combat.crewed(s);
+      if (!gun && !(def.camera && s.powered)) continue;
+      const cx = s.tx + s.w / 2;
+      const cz = s.tz + s.h / 2;
+      out.push({
+        unit: -1,
+        x: cx,
+        z: cz,
+        h: gun ? (def.deckH ?? 0) + 1 : (def.camera?.height ?? 2),
+        facing: gun ? s.aim : this.beamAngle(s),
+        half: gun ? GUN_HALF : CAMERA_HALF,
+        sight: gun ? 15 : def.camera!.range,
+        nv: gun ? 0.45 : 0.8,
+        above: false,
+        keen: 1.2,
+      });
+    }
+    return out;
+  }
+
+  /** How far a watcher makes out stealthy unit j where it is now, in tiles. */
+  reachOf(w: Watcher, j: number): number {
+    const u = this.sim.units;
+    const lit = this.lightAt(u.x[j], u.z[j]);
+    const dark = 1 - lit;
+    if (w.above) return w.sight * (lit + dark * w.nv);
+    const moving = Math.abs(u.x[j] - u.px[j]) + Math.abs(u.z[j] - u.pz[j]) > 0.004;
+    const low = u.posture[j] === Posture.Stand ? 1 : u.posture[j] === Posture.Kneel ? 0.8 : 0.65;
+    // The dark hides people; standing in a light doesn't, but somebody still has to be looking.
+    const hide = 1 - (1 - this.stealthOf(j) * (moving ? 1 : 0.7)) * dark;
+    return w.sight * (lit + dark * w.nv) * hide * low * (1 + (DAY_SIGHT - 1) * this.sim.cycle.daylight) * this.sim.haze;
+  }
+
+  /** Special forces: `team` builds up suspicion of unit j while anybody has it in view. Returns whether it's seen. */
+  private suspect(team: number, j: number, watchers: readonly Watcher[], given: boolean): boolean {
+    const { sim } = this;
+    const u = sim.units;
+    const n = this.notice[team];
+    const was = n[j];
+    const x = u.x[j];
+    const z = u.z[j];
+    const speed = Math.hypot(x - u.px[j], z - u.pz[j]) / TICK_SEC;
+    const loud = speed > 2.2 && u.posture[j] === Posture.Stand ? 1 : speed > 0.3 ? 0.45 : 0;
+    const h = u.elev[j] + TARGET_H[u.posture[j]];
+    let rate = 0;
+    let best: Watcher | null = null;
+    for (const w of watchers) {
+      const dx = x - w.x;
+      const dz = z - w.z;
+      const d = Math.hypot(dx, dz);
+      let r = 0;
+      const reach = this.reachOf(w, j);
+      if (d <= reach && (w.half >= Math.PI || d < 0.4 || (dx * Math.sin(w.facing) + dz * Math.cos(w.facing)) / d >= Math.cos(w.half)) && (w.above || this.sightline(w.x, w.z, w.h, x, z, h))) {
+        const f = d / reach;
+        r = (w.keen * (speed > 0.3 ? 1 : 0.7)) / (NOTICE_NEAR + (NOTICE_FAR - NOTICE_NEAR) * f * f);
+      } else if (w.unit >= 0 && d < EARSHOT * loud && u.layer[j] === u.layer[w.unit]) r = 0.8 * (1.3 - d / (EARSHOT * loud));
+      if (r > rate) {
+        rate = r;
+        best = w;
+      }
+    }
+    if (given) rate = Math.max(rate, 1e3);
+    const dt = VISION_TICKS * TICK_SEC;
+    n[j] = rate > 0 ? Math.min(NOTICE_MAX, was + rate * dt) : Math.max(0, was - dt / FORGET_SEC);
+    if (best && (rate > 0 || this.eye[j] === -2)) {
+      this.eye[j] = best.unit;
+      this.eyeX[j] = best.x;
+      this.eyeZ[j] = best.z;
+    }
+    if (was < 1 && n[j] >= 1) sim.awareness.spotted(team, j, best?.unit ?? -1, best?.x ?? x, best?.z ?? z);
+    else if (was < CURIOUS && n[j] >= CURIOUS && best && best.unit >= 0) sim.awareness.curious(best.unit, x, z);
+    return n[j] >= 1;
+  }
+
   private computeDetection(): void {
     const sim = this.sim;
     const u = sim.units;
@@ -177,9 +402,11 @@ export class Vision {
     const teams = new Set<number>();
     for (let i = 0; i < u.count; i++) if (u.alive[i]) teams.add(u.owner[i]);
     for (const s of sim.structures) teams.add(s.owner);
+    this.eye.fill(-2, 0, u.count);
 
     for (const team of teams) {
       const seen = this.seen[team];
+      let watchers: Watcher[] | null = null;
       seen.fill(0);
       const observers: Observer[] = [];
       const sensors: Sensor[] = [];
@@ -207,7 +434,7 @@ export class Vision {
         const dark = 1 - lit;
         const t = UNIT_TYPES[u.kind[j]];
         const moving = Math.abs(x - u.px[j]) + Math.abs(z - u.pz[j]) > 0.004;
-        // Stealth only works in the dark, and stealthy units are harder still to spot when lying still.
+        const sneaky = this.sneaks(j);
         const hide = t.stealth < 1 ? t.stealth * (moving ? 1 : 0.7) : 1;
         const stealth = 1 - (1 - hide) * dark;
         let found = false;
@@ -219,7 +446,7 @@ export class Vision {
             }
           }
         }
-        if (!found) {
+        if (!found && !sneaky) {
           for (const o of observers) {
             const range = o.sight * (lit + dark * o.nv) * (o.thermal ? 1 : stealth) * dayBoost;
             if (Math.abs(o.x - x) <= range && Math.abs(o.z - z) <= range && Math.hypot(o.x - x, o.z - z) <= range) {
@@ -236,6 +463,7 @@ export class Vision {
             }
           }
         }
+        if (sneaky) found = this.suspect(team, j, (watchers ??= this.watchers(team)), found);
         if (found) seen[j] = 1;
       }
     }

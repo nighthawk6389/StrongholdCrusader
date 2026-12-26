@@ -1,4 +1,5 @@
 import { TICK_RATE, TICK_SEC } from './clock';
+import { Alert } from './awareness';
 import { Cover } from './cover';
 import { DIR_X, DIR_Z, FlowFieldCache } from './flowfield';
 import { bearing, Radio } from './radio';
@@ -388,6 +389,7 @@ export class Tactics {
     this.fireX[j] = x;
     this.fireZ[j] = z;
     if (hit || first) this.act(j, Act.Flinch);
+    if (x !== this.sim.units.x[j] || z !== this.sim.units.z[j]) this.sim.awareness.struck(j, x, z);
   }
 
   onStructureDestroyed(s: Structure): void {
@@ -1457,7 +1459,7 @@ export class Tactics {
   }
 
   /** Something solid close by that's between you and them but still lets you shoot (`fire`)? Dash there. */
-  private seekCover(i: number, ex: number, ez: number, fire: boolean): boolean {
+  private seekCover(i: number, ex: number, ez: number, fire: boolean, reachOut = COVER_REACH): boolean {
     const u = this.sim.units;
     const map = this.sim.map;
     const type = UNIT_TYPES[u.kind[i]];
@@ -1469,7 +1471,7 @@ export class Tactics {
     const range = this.sim.combat.rangeOf(i) * 0.96;
     const tx0 = Math.floor(x);
     const tz0 = Math.floor(z);
-    const r = Math.ceil(COVER_REACH);
+    const r = Math.ceil(reachOut);
     let best = -1;
     let bestScore = here * 3 + 0.5;
     for (let dz = -r; dz <= r; dz++) {
@@ -1480,7 +1482,7 @@ export class Tactics {
         const px = tx + 0.5;
         const pz = tz + 0.5;
         const d = Math.hypot(px - x, pz - z);
-        if (d > COVER_REACH + 0.5) continue;
+        if (d > reachOut + 0.5) continue;
         const c = this.cover.from(px, pz, ex, ez);
         const score = c * 3 - d * 0.5;
         if (score <= bestScore) continue;
@@ -1502,6 +1504,16 @@ export class Tactics {
     this.go(i, Leg.Fight, best);
     this.legUntil[i] = this.sim.tick + 3 * TICK_RATE;
     return true;
+  }
+
+  /** Something's wrong over at (x, z): get behind the nearest solid thing, facing it. */
+  startle(i: number, x: number, z: number): void {
+    const u = this.sim.units;
+    if (u.order[i] !== Order.Idle || u.layer[i] !== 0 || this.hold[i] || this.leg[i] === Leg.Fight) return;
+    this.fireX[i] = x;
+    this.fireZ[i] = z;
+    this.leg[i] = Leg.None;
+    if (Math.hypot(x - u.x[i], z - u.z[i]) > 2) this.seekCover(i, x, z, false, COVER_REACH * 1.7);
   }
 
   /** Posture, quiet reloads and going back to one's post; a few times a second for each soldier. */
@@ -1531,6 +1543,7 @@ export class Tactics {
     else {
       const last = Math.max(this.fireAt[i], this.seenAt[i]);
       if (last > 0 && tick - last < CALM) want = Math.max(p, Posture.Kneel);
+      else if (o === Order.Idle && this.sim.awareness.level[i] === Alert.Alarmed) want = Math.max(p, Posture.Kneel);
       else if (this.away[i] && o === Order.Idle) this.backToPost(i);
     }
     if (want === p) return;
