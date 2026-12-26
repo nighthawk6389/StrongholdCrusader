@@ -193,6 +193,20 @@ export class Fx {
         case 'structureDamaged':
           if (Math.random() < 0.25) this.particles.chip(e.x + (Math.random() - 0.5), this.map.heightAt(e.x, e.z) + 1, e.z + (Math.random() - 0.5));
           break;
+        case 'device': {
+          const y = this.map.heightAt(e.x, e.z);
+          if (e.what === 'burst') {
+            this.flash(e.x, e.z);
+            this.particles.fireball(e.x, e.z);
+          } else if (e.what === 'rockfall') {
+            this.flash(e.x, e.z);
+            this.particles.rockfall(e.x, e.z, 6);
+          } else if (e.what === 'smash') this.particles.sparks(e.x, y + 3, e.z, 16, [3, 3, 2.6]);
+          else if (e.what === 'cut' || e.what === 'dark') this.particles.sparks(e.x, y + (e.kind === 'alarm' ? 0.8 : 0.7), e.z, 9, [2, 3, 5]);
+          else if (e.what === 'light') this.particles.sparks(e.x, y + 0.8, e.z, 4);
+          else if (e.what === 'freed') this.particles.sparks(e.x, y + 0.7, e.z, 6);
+          break;
+        }
         case 'structureDestroyed':
           this.particles.collapse(e.x, e.z, 1);
           break;

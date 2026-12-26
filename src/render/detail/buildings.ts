@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { StructureKind } from '../../sim/structures';
 import { defenceModels } from './defences';
+import { deviceModels } from './deviceModels';
 import { Kit, PAINT as P } from './kit';
 import { noise3 } from './sdf';
 import { Surface as S } from './surfaces';
@@ -617,7 +618,7 @@ const economy: Partial<Record<StructureKind, Build>> = {
   },
 };
 
-export const BUILDERS: Partial<Record<StructureKind, Build>> = { ...economy, ...defenceModels };
+export const BUILDERS: Partial<Record<StructureKind, Build>> = { ...economy, ...defenceModels, ...deviceModels };
 
 /** Kinds that have a detailed model here (walls and watchtowers are dressed separately: see fort.ts). */
 export const BUILDING_KINDS = Object.keys(BUILDERS) as StructureKind[];

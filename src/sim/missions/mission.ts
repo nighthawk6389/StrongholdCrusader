@@ -1,0 +1,280 @@
+import type { Difficulty } from '../ai';
+import { TICK_SEC } from '../clock';
+import type { Controller, Sim, SimEvent } from '../sim';
+import { serves } from '../service';
+import { manPosts } from '../stations';
+import type { Post } from '../awareness';
+import { STRUCTURE_DEFS, type StructureKind } from '../structures';
+import { UNIT_TYPES } from '../unitTypes';
+import { blackout } from './blackout';
+import { ENEMY, PLAYER, type MissionInfo, type MissionKey, type MissionScript, type Point } from './common';
+import { convoy } from './convoy';
+import { homecoming } from './homecoming';
+import { longshot } from './longshot';
+import { relief } from './relief';
+import { storm } from './storm';
+import { turncoat } from './turncoat';
+
+/** In the order they are offered. */
+export const SCRIPTS: Record<MissionKey, MissionScript> = { blackout, relief, homecoming, storm, convoy, longshot, turncoat };
+
+/** How the player should be looking at the battle when a stage begins. */
+export type MissionViewKind = 'foot' | 'drone' | 'command';
+
+export type BonusState = 'open' | 'won' | 'lost';
+
+/** How much the other side knows. */
+export type Mood = 'quiet' | 'uneasy' | 'spotted' | 'runner' | 'alarm';
+
+/** What the HUD shows. */
+export interface MissionStatus {
+  stage: number;
+  stages: number;
+  title: string;
+  text: string;
+  /** Seconds left on the stage's clock (null = none). */
+  timer: number | null;
+  /** The stage can be started early. */
+  skippable: boolean;
+  /** There is a base to run, or only traps to lay (null: it's troops only). */
+  builds: 'base' | 'traps' | null;
+  /** 0..1: how close somebody is to making you out, and what they know already (null = not sneaking). */
+  exposure: number | null;
+  mood: Mood;
+  /** Something worth timing: the wind, the guns. `good`: now is the moment. */
+  note: { text: string; good: boolean } | null;
+  marker: Point | null;
+  bonus: { text: string; state: BonusState }[];
+}
+
+/**
+ * Missions: short, scripted battles that need both ways of playing. Part of each is done on foot (or at the stick of a
+ * drone, or behind a gun), part from above with an army. Everything here is ordinary simulation state, so a mission
+ * saves, loads and replays like any other battle. What happens in each one is in its own file; this is what they share.
+ */
+export class Mission implements Controller {
+  readonly owner = ENEMY;
+  stage = -1;
+  /** Tick the stage began. */
+  since = 0;
+  bonus: BonusState[] = ['open', 'open', 'open'];
+  exposure = 0;
+  mood: Mood = 'quiet';
+  alarm = false;
+  /** Your soldiers lost so far. */
+  losses = 0;
+  /** Named groups of units still alive. */
+  groups: Record<string, number[]> = {};
+  marker: Point | null = null;
+  note: MissionStatus['note'] = null;
+  timer: number | null = null;
+  /** Something learnt on the way that belongs with the instructions. */
+  clue = '';
+  /** Structures the mission cares about, and named numbers it keeps. */
+  goal: number[] = [];
+  sites: Point[] = [];
+  vars: Record<string, number> = {};
+  ready = false;
+
+  constructor(
+    readonly key: MissionKey,
+    readonly difficulty: Difficulty,
+    readonly base: Point,
+    readonly foe: Point,
+  ) {}
+
+  private get script(): MissionScript {
+    return SCRIPTS[this.key];
+  }
+
+  get info(): MissionInfo {
+    return this.script.info;
+  }
+
+  group(name: string): readonly number[] {
+    return this.groups[name] ?? [];
+  }
+
+  /** Bonus goals won, as bits. */
+  get stars(): number {
+    return this.bonus.reduce((n, b, i) => n | (b === 'won' ? 1 << i : 0), 0);
+  }
+
+  seconds(sim: Sim): number {
+    return (sim.tick - this.since) * TICK_SEC;
+  }
+
+  /** More or fewer of them, by difficulty. */
+  many(n: number): number {
+    return Math.max(1, Math.round(n * (this.difficulty === 'easy' ? 0.7 : this.difficulty === 'hard' ? 1.35 : 1)));
+  }
+
+  status(sim: Sim): MissionStatus {
+    void sim;
+    const k = Math.max(0, this.stage);
+    const s = this.script.stages[k];
+    const sneaking = this.script.sneaking?.[k] !== undefined;
+    return {
+      stage: k,
+      stages: this.script.stages.length,
+      title: s.title,
+      text: this.clue ? `${this.clue} ${s.text}` : s.text,
+      timer: this.timer,
+      builds: this.script.builds === 'traps' && k > 0 ? null : (this.script.builds ?? null),
+      skippable: this.timer !== null && this.timer > 1 && !this.ready && !!this.script.builds && k === 0,
+      exposure: sneaking ? (this.alarm ? 1 : Math.min(1, this.exposure)) : null,
+      mood: this.alarm ? 'alarm' : this.mood,
+      note: this.note,
+      marker: this.marker,
+      bonus: this.info.bonus.map((text, i) => ({ text, state: this.bonus[i] })),
+    };
+  }
+
+  /** What each stage asks for, in order (for the briefing). */
+  get plan(): string[] {
+    return this.script.stages.map((s) => s.title);
+  }
+
+  /** Don't wait for the clock. */
+  skip(): void {
+    if (this.script.builds && this.stage === 0) this.ready = true;
+  }
+
+  // ------------------------------------------------------------------ running
+
+  update(sim: Sim): void {
+    if (sim.result) return;
+    const u = sim.units;
+    for (const k of Object.keys(this.groups)) this.groups[k] = this.groups[k].filter((i) => u.alive[i] === 1);
+    this.watch(sim);
+    this.script.update(this, sim);
+  }
+
+  observe(sim: Sim, events: readonly SimEvent[]): void {
+    for (const e of events) {
+      if (e.type === 'death' && e.owner === PLAYER && (serves(e.kind) || UNIT_TYPES[e.kind].vehicle)) this.losses++;
+      if (e.type === 'death' && e.owner === ENEMY) this.vars.kills = (this.vars.kills ?? 0) + 1;
+      if (e.type === 'structureDestroyed' && e.owner === PLAYER && this.key === 'relief' && !this.expendable(e.kind)) this.settle(1, false);
+    }
+    void sim;
+  }
+
+  private expendable(kind: StructureKind): boolean {
+    return !!STRUCTURE_DEFS[kind].trap || kind === 'wall' || kind === 'gate' || kind === 'stairs';
+  }
+
+  settle(i: number, won: boolean): void {
+    if (this.bonus[i] === 'open') this.bonus[i] = won ? 'won' : 'lost';
+  }
+
+  begin(sim: Sim, stage: number, view: MissionViewKind, units: readonly number[], at: Point, groups: (readonly number[])[] = []): void {
+    this.stage = stage;
+    this.since = sim.tick;
+    this.exposure = 0;
+    this.timer = null;
+    this.note = null;
+    this.clue = '';
+    sim.emit({ type: 'mission', stage, view, units: [...units], groups: groups.map((g) => [...g]), x: at.x, z: at.z });
+  }
+
+  say(sim: Sim, text: string): void {
+    sim.emit({ type: 'taunt', owner: PLAYER, name: 'Control', text });
+  }
+
+  /** How close anyone is to noticing those who are supposed to go unnoticed, and what they do when they have. */
+  private watch(sim: Sim): void {
+    const { devices, vision, awareness } = sim;
+    if (!this.alarm && devices.raised.has(ENEMY)) {
+      this.alarm = true;
+      this.say(sim, 'They have raised the alarm. Move fast.');
+    }
+    const name = this.script.sneaking?.[Math.max(0, this.stage)];
+    if (name === undefined) return;
+    let n = 0;
+    for (const i of this.group(name)) n = Math.max(n, vision.suspicion(i));
+    // It takes a moment to settle again.
+    this.exposure = n >= this.exposure ? n : Math.max(n, this.exposure - TICK_SEC / 3);
+    const u = sim.units;
+    let hot = false;
+    for (let i = 0; i < u.count && !hot; i++) hot = u.alive[i] === 1 && u.owner[i] === ENEMY && awareness.level[i] === 2;
+    const was = this.mood;
+    this.mood = devices.runner(ENEMY) >= 0 ? 'runner' : hot || n >= 1 ? 'spotted' : n > 0.05 ? 'uneasy' : 'quiet';
+    if (this.mood === 'runner' && was !== 'runner' && !this.vars.warned) {
+      this.vars.warned = 1;
+      this.say(sim, 'One of them is running for the alarm box. Stop them.');
+    }
+  }
+
+  sendAt(sim: Sim, group: string, x: number, z: number): void {
+    const ids = this.group(group).filter((i) => sim.units.layer[i] === 0);
+    if (ids.length) sim.enqueue({ type: 'attackMove', owner: sim.units.owner[ids[0]], ids, x, z });
+  }
+
+  /** Spawn a loose block of troops around a point, onto free ground. */
+  muster(sim: Sim, group: string, owner: number, at: Point, heading: number, kinds: [number, number][]): number[] {
+    const map = sim.map;
+    const ids: number[] = [];
+    let k = 0;
+    for (const [kind, n] of kinds) {
+      for (let j = 0; j < n; j++, k++) {
+        const r = (UNIT_TYPES[kind].vehicle ? 1.6 : 0.95) * Math.sqrt(k);
+        const t = map.nearestOnLayer(Math.floor(at.x + Math.cos(k * 2.399) * r), Math.floor(at.z + Math.sin(k * 2.399) * r), 0, owner, 8);
+        if (t < 0) continue;
+        const id = sim.spawnUnit(kind, owner, (t % map.width) + 0.5, Math.floor(t / map.width) + 0.5, heading);
+        if (id >= 0) ids.push(id);
+      }
+    }
+    this.groups[group] = [...(this.groups[group] ?? []), ...ids];
+    return ids;
+  }
+
+  /** The same, each at their own post. */
+  station(sim: Sim, group: string, owner: number, kinds: [number, number][], posts: Post[]): number[] {
+    const at = posts[0] ?? this.foe;
+    const ids = this.muster(sim, group, owner, at, 0, kinds);
+    manPosts(sim, ids, posts);
+    return ids;
+  }
+
+  /** A pair walking back and forth between two places. */
+  patrol(sim: Sim, group: string, kind: number, a: Point, b: Point, n = 2): number[] {
+    const ids = this.muster(sim, group, ENEMY, a, Math.atan2(b.x - a.x, b.z - a.z), [[kind, n]]);
+    const u = sim.units;
+    ids.forEach((i) => sim.awareness.post(i, { x: u.x[i], z: u.z[i], layer: 0, face: u.heading[i], scan: 0.5, beat: { x: b.x + (u.x[i] - a.x), z: b.z + (u.z[i] - a.z) } }));
+    return ids;
+  }
+
+  /** Off the map, without anybody getting hurt. */
+  vanish(sim: Sim, i: number): void {
+    for (const k of Object.keys(this.groups)) this.groups[k] = this.groups[k].filter((j) => j !== i);
+    sim.economy.onUnitRemoved(i);
+    sim.units.kill(i);
+    sim.tactics.onDeath(i);
+  }
+
+  /** Soldiers of yours still able to fight. */
+  anyone(sim: Sim): boolean {
+    const u = sim.units;
+    for (let i = 0; i < u.count; i++) if (u.alive[i] && u.owner[i] === PLAYER && UNIT_TYPES[u.kind[i]].armed) return true;
+    return false;
+  }
+
+  /** Is anyone (or everyone) in the group within `d` of a point? */
+  near(sim: Sim, group: string, at: Point, d: number, all = false): boolean {
+    const u = sim.units;
+    const g = this.group(group);
+    const close = (i: number): boolean => !sim.devices.hidden(i) && Math.hypot(u.x[i] - at.x, u.z[i] - at.z) < d;
+    return g.length > 0 && (all ? g.every(close) : g.some(close));
+  }
+
+  count(sim: Sim, owner: number, at: Point, d: number): number {
+    const u = sim.units;
+    let n = 0;
+    for (let i = 0; i < u.count; i++) if (u.alive[i] && u.owner[i] === owner && UNIT_TYPES[u.kind[i]].armed && Math.hypot(u.x[i] - at.x, u.z[i] - at.z) < d) n++;
+    return n;
+  }
+
+  setUp(sim: Sim): void {
+    this.script.setUp(this, sim);
+  }
+}

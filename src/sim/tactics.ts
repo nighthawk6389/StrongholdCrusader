@@ -1360,7 +1360,7 @@ export class Tactics {
   travel(i: number): number {
     const sim = this.sim;
     const u = sim.units;
-    if (sim.ropes.busy(i)) return Nav.Moving;
+    if (sim.tied(i)) return Nav.Moving;
     const leg = this.leg[i];
     if (leg === Leg.Cover) {
       if (sim.tick < this.legUntil[i]) {

@@ -114,7 +114,16 @@ export type StructureKind =
   | 'ramp'
   | 'contracts'
   | 'mortar'
-  | 'camera';
+  | 'camera'
+  | 'alarm'
+  | 'breaker'
+  | 'junction'
+  | 'drums'
+  | 'cell'
+  | 'hatch'
+  | 'radar'
+  | 'charges'
+  | 'rubble';
 
 export interface Cost {
   funds?: number;
@@ -577,6 +586,119 @@ export const STRUCTURE_DEFS: Record<StructureKind, StructureDef> = {
     power: -1,
     camera: { range: 11, height: 2.4 },
     top: 0.5,
+  },
+  alarm: {
+    kind: 'alarm',
+    name: 'Alarm Box',
+    description: 'A soldier who knows you are here runs to one of these to wake everybody up. Cut its wire, or stop the runner.',
+    w: 1,
+    h: 1,
+    blocks: true,
+    hp: 60,
+    buildable: false,
+    cost: {},
+    top: 1.15,
+  },
+  breaker: {
+    kind: 'breaker',
+    name: 'Breaker Box',
+    description: 'Throw it and every light and camera goes out, until somebody comes to switch it back on. Which can be useful too.',
+    w: 1,
+    h: 1,
+    blocks: true,
+    hp: 150,
+    buildable: false,
+    cost: {},
+    top: 1.15,
+  },
+  junction: {
+    kind: 'junction',
+    name: 'Telephone Junction',
+    description: 'All their calls go through here. Clip on and listen.',
+    w: 1,
+    h: 1,
+    blocks: true,
+    hp: 150,
+    buildable: false,
+    cost: {},
+    top: 1.1,
+  },
+  drums: {
+    kind: 'drums',
+    name: 'Fuel Drums',
+    description: 'One round sets them off, and whatever is next to them. Or set a fuse and walk away.',
+    w: 1,
+    h: 1,
+    blocks: true,
+    hp: 22,
+    buildable: false,
+    cost: {},
+    top: 0.75,
+  },
+  cell: {
+    kind: 'cell',
+    name: 'Prison Cage',
+    description: 'Prisoners are held in here. The lock can be broken by hand.',
+    w: 2,
+    h: 2,
+    blocks: true,
+    hp: 900,
+    buildable: false,
+    cost: {},
+    armored: true,
+    top: 1.5,
+  },
+  hatch: {
+    kind: 'hatch',
+    name: 'Tunnel Hatch',
+    description: 'An old drain. Whoever climbs in comes out at the other end.',
+    w: 1,
+    h: 1,
+    blocks: false,
+    hp: 400,
+    buildable: false,
+    cost: {},
+    armored: true,
+    top: 0.1,
+  },
+  radar: {
+    kind: 'radar',
+    name: 'Radar Station',
+    description: 'Watches the sky for a hundred kilometres. A single charge will do.',
+    w: 3,
+    h: 3,
+    blocks: true,
+    hp: 480,
+    buildable: false,
+    cost: {},
+    armored: true,
+    top: 1.5,
+  },
+  charges: {
+    kind: 'charges',
+    name: 'Rigged Rock Face',
+    description: 'Charges are set in the rock above the road. Set them off and the road is closed.',
+    w: 1,
+    h: 1,
+    blocks: true,
+    hp: 5000,
+    buildable: false,
+    cost: {},
+    armored: true,
+    top: 0.6,
+  },
+  rubble: {
+    kind: 'rubble',
+    name: 'Fallen Rock',
+    description: 'Nothing on wheels gets past this.',
+    w: 1,
+    h: 1,
+    blocks: true,
+    hp: 5000,
+    buildable: false,
+    cost: {},
+    armored: true,
+    top: 1.0,
   },
   floodlight: {
     kind: 'floodlight',

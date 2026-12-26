@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { CycleInfo } from '../sim/clock';
+import { SAND_SKY } from './storm';
 import type { StructureRenderer } from './structures';
 
 const DAY_SKY = new THREE.Color(0xdcccab);
@@ -148,7 +149,11 @@ export class DayNight {
     this.dome.position.copy(pos);
   }
 
-  update(info: CycleInfo, focus: THREE.Vector3): void {
+  private readonly sandSky = new THREE.Color();
+  /** How thick the air is with blowing sand, 0..1. */
+  sand = 0;
+
+  update(info: CycleInfo, focus: THREE.Vector3, dt = 0.016): void {
     const daylight = info.daylight;
     // Ease so dusk/dawn feel like a quick fade rather than linear.
     const d = daylight * daylight * (3 - 2 * daylight);
@@ -187,6 +192,16 @@ export class DayNight {
     const duskAmount = info.phase === 'dusk' || info.phase === 'dawn' ? Math.sin(Math.PI * info.phaseT) : 0;
     this.sky.copy(DAY_SKY).lerp(NIGHT_SKY, this.night).lerp(DUSK_SKY, duskAmount * 0.55);
     this.zenith.copy(DAY_ZENITH).lerp(NIGHT_ZENITH, this.night).lerp(DUSK_ZENITH, duskAmount * 0.6);
+    if (this.sand > 0) {
+      // Sand in the air: the sun goes dull and everything takes its colour.
+      const k = this.sand;
+      this.sandSky.copy(SAND_SKY).multiplyScalar(0.12 + 0.88 * d);
+      this.sky.lerp(this.sandSky, 0.92 * k);
+      this.zenith.lerp(this.sandSky, 0.85 * k);
+      this.sun.intensity *= 1 - 0.72 * k;
+      this.hemi.color.lerp(this.sandSky, 0.6 * k);
+      this.hemi.intensity *= 1 + 0.25 * k * d;
+    }
     const u = this.dome.material.uniforms;
     (u.horizon.value as THREE.Color).copy(this.sky);
     (u.zenith.value as THREE.Color).copy(this.nvg ? this.sky : this.zenith);
@@ -201,7 +216,7 @@ export class DayNight {
 
     // Artificial lights switch on as daylight fades.
     const lightsOn = Math.min(1, Math.max(0, (0.65 - daylight) / 0.4));
-    this.structures.update(lightsOn, focus);
+    this.structures.update(lightsOn, focus, dt);
     this.lightsOn = lightsOn;
     this.structures.lampMaterial.emissiveIntensity = 2.2 * lightsOn;
     this.structures.windowMaterial.emissiveIntensity = 0.9 * lightsOn;

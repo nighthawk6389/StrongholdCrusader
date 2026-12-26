@@ -1,0 +1,79 @@
+import { ringBlueprint, type Side } from '../blueprint';
+import type { DesertMapSpec } from '../map';
+import type { Sim } from '../sim';
+import type { Structure, StructureKind } from '../structures';
+import type { Mission } from './mission';
+
+export const PLAYER = 1;
+export const ENEMY = 2;
+
+export interface Point {
+  x: number;
+  z: number;
+}
+
+export type MissionKey = 'blackout' | 'relief' | 'homecoming' | 'storm' | 'convoy' | 'longshot' | 'turncoat';
+
+export interface MissionInfo {
+  key: MissionKey;
+  title: string;
+  brief: string;
+  /** Which views it uses, for the menu. */
+  views: string;
+  /** Extra goals: one star each. */
+  bonus: [string, string, string];
+  seed: number;
+}
+
+interface Stage {
+  title: string;
+  text: string;
+}
+
+/** Everything that makes one mission different from another. */
+export interface MissionScript {
+  info: MissionInfo;
+  stages: Stage[];
+  /** The ground, where you start, and where they are. */
+  base: Point;
+  foe: Point;
+  map(seed: number): DesertMapSpec;
+  /** Lay out bases and troops (once, when the mission is created). */
+  setUp(m: Mission, sim: Sim): void;
+  update(m: Mission, sim: Sim): void;
+  /** Stages in which not being noticed matters: whose exposure to show. */
+  sneaking?: Record<number, string>;
+  /** Stages with a base to run or things to build. */
+  builds?: 'base' | 'traps';
+}
+
+/** Lays things out for one side. */
+export class Site {
+  constructor(
+    private readonly sim: Sim,
+    readonly owner: number,
+    readonly at: Point,
+  ) {}
+
+  /** Place something `dx`, `dz` tiles from the middle. */
+  put(kind: StructureKind, dx: number, dz: number, rot = 0, owner = this.owner): Structure | null {
+    return this.sim.placeStructure(kind, owner, this.at.x + dx, this.at.z + dz, rot);
+  }
+
+  /** Walls, towers, gates and stairs. `guns`: which corners are gun towers (0 NW, 1 NE, 2 SW, 3 SE). */
+  ring(r: number, gates: Side[], guns: number[] = []): void {
+    ringBlueprint(this.at.x, this.at.z, r, gates).forEach((p, i) => {
+      const s = this.sim.placeStructure(guns.includes(i) ? 'guntower' : p.kind, this.owner, p.tx, p.tz, p.rot);
+      if (s && p.kind === 'stairs') s.rot = this.sim.economy.stairsFacing(p.tx, p.tz, this.owner) ?? 0;
+      if (s && guns.includes(i)) s.aim = Math.atan2(p.tx + 1 - this.at.x, p.tz + 1 - this.at.z);
+    });
+  }
+
+  /** Low walls with the way in open. */
+  fence(r: number, open: Side): void {
+    for (const p of ringBlueprint(this.at.x, this.at.z, r, [open])) if (p.kind === 'wall') this.sim.placeStructure('wall', this.owner, p.tx, p.tz, p.rot);
+  }
+}
+
+export const centre = (s: Structure): Point => ({ x: s.tx + s.w / 2, z: s.tz + s.h / 2 });
+export const apart = (a: Point, b: Point): number => Math.hypot(a.x - b.x, a.z - b.z);

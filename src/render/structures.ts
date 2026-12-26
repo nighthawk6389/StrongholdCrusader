@@ -42,6 +42,11 @@ function glowTexture(): THREE.CanvasTexture {
   return t;
 }
 
+interface MovingPart {
+  id: number;
+  move: (s: Structure, time: number, dt: number) => void;
+}
+
 interface GunMount {
   id: number;
   gun: THREE.Object3D;
@@ -535,8 +540,114 @@ export function bodyGeometry(kind: StructureKind, owner: number): THREE.BufferGe
           cylinder(0.16, 0.16, 0.96, 0, 0.24, 0.03, 0xa7a9a2, 7, { rz: Math.PI / 2 }),
         ]),
       );
+    case 'alarm':
+      return cached('alarm', () =>
+        merge([
+          box(0.42, 0.16, 0.42, 0, 0.08, 0, COLORS.concreteDark),
+          cylinder(0.035, 0.045, 1.95, 0, 1.05, 0, COLORS.metal, 6),
+          box(0.26, 0.34, 0.14, 0, 0.78, 0.08, 0xb02a1e),
+          box(0.14, 0.08, 0.02, 0, 0.87, 0.155, 0xe0dccc),
+          cone(0.13, 0.24, -0.16, 1.82, 0, 0x9a978c, 8, { rz: -Math.PI / 2 }),
+          cone(0.13, 0.24, 0.16, 1.82, 0, 0x9a978c, 8, { rz: Math.PI / 2 }),
+        ]),
+      );
+    case 'breaker':
+      return cached('breaker', () =>
+        merge([
+          box(0.86, 0.12, 0.62, 0, 0.06, 0, COLORS.concreteDark),
+          box(0.74, 0.86, 0.42, 0, 0.55, -0.02, 0x6f7a74),
+          box(0.82, 0.05, 0.52, 0, 1.0, 0, 0x5b645f),
+          box(0.02, 0.76, 0.02, 0, 0.55, 0.2, 0x3a403c),
+          box(0.15, 0.15, 0.01, -0.18, 0.7, 0.2, COLORS.lamp, { rz: Math.PI / 4 }),
+        ]),
+      );
+    case 'junction':
+      return cached('junction', () =>
+        merge([
+          box(0.5, 0.72, 0.3, 0.08, 0.4, 0.05, 0x5d7a62),
+          box(0.55, 0.05, 0.36, 0.08, 0.78, 0.05, 0x4b6350),
+          cylinder(0.05, 0.065, 2.7, -0.34, 1.35, -0.12, WOOD, 6),
+          box(0.05, 0.05, 0.6, -0.34, 2.35, -0.12, WOOD_DARK),
+          box(0.05, 0.05, 0.6, -0.34, 2.52, -0.12, WOOD_DARK),
+        ]),
+      );
+    case 'drums':
+      return cached('drums', () =>
+        merge([
+          box(0.62, 0.1, 0.62, -0.2, 0.05, -0.2, WOOD),
+          ...[
+            [-0.35, -0.35, 0.32],
+            [-0.04, -0.35, 0.32],
+            [-0.35, -0.04, 0.32],
+            [-0.04, -0.04, 0.32],
+            [0.31, 0.02, 0.22],
+            [0.24, 0.33, 0.22],
+          ].map(([x, z, y], i) => cylinder(0.145, 0.145, 0.44, x, y, z, i % 3 === 2 ? 0x9a4a22 : 0xa8301e, 8)),
+        ]),
+      );
+    case 'cell':
+      return cached('cell', () => {
+        const parts = [box(1.92, 0.08, 1.92, 0, 0.04, 0, COLORS.concreteDark), box(2.02, 0.05, 2.02, 0, 1.47, 0, 0x7d7a70)];
+        for (let i = 0; i <= 8; i++) {
+          const x = -0.9 + i * 0.225;
+          for (const s of [-0.9, 0.9]) {
+            if (s < 0 || Math.abs(x) > 0.3) parts.push(box(0.03, 1.4, 0.03, x, 0.75, s, 0x4e4a42));
+            parts.push(box(0.03, 1.4, 0.03, s, 0.75, x, 0x4e4a42));
+          }
+        }
+        parts.push(box(0.4, 0.1, 1.2, -0.6, 0.36, -0.12, 0x8b8468), box(0.4, 0.1, 1.2, 0.6, 0.36, -0.12, 0x8b8468));
+        return merge(parts);
+      });
+    case 'hatch':
+      return cached('hatch', () =>
+        merge([
+          box(0.64, 0.02, 0.64, 0, 0.1, 0, 0x050505),
+          box(0.86, 0.13, 0.13, 0, 0.06, 0.365, COLORS.concrete),
+          box(0.86, 0.13, 0.13, 0, 0.06, -0.365, COLORS.concrete),
+          box(0.13, 0.13, 0.6, 0.365, 0.06, 0, COLORS.concrete),
+          box(0.13, 0.13, 0.6, -0.365, 0.06, 0, COLORS.concrete),
+          box(0.66, 0.62, 0.04, 0, 0.42, -0.45, 0x6c4630, { rx: -0.35 }),
+        ]),
+      );
+    case 'radar':
+      return cached(`radar${owner}`, () =>
+        merge([
+          box(1.3, 0.14, 2.3, 0, 0.42, 0, 0x2b2d26),
+          box(1.26, 0.92, 1.2, 0, 0.94, -0.52, 0x5f6748),
+          box(1.32, 0.05, 1.26, 0, 1.42, -0.52, 0x474d37),
+          box(0.42, 0.78, 0.02, -0.32, 0.89, 0.09, 0x474d37),
+          box(0.34, 0.2, 0.02, 0.35, 1.1, 0.09, team),
+          cylinder(0.26, 0.34, 0.8, 0, 0.88, 0.62, 0x5f6748, 10),
+          box(0.42, 0.36, 0.7, 1.12, 0.24, 0.55, 0x8a8b52),
+          ...[-0.65, 0.65].flatMap((x) => [0.35, -0.1].map((z) => cylinder(0.2, 0.2, 0.14, x, 0.2, z, 0x1c1c1c, 8, { rz: Math.PI / 2 }))),
+          ...[-1, 1].flatMap((x) => [-1.15, 1.15].map((z) => box(0.12, 0.42, 0.12, x, 0.21, z, COLORS.metal))),
+        ]),
+      );
+    case 'charges':
+      return cached('charges', () =>
+        merge([
+          cone(0.62, 1.55, 0, 0.77, -0.04, 0xa08a6c, 6),
+          sphere(0.4, -0.3, 0.16, 0.26, 0x958062, 6, 4),
+          sphere(0.34, 0.34, 0.14, 0.24, 0xa88f70, 6, 4),
+          box(0.5, 0.2, 0.1, 0, 0.5, 0.42, 0x9c8a4e, { rx: -0.3 }),
+          box(0.03, 0.95, 0.03, 0.42, 0.47, 0.5, WOOD_DARK),
+          box(0.24, 0.15, 0.02, 0.56, 0.86, 0.5, 0xb8281c),
+        ]),
+      );
+    case 'rubble':
+      return cached('rubble', () =>
+        merge([
+          sphere(0.52, 0.08, 0.26, 0.04, 0xa08a6c, 6, 4),
+          sphere(0.36, -0.34, 0.14, -0.24, 0x958062, 6, 4),
+          sphere(0.3, 0.3, 0.1, -0.36, 0xa88f70, 6, 4),
+          sphere(0.26, -0.26, 0.1, 0.34, 0x9a8464, 6, 4),
+        ]),
+      );
   }
 }
+
+/** Kinds that turn with the way they were put down. */
+const FACES = new Set<StructureKind>(['gate', 'stairs', 'ramp', 'alarm', 'breaker', 'junction', 'charges', 'rubble', 'hatch']);
 
 /** Pixels per tile above which a building is drawn as its full model (below: the light one). */
 const NEAR = 40;
@@ -697,7 +808,7 @@ export class StructureRenderer {
       const fire = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.35, 5), this.lampMaterial);
       fire.position.set(0.3, 0.3, 0.45);
       root.add(fire);
-    } else if (s.kind === 'gate' || s.kind === 'stairs' || s.kind === 'ramp') {
+    } else if (FACES.has(s.kind)) {
       mesh.rotation.y = s.rot;
     } else if (s.kind === 'floodlight') {
       mesh.rotation.y = s.rot;
@@ -760,6 +871,8 @@ export class StructureRenderer {
       root.add(gun);
       this.guns.push({ id: s.id, gun });
     }
+    const extra = this.movingPart(s, paint, dress);
+    if (extra) mesh.add(extra);
     // Upgrade badge: a gold chevron per level above 1.
     for (let k = 1; k < (s.level ?? 1); k++) {
       const chevron = new THREE.Mesh(this.badgeGeo, this.badgeMat);
@@ -773,6 +886,66 @@ export class StructureRenderer {
       for (const d of lods) d.mesh.geometry = d.light;
     }
   }
+
+  /** The part of a device that turns, swings or blinks. */
+  private movingPart(s: Structure, paint: THREE.Material, dress: (m: THREE.Mesh, name: string) => void): THREE.Object3D | null {
+    const part = (name: string, plain: () => THREE.BufferGeometry): THREE.Mesh => {
+      const m = new THREE.Mesh(cached(name, plain), paint);
+      dress(m, name);
+      m.castShadow = true;
+      return m;
+    };
+    let o: THREE.Object3D;
+    let move: MovingPart['move'];
+    if (s.kind === 'camera') {
+      o = part('cameraHead', () => merge([box(0.12, 0.12, 0.34, 0, 0.06, 0.04, 0xd8d2c4), cylinder(0.04, 0.04, 0.05, 0, 0.055, 0.22, 0x182838, 8, { rx: Math.PI / 2 })]));
+      o.position.y = 2.38;
+      move = (q) => {
+        o.rotation.y = this.sim.vision.beamAngle(q);
+        o.rotation.x = q.powered ? 0.16 : 0.7;
+      };
+    } else if (s.kind === 'radar') {
+      o = part('radarDish', () => merge([cylinder(0.16, 0.2, 0.2, 0, 0.1, 0, 0x2b2d26, 8), box(0.1, 0.7, 0.1, 0, 0.4, -0.1, COLORS.metal), box(2.3, 0.86, 0.1, 0, 0.72, 0, 0xb9b8ab), box(0.12, 0.12, 0.16, 0, 0.7, 0.76, 0x2b2d26)]));
+      o.position.set(0, 1.26, 0.62);
+      move = (q, t) => void (o.rotation.y = q.powered ? t * 0.9 : o.rotation.y);
+    } else if (s.kind === 'cell') {
+      o = part('cageDoor', () => merge([...[0, 0.17, 0.34, 0.51, 0.68].map((x) => box(0.03, 1.26, 0.03, x, 0.63, 0, 0x4e4a42)), box(0.68, 0.04, 0.04, 0.34, 0.64, 0, 0x4e4a42), box(0.13, 0.17, 0.07, 0.6, 0.64, 0, 0x26272a)]));
+      o.position.set(-0.34, 0.1, 0.9);
+      move = (q, _t, dt) => {
+        const want = this.sim.devices.works(q.id) ? 0 : -1.9;
+        o.rotation.y += (want - o.rotation.y) * (1 - Math.exp(-6 * dt));
+      };
+    } else if (s.kind === 'alarm') {
+      const lamp = new THREE.Mesh<THREE.BufferGeometry, THREE.Material>(this.beaconGeo, this.lampOff);
+      lamp.position.set(0, 2.1, 0);
+      const halo = new THREE.Sprite(this.beaconHalo);
+      halo.scale.setScalar(1.5);
+      lamp.add(halo);
+      o = lamp;
+      move = (q, t) => {
+        const on = this.sim.devices.raised.has(q.owner) && this.sim.devices.works(q.id);
+        const beat = on && (t * 1.6 + q.id * 0.13) % 1 < 0.5;
+        lamp.material = beat ? this.beaconMat : this.lampOff;
+        halo.visible = beat;
+      };
+    } else if (s.kind === 'breaker') {
+      o = new THREE.Mesh(cached('lever', () => merge([box(0.03, 0.2, 0.03, 0, 0.1, 0, COLORS.metal), box(0.06, 0.07, 0.06, 0, 0.21, 0, 0xc03024)])), this.bodyMat);
+      o.position.set(0.17, 0.62, 0.235);
+      move = (q, _t, dt) => {
+        const want = this.sim.devices.works(q.id) ? 0.25 : 2.6;
+        o.rotation.x += (want - o.rotation.x) * (1 - Math.exp(-14 * dt));
+      };
+    } else return null;
+    this.moving.push({ id: s.id, move });
+    move(s, 0, 9);
+    return o;
+  }
+
+  private moving: MovingPart[] = [];
+  private time = 0;
+  private beaconGeo = new THREE.SphereGeometry(0.055, 10, 8);
+  private beaconMat = new THREE.MeshBasicMaterial({ color: 0xff3a22 });
+  private beaconHalo = new THREE.SpriteMaterial({ map: this.haloMat.map, color: 0xff3018, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
 
   private detailed(name: string): [THREE.BufferGeometry, THREE.BufferGeometry] | null {
     const full = this.models?.get(`${name}:0`);
@@ -833,11 +1006,17 @@ export class StructureRenderer {
     }
     this.searchlights = this.searchlights.filter((sl) => sl.id !== id);
     this.guns = this.guns.filter((g) => g.id !== id);
+    this.moving = this.moving.filter((g) => g.id !== id);
     this.wallsDirty = true; // cheap to rebuild; covers wall removal
   }
 
   /** Per-frame: lamps follow power, searchlight beams sweep. `lightsOn` is 0 by day, 1 at night. */
-  update(lightsOn: number, focus: THREE.Vector3): void {
+  update(lightsOn: number, focus: THREE.Vector3, dt = 0.016): void {
+    this.time += dt;
+    for (const p of this.moving) {
+      const s = this.sim.structureById(p.id);
+      if (s) p.move(s, this.time, dt);
+    }
     this.updateTraps();
     this.shareLights(focus);
     for (const f of this.floodlights) {

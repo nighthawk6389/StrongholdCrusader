@@ -10,6 +10,7 @@ import { Posture } from '../sim/units';
 import { ViewCones } from './cones';
 import { Rounds } from './rounds';
 import { RopeRenderer } from './ropes';
+import { Sandstorm } from './storm';
 import { isWeak, noGraphicsCard } from './device';
 import { Governor, stepFor, STEPS } from './governor';
 import { Fx } from './fx';
@@ -86,6 +87,7 @@ export class GameRenderer {
   readonly director: CameraDirector;
   readonly units: UnitRenderer;
   readonly ropes: RopeRenderer;
+  readonly storm = new Sandstorm();
   /** Enemies' fields of view, shown while special forces are selected or under control. */
   readonly cones: ViewCones;
   /** Shots, spread out into the rounds they stand for. */
@@ -171,7 +173,7 @@ export class GameRenderer {
     this.units = new UnitRenderer(sim, quality.shadows);
     this.scene.add(this.units.group);
     this.ropes = new RopeRenderer(sim, quality.shadows);
-    this.scene.add(this.ropes.group);
+    this.scene.add(this.ropes.group, this.storm.group);
     this.cones = new ViewCones(sim);
     this.scene.add(this.cones.mesh);
     this.fx = new Fx(sim.map, (i) => sim.units.kind[i], quality.name === 'low');
@@ -365,7 +367,9 @@ export class GameRenderer {
     this.dayNight.reach = Math.min(40, Math.max(15, Math.ceil((this.rts.dist * 1.05 + 3) / 5) * 5));
     // Up close the finer shadow map sits right in front of the camera.
     if (close > 0) focus.lerp(this.tmp2.copy(this.director.look).sub(this.camera.position).setY(0).normalize().multiplyScalar(12).add(this.camera.position), close);
-    this.dayNight.update(this.sim.cycle, focus);
+    this.storm.update(gdt > 0 ? f.dt : 0, this.sim.haze, 1 - this.dayNight.night);
+    this.dayNight.sand = this.storm.k;
+    this.dayNight.update(this.sim.cycle, focus, gdt);
     this.dayNight.followCamera(this.camera.position);
     this.lights.update(this.lightNeed(f.controlled >= 0 || !!cs));
     this.clock += f.dt;
@@ -374,6 +378,12 @@ export class GameRenderer {
     const camDist = this.camera.position.distanceTo(this.director.look);
     fog.near = camDist * 1.4 + 10;
     fog.far = camDist * 3.2 + 60;
+    if (this.storm.k > 0) {
+      // Blowing sand closes in: not much further than a guard can see, and a little more from above.
+      const k = this.storm.k;
+      fog.near += (camDist * 0.7 - fog.near) * k;
+      fog.far += (camDist * 1.5 + 9 - fog.far) * k;
+    }
 
     const vision = this.sim.vision;
     this.ground.setLight(vision.light, vision.lightVersion, this.dayNight.night);
@@ -386,7 +396,7 @@ export class GameRenderer {
     // Aiming a tower's gun yourself: the crew up there would be in your face, so hide them.
     const crewed = (i: number): boolean =>
       !!cs && u.layer[i] === 1 && u.x[i] >= cs.tx && u.x[i] < cs.tx + cs.w && u.z[i] >= cs.tz && u.z[i] < cs.tz + cs.h;
-    const visible = (i: number): boolean => (owner[i] === team || seen[i] === 1) && !crewed(i);
+    const visible = (i: number): boolean => (owner[i] === team || seen[i] === 1) && !crewed(i) && !this.sim.devices.hidden(i);
     this.closeUp?.update(onGround, { day: 1 - this.dayNight.night, lamps: this.dayNight.lightsOn, sunDir: this.dayNight.sunDir }, Math.min(1300, this.canvas.height * (this.post?.scale ?? 1)), {
       alpha: f.alpha,
       dt: f.dt,
@@ -444,6 +454,11 @@ export class GameRenderer {
       if (s.kind === 'mines') continue;
       const cx = s.tx + s.w / 2;
       const cz = s.tz + s.h / 2;
+      if (s.kind === 'drums' && sim.devices.fuses.has(s.id)) {
+        const y = map.heightAt(cx, cz);
+        if (chance(40)) p.sparks(cx + 0.3, y + 0.5, cz + 0.3, 1);
+        if (chance(8)) p.greySmoke(cx + 0.3, y + 0.5, cz + 0.3, 0.25, 1);
+      }
       if (s.burn > 0) {
         const y = map.heightAt(cx, cz);
         if (chance(9)) p.flame(s.tx + Math.random(), y, s.tz + Math.random(), 1.1);

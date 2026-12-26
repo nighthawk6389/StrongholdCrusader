@@ -555,9 +555,17 @@ export class InputController {
       game.commandAt(p ?? { x: u.x[unit], z: u.z[unit], layer: 0 }, unit, -1);
       return;
     }
+    const tag = game.deviceTags.pick(x, y);
+    if (tag > 0) {
+      const d = game.sim.structureById(tag);
+      if (d) {
+        game.commandAt({ x: d.tx + d.w / 2, z: d.tz + d.h / 2, layer: 0 }, -1, d.id);
+        return;
+      }
+    }
     if (!p) return;
     const s = game.sim.structureAt(Math.floor(p.x), Math.floor(p.z));
-    if (s && s.owner !== game.player && (s.kind !== 'mines' || game.sim.traps.knows(game.player, s))) {
+    if (s && (s.owner !== game.player || game.sim.devices.meant([...game.selected], s)) && (s.kind !== 'mines' || game.sim.traps.knows(game.player, s))) {
       game.commandAt(p, -1, s.id);
       return;
     }

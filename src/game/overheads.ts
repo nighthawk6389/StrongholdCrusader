@@ -67,6 +67,7 @@ export class Overheads {
     for (let k = this.lines.length; k < this.lineEls.length; k++) this.lineEls[k].style.display = 'none';
 
     this.marks = 0;
+    const runner = sim.devices.alarmRunner(me);
     for (let i = 0; i < u.count && this.marks < MAX_MARKS; i++) {
       if (!u.alive[i]) continue;
       if (u.owner[i] === me) {
@@ -76,6 +77,10 @@ export class Overheads {
         continue;
       }
       if (!vision.isSeen(me, i) || this.lines.some((l) => l.unit === i)) continue;
+      if (i === runner) {
+        this.mark(sim, view, i, alpha, 'runner', 1);
+        continue;
+      }
       const level = awareness.level[i];
       if (level === Alert.Wary && tick < awareness.lookUntil[i]) this.mark(sim, view, i, alpha, 'wary', 1);
       else if (level === Alert.Alarmed && awareness.partyOf[i] > 0) this.mark(sim, view, i, alpha, 'alarmed', 1);
@@ -88,7 +93,7 @@ export class Overheads {
     if (!this.place(sim, view, i, alpha, 1.5, el)) return;
     if (el.dataset.kind !== kind) {
       el.dataset.kind = kind;
-      el.textContent = kind === 'wary' ? '?' : kind === 'alarmed' ? '!' : '';
+      el.textContent = kind === 'wary' ? '?' : kind === 'alarmed' ? '!' : kind === 'runner' ? '!!' : '';
     }
     const f = `${Math.round(fill * 20) * 5}%`;
     if (el.dataset.fill !== f) {

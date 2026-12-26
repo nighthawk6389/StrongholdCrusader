@@ -141,6 +141,8 @@ export interface ControlInfo {
   dozer: boolean;
   /** Charge-plant (or ramp / ditch work) progress 0..1, else null. */
   plant: number | null;
+  /** What they're working on instead of a charge (an alarm box, a lock…). */
+  doing: string | null;
   /** Drone battery 0..1 and seconds left (null for non-drones). */
   battery: number | null;
   batterySec: number;

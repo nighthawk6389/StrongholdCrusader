@@ -15,6 +15,7 @@ import { audio, type Listener } from '../audio/AudioEngine';
 import { DIR_X, DIR_Z } from '../sim/flowfield';
 import { gunOf } from '../sim/guns';
 import type { ShotEvent } from '../render/rounds';
+import { DeviceTags } from './deviceTags';
 import { LeaderTags } from './leaderTags';
 import { Overheads } from './overheads';
 import { RadioLog, openCalls } from './radioLog';
@@ -234,6 +235,8 @@ export class Game implements GameActions {
   private acc = 0;
   private last = 0;
   private hudTimer = 0;
+  /** The soldier you control is in a tunnel: nothing to see. */
+  private underground = false;
   private frames = 0;
   private fpsTimer = 0;
   private simMsAcc = 0;
@@ -242,6 +245,7 @@ export class Game implements GameActions {
   private tauntTimer = 0;
   private readonly radio = new RadioLog();
   private readonly leaderTags: LeaderTags;
+  readonly deviceTags: DeviceTags;
   private readonly overheads: Overheads;
   /** Last plain move order, to tell a second click on the same spot (= run). */
   private lastMove = { x: 0, z: 0, at: -1e9, ids: '' };
@@ -282,6 +286,7 @@ export class Game implements GameActions {
     this.renderer.rts.jumpTo(scenario.playerBase.x + 8, scenario.playerBase.z + 2);
     this.input = new InputController(canvas, overlay, this);
     this.leaderTags = new LeaderTags(overlay);
+    this.deviceTags = new DeviceTags(overlay);
     this.overheads = new Overheads(overlay);
     this.renderer.rounds.heard = (e, offsets, every) => this.hearGun(e, offsets, every);
 
@@ -516,6 +521,7 @@ export class Game implements GameActions {
       this.pushMission();
     }
     audio.update(dt, this.sim.cycle.daylight, this.paused || !!this.sim.result);
+    audio.setWind(this.paused ? 0 : Math.max(0, 1 - this.sim.haze) * 0.55);
     if (this.selectedStructure >= 0 && !this.sim.structureById(this.selectedStructure)) this.deselectStructure();
     const rs = this.selectedStructure >= 0 ? this.sim.structureById(this.selectedStructure) : undefined;
     this.renderer.setRallyMarker(rs && rs.owner === this.player && rs.rallyX !== undefined && rs.rallyZ !== undefined ? { x: rs.rallyX, z: rs.rallyZ } : null);
@@ -528,6 +534,10 @@ export class Game implements GameActions {
 
     this.overheads.update(this.sim, this.player, this.renderer, this.paused ? 1 : this.acc / TICK_SEC, gameDt, this.controlled);
     this.leaderTags.update(this.sim, this.controlled >= 0 || this.controlledStruct >= 0 ? NO_SELECTION : this.selected, this.renderer, this.paused ? 1 : this.acc / TICK_SEC);
+
+    this.deviceTags.update(this.sim, this.controlledStruct >= 0 || this.sim.result ? NO_SELECTION : this.selected, this.controlled, this.renderer);
+    const under = this.controlled >= 0 && this.sim.devices.hidden(this.controlled);
+    if (under !== this.underground) document.documentElement.classList.toggle('underground', (this.underground = under));
 
     this.frames++;
     this.fpsTimer += dt;
@@ -735,6 +745,7 @@ export class Game implements GameActions {
       charges: 0,
       dozer: false,
       plant: null,
+      doing: null,
       battery: null,
       batterySec: 0,
       strike: false,
@@ -770,7 +781,8 @@ export class Game implements GameActions {
         plant:
           u.plantTimer[c] > 0
             ? 1 - u.plantTimer[c] / (t.dozer && this.sim.structureById(u.targetStruct[c])?.kind === 'ditch' ? DOZER_FILL_SEC : t.plantSec)
-            : null,
+            : (this.sim.devices.progress(c)?.k ?? null),
+        doing: this.sim.devices.progress(c)?.doing ?? null,
         battery: t.fly ? Math.max(0, u.battery[c] / t.battery) : null,
         batterySec: Math.max(0, Math.round(u.battery[c])),
         strike: !!t.blast,
@@ -1059,6 +1071,12 @@ export class Game implements GameActions {
         case 'ignited':
           audio.play('whoosh', e, L);
           break;
+        case 'siren':
+          audio.play('siren', e, { ...L, range: 60 }, 0.7, 11);
+          break;
+        case 'device':
+          this.hearDevice(e, L);
+          break;
         case 'rope':
           audio.play(e.what === 'throw' ? 'rope' : e.what === 'cut' ? 'snap' : 'cloth', e, L, 0.7);
           break;
@@ -1081,6 +1099,48 @@ export class Game implements GameActions {
           audio.play(e.result === 'victory' ? 'victory' : 'defeat', undefined, undefined, 0.8);
           break;
       }
+    }
+  }
+
+  private hearDevice(e: Extract<SimEvent, { type: 'device' }>, L: Listener): void {
+    const near = { ...L, range: Math.max(14, L.range) };
+    switch (e.what) {
+      case 'fuse':
+        audio.play('fuse', e, near, 0.9);
+        break;
+      case 'dark':
+        audio.play('breaker', e, near);
+        break;
+      case 'light':
+        audio.play('breaker', e, near, 0.6);
+        break;
+      case 'smash':
+        audio.play(e.kind === 'generator' ? 'breaker' : 'glass', e, near, 0.8);
+        break;
+      case 'cut':
+        audio.play(e.kind === 'generator' ? 'breaker' : 'cut', e, near, 0.8);
+        break;
+      case 'open':
+        audio.play('lock', e, near);
+        break;
+      case 'tapped':
+        audio.play('line', e, near);
+        break;
+      case 'rockfall':
+        audio.play('rockfall', e, { ...L, range: 40 });
+        break;
+      case 'burst':
+        audio.play('bigExplosion', e, { ...L, range: Math.max(20, L.range) });
+        break;
+      case 'truck':
+        audio.play('starter', e, near);
+        break;
+      case 'captured':
+        audio.play('lock', e, near, 0.8);
+        break;
+      case 'tunnel':
+        audio.play('lock', e, near, 0.4);
+        break;
     }
   }
 
@@ -1417,6 +1477,17 @@ export class Game implements GameActions {
     }
     if (enemyStructure >= 0) {
       const s = this.sim.structureById(enemyStructure);
+      // Something to be worked on: whoever is nearest goes and does it. Asked for again, they shoot at it instead.
+      if (s && this.sim.devices.meant(ids, s)) {
+        const again = this.lastUse.id === s.id && performance.now() - this.lastUse.at < REPEAT_MS && s.owner !== this.player;
+        this.lastUse = { id: s.id, at: performance.now() };
+        this.renderer.fx.moveMarker(s.tx + s.w / 2, s.tz + s.h / 2);
+        if (!again) {
+          this.sim.enqueue({ type: 'useDevice', owner: this.player, ids, id: s.id });
+          return;
+        }
+      }
+      if (s && s.owner === this.player) return this.commandAt(point, -1, -1);
       const canBreach = (id: number): boolean => {
         const t = UNIT_TYPES[this.sim.units.kind[id]];
         return this.sim.units.charges[id] > 0 || !!t.blast || t.siege || !!t.artillery || (s?.kind === 'ditch' && (t.charges > 0 || t.dozer));
@@ -1438,6 +1509,8 @@ export class Game implements GameActions {
     this.sim.enqueue({ type: 'move', owner: this.player, ids, x: point.x, z: point.z, layer: point.layer, run });
     this.renderer.fx.moveMarker(point.x, point.z);
   }
+
+  private lastUse = { id: -1, at: -1e9 };
 
   issueMove(x: number, z: number, layer = 0): void {
     this.commandAt({ x, z, layer }, -1, -1);
@@ -1803,6 +1876,17 @@ export class Game implements GameActions {
       ctx.fillStyle = mine ? (this.selected.has(i) ? '#7dff8a' : '#9cc0ff') : '#ff3b30';
       ctx.fillRect(u.x[i] * sx - r / 2, u.z[i] * sz - r / 2, r, r);
     }
+    // Things to be used.
+    if (sim.mission) {
+      ctx.fillStyle = '#7fe6d2';
+      for (const s of sim.structures) {
+        if (!sim.devices.special(s.kind) || !sim.devices.works(s.id)) continue;
+        const [dx, dz] = [(s.tx + s.w / 2) * sx, (s.tz + s.h / 2) * sz];
+        ctx.beginPath();
+        ctx.arc(dx, dz, 2.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
     const goal = sim.mission?.status(sim).marker;
     if (goal) {
       const [gx, gz] = [goal.x * sx, goal.z * sz];
@@ -1870,7 +1954,7 @@ export class Game implements GameActions {
   }
 
   setBuildOpen(open: boolean): void {
-    if (open && useHud.getState().mission?.builds === false) return;
+    if (open && useHud.getState().mission?.builds === null) return;
     if (open) this.cancelPlacing();
     setHud({ buildOpen: open, moraleOpen: false });
   }

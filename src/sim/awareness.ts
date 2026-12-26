@@ -56,6 +56,8 @@ interface Body {
 /** How far a shot carries: enough to alarm people, or (silenced) just to make them look up. */
 const LOUD = 26;
 const QUIET = 5;
+/** How far one carries under the noise of heavy guns. */
+const DIN = 7;
 /** Friends this close to somebody who is hit know about it. */
 const SHOUT = 11;
 /** How long an alarm lasts without anything new, and how long people stay on edge after it. */
@@ -76,6 +78,8 @@ export class Awareness {
   readonly level = new Uint8Array(MAX_UNITS);
   /** Tick this level wears off. */
   readonly until = new Int32Array(MAX_UNITS);
+  /** Tick they were last alarmed after being calm. */
+  readonly since = new Int32Array(MAX_UNITS);
   /** Where they think the trouble is, and when that reaches them (0 = nothing pending). */
   readonly hintX = new Float32Array(MAX_UNITS);
   readonly hintZ = new Float32Array(MAX_UNITS);
@@ -93,6 +97,9 @@ export class Awareness {
   readonly bodies: Body[] = [];
   /** Sides that act on what they notice by themselves. (The player's soldiers take cover, but wait for orders.) */
   readonly minds = new Set<number>([2]);
+  /** How far noise carries, as a share of normal (wind), and the tick until which something louder covers it. */
+  hush = 1;
+  din = 0;
   private nextId = 1;
 
   constructor(private readonly sim: Sim) {}
@@ -137,6 +144,7 @@ export class Awareness {
     if (!this.reacts(i)) return;
     const { tick } = this.sim;
     const news = this.level[i] < Alert.Alarmed || Math.hypot(this.hintX[i] - x, this.hintZ[i] - z) > 5;
+    if (this.level[i] !== Alert.Alarmed) this.since[i] = tick;
     this.level[i] = Alert.Alarmed;
     this.until[i] = tick + ALARM_TICKS;
     if (!news) return;
@@ -186,7 +194,8 @@ export class Awareness {
       if (this.heardAt[shooter] > 0 && tick - this.heardAt[shooter] < 12) return;
       this.heardAt[shooter] = tick;
     }
-    const r = silenced ? QUIET : LOUD;
+    const covered = tick < this.din;
+    const r = (silenced ? QUIET : covered ? DIN : LOUD) * this.hush;
     for (let j = 0; j < u.count; j++) {
       if (!u.alive[j] || u.owner[j] === owner) continue;
       const dx = u.x[j] - x;
@@ -231,6 +240,7 @@ export class Awareness {
 
   /** Soldier j was killed, by somebody at (x, z) if that is known. */
   died(j: number, x: number, z: number, known: boolean): void {
+    if (this.sim.tick < this.din) known = false;
     const u = this.sim.units;
     this.leaveParty(j);
     this.posts.delete(j);
@@ -320,6 +330,7 @@ export class Awareness {
   /** The news has sunk in. */
   private react(i: number): void {
     const { sim } = this;
+    if (sim.devices.onErrand(i)) return;
     const u = sim.units;
     const act = this.minds.has(u.owner[i]);
     // On the way back to a post, or on a beat: that can wait.
@@ -347,7 +358,7 @@ export class Awareness {
     const { sim } = this;
     const u = sim.units;
     const { tick } = sim;
-    if ((tick + i) % 2 !== 0 || u.order[i] !== Order.Idle || u.target[i] >= 0 || sim.ropes.busy(i)) return;
+    if ((tick + i) % 2 !== 0 || u.order[i] !== Order.Idle || u.target[i] >= 0 || sim.tied(i) || sim.devices.onErrand(i)) return;
     if (sim.tick < this.lookUntil[i] || this.level[i] === Alert.Alarmed) {
       u.heading[i] = turnToward(u.heading[i], Math.atan2(this.hintX[i] - u.x[i], this.hintZ[i] - u.z[i]), 6 * TICK_SEC);
       return;

@@ -598,6 +598,30 @@ export class Particles {
     this.glow.spawn({ x, y, z, life: 0.06, s0: 0.5 * size, s1: 0.3 * size, c0: [3, 2.2, 1], a: 0.9, fadeIn: 0.01, drag: 0 });
   }
 
+  /** A shower of sparks: a cut cable, a smashed lamp, a burning fuse. */
+  sparks(x: number, y: number, z: number, n: number, colour: [number, number, number] = [4, 2.6, 0.9]): void {
+    for (let i = 0; i < n; i++) this.glow.spawn({ x, y, z, vx: rand(-1.6, 1.6), vy: rand(0.4, 2.6), vz: rand(-1.6, 1.6), life: rand(0.2, 0.55), s0: 0.1, s1: 0.04, c0: colour, grav: 9, drag: 0.6, fadeIn: 0.01 });
+  }
+
+  /** Fuel going up: a tall ball of fire that rolls into black smoke, and pools that go on burning. */
+  fireball(x: number, z: number): void {
+    const y = this.ground(x, z);
+    this.explosion(x, z, 1.5, 0x8a3a22);
+    for (let i = 0; i < 14; i++) {
+      const up = i / 14;
+      this.fire.spawn({ x: x + rand(-0.7, 0.7), y: y + 0.4 + up * 1.6, z: z + rand(-0.7, 0.7), vx: rand(-0.8, 0.8), vy: 2 + up * 3.4, vz: rand(-0.8, 0.8), life: rand(0.7, 1.3), s0: 1.2, s1: 3.6, c0: [2.1, 0.95, 0.26], c1: [0.6, 0.12, 0.02], a: 0.85, drag: 1.6, lift: 1.4, fadeIn: 0.04 });
+    }
+    for (let i = 0; i < 9; i++) this.blackSmoke(x + rand(-0.8, 0.8), y + 1.5 + i * 0.45, z + rand(-0.8, 0.8), 1.5);
+    for (let i = 0; i < 4; i++) this.fires.push({ x: x + rand(-1.8, 1.8), y: y + 0.05, z: z + rand(-1.8, 1.8), t: rand(7, 14), scale: rand(0.5, 0.9) });
+  }
+
+  /** A rock face coming down across the road. */
+  rockfall(x: number, z: number, along: number): void {
+    const y = this.ground(x, z);
+    for (let i = 0; i < 26; i++) this.debris.throw(x + rand(-1, 1), y + rand(1, 3), z + rand(-0.5, 0.5) * along, rand(0.7, 1.3), i % 2 ? 0x9c8566 : 0x7f6b50);
+    for (let i = 0; i < 30; i++) this.dust(x + rand(-1.5, 1.5), y + rand(0.2, 2), z + rand(-0.6, 0.6) * along, 2.2, 3.5, 4.5);
+  }
+
   /** A round hitting the ground or a wall. */
   impact(x: number, y: number, z: number): void {
     this.dust(x, y, z, 0.35, 0.6, 0.8);

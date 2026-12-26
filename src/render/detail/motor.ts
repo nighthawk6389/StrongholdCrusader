@@ -11,10 +11,10 @@ import { TRACK_PHASES, VEHICLE_SPECS } from './vehicles';
 const NEAR = 48;
 const LINK = 0.088;
 
-const SPEC: Record<number, number> = { [UnitKind.ArmoredCar]: 0, [UnitKind.Tank]: 1, [UnitKind.Howitzer]: 2, [UnitKind.Breacher]: 3 };
+const SPEC: Record<number, number> = { [UnitKind.ArmoredCar]: 0, [UnitKind.Tank]: 1, [UnitKind.Howitzer]: 2, [UnitKind.Breacher]: 3, [UnitKind.Truck]: 4 };
 
 /** Where shots leave, relative to the turret (or the hull if it has none). */
-const MUZZLE = [new THREE.Vector3(0, 0.135, 0.58), new THREE.Vector3(0, 0.2, 1.95), new THREE.Vector3(0, 1.69, 1.55), new THREE.Vector3(-0.12, 1.24, 0.04)];
+const MUZZLE = [new THREE.Vector3(0, 0.135, 0.58), new THREE.Vector3(0, 0.2, 1.95), new THREE.Vector3(0, 1.69, 1.55), new THREE.Vector3(-0.12, 1.24, 0.04), new THREE.Vector3(0, 0.8, 1)];
 
 /** Same model drawn many times; grows as needed. */
 class Batch {

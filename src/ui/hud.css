@@ -2699,8 +2699,27 @@ kbd {
 .mission-seen.alarm .tut-bar > div {
   background: #ff5a45;
 }
+.mission-seen.spotted,
+.mission-seen.runner {
+  color: #ff9c6a;
+}
+.mission-seen.runner {
+  font-weight: 800;
+}
+.mission-note {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #ffc65c;
+}
+.mission-note.good {
+  color: #a7dc94;
+}
 .mission-ready {
   align-self: flex-start;
+}
+.build-only {
+  align-self: center;
+  font-weight: 700;
 }
 .briefing .mission-plan {
   margin: 0 0 12px;
@@ -2812,7 +2831,11 @@ kbd {
 }
 @media (max-height: 500px) {
   .mission-card.in-control {
-    width: 168px;
+    width: 206px;
+  }
+  .mission-note {
+    font-size: 11.5px;
+    line-height: 1.25;
   }
   .mission-card.in-control .tut-text {
     font-size: 11.5px;
@@ -3066,4 +3089,50 @@ kbd {
   .notice-arc {
     top: -96px;
   }
+}
+
+.head-mark[data-kind='runner'] {
+  width: 24px;
+  border-radius: 9px;
+  background: #ff5a2e;
+  color: #fff;
+  animation: runner-pulse 0.5s infinite alternate;
+}
+
+@keyframes runner-pulse {
+  to {
+    box-shadow: 0 0 0 5px rgba(255, 90, 46, 0.35);
+  }
+}
+
+/* Names over things that can be used; the bar underneath fills while somebody is at it. */
+.device-tag {
+  position: absolute;
+  left: 0;
+  top: 0;
+  padding: 1px 7px 3px;
+  border-radius: 5px;
+  border-bottom: 1px solid rgba(127, 230, 210, 0.7);
+  background: linear-gradient(to right, #7fe6d2 var(--k, 0%), transparent var(--k, 0%)) bottom / 100% 3px no-repeat, rgba(12, 20, 20, 0.66);
+  color: #c9f4ea;
+  font: 700 11px/15px system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  letter-spacing: 0.2px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* In a tunnel: nothing to see until you climb out at the other end. */
+#input-overlay::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: #050403;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.35s;
+}
+
+.underground #input-overlay::after {
+  opacity: 1;
+  transition: opacity 0.12s;
 }

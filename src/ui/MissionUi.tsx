@@ -2,10 +2,18 @@ import { useEffect, useState } from 'react';
 import type { GameActions } from '../game/Game';
 import { starCount, type MissionProgress } from '../game/missionProgress';
 import { MISSION_KEYS, MISSIONS, type MissionKey } from '../sim/missions';
-import { useHud } from './store';
+import { useHud, type MissionHud } from './store';
 
 /** Seconds the instructions stay up on a phone. */
 const READ_SEC = 9;
+
+const MOOD: Record<MissionHud['mood'], string> = {
+  quiet: 'Unseen',
+  uneasy: 'They heard something',
+  spotted: 'They know you are here',
+  runner: 'Somebody is running for the alarm: stop them!',
+  alarm: 'Alarm raised',
+};
 
 const clock = (s: number): string => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
@@ -53,8 +61,8 @@ export function MissionCard({ game }: { game: GameActions }) {
     </span>
   );
   const exposure = m.exposure !== null && (
-    <div className={`mission-seen ${m.exposure >= 1 ? 'alarm' : m.exposure > 0.05 ? 'warm' : ''}`}>
-      <span>{m.exposure >= 1 ? 'Alarm raised' : m.exposure > 0.05 ? 'They see something' : 'Unseen'}</span>
+    <div className={`mission-seen ${m.mood === 'quiet' ? (m.exposure > 0.05 ? 'warm' : '') : m.mood === 'uneasy' ? 'warm' : m.mood}`}>
+      <span>{m.mood === 'quiet' && m.exposure > 0.05 ? 'They see something' : MOOD[m.mood]}</span>
       <div className="tut-bar">
         <div style={{ width: `${Math.min(1, m.exposure) * 100}%` }} />
       </div>
@@ -86,6 +94,7 @@ export function MissionCard({ game }: { game: GameActions }) {
         <div className="tut-title">{m.title}</div>
       )}
       {!(small && folded) && <div className="tut-text">{m.text}</div>}
+      {m.note && <div className={`mission-note ${m.note.good ? 'good' : ''}`}>{m.note.text}</div>}
       {exposure}
       {m.skippable && (
         <button type="button" className="btn mission-ready" onClick={() => game.missionReady()}>
@@ -157,7 +166,7 @@ export function MissionsMenu({ progress, onPlay }: { progress: MissionProgress; 
   return (
     <div className="mode-card missions-card">
       <span className="mode-title">Missions</span>
-      <span className="mode-desc">Three short battles where you are the soldier and the commander. They use the difficulty you pick under Skirmish.</span>
+      <span className="mode-desc">Seven battles where you are the soldier and the commander, each with something of its own to use: alarms, breakers, tunnels, telephone lines, falling rock. They use the difficulty you pick under Skirmish.</span>
       <div className="mission-list">
         {MISSION_KEYS.map((k) => {
           const bits = progress[k];

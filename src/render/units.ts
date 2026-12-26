@@ -162,7 +162,16 @@ function vehicleParts(): THREE.BufferGeometry[] {
     box(0.1, 0.1, 1.1, 0.32, 1.0, -0.25, 0xc9a23a, { rx: 0.25 }),
     box(0.04, 0.04, 0.4, -0.12, 1.16, -0.2, 0x151515),
   ]);
-  return [car, tank, howitzer, breacher];
+  const truck = merge([
+    box(0.92, 0.14, 2.3, 0, 0.36, -0.03, DARK),
+    box(0.6, 0.36, 0.6, 0, 0.56, 0.86, OLIVE),
+    box(0.8, 0.72, 0.5, 0, 0.74, 0.33, OLIVE),
+    box(0.68, 0.2, 0.04, 0, 0.94, 0.58, 0x1e2a30),
+    box(0.94, 0.26, 1.24, 0, 0.54, -0.58, 0x7d6242),
+    box(0.92, 0.6, 1.22, 0, 0.95, -0.58, 0x857a54),
+    ...[0.86, -0.42, -0.86].flatMap((z) => [wheel(-0.42, z), wheel(0.42, z)]),
+  ]);
+  return [car, tank, howitzer, breacher, truck];
 }
 
 /** Team-coloured markings for each vehicle (tinted per instance; the rest keeps its paint). */
@@ -172,10 +181,11 @@ function vehicleTeamParts(): THREE.BufferGeometry[] {
     merge([box(1.0, 0.1, 0.2, 0, 0.5, 0.95, 0xffffff), box(0.6, 0.1, 0.05, 0, 0.9, -0.59, 0xffffff), box(0.06, 0.12, 0.6, -0.42, 0.84, -0.12, 0xffffff), box(0.06, 0.12, 0.6, 0.42, 0.84, -0.12, 0xffffff)]),
     merge([box(0.46, 0.06, 0.06, 0, 0.82, 0.32, 0xffffff), box(0.3, 0.05, 0.3, 0, 0.66, 0.05, 0xffffff)]),
     merge([box(0.06, 0.18, 1.2, -0.51, 0.55, -0.1, 0xffffff), box(0.06, 0.18, 1.2, 0.51, 0.55, -0.1, 0xffffff), box(0.64, 0.06, 0.2, -0.12, 1.12, -0.55, 0xffffff)]),
+    merge([box(0.84, 0.16, 0.26, 0, 0.62, 0.3, 0xffffff), box(0.3, 0.03, 0.2, 0, 0.76, 0.86, 0xffffff)]),
   ];
 }
 
-const VEHICLE_VARIANT: Record<number, number> = { [UnitKind.ArmoredCar]: 0, [UnitKind.Tank]: 1, [UnitKind.Howitzer]: 2, [UnitKind.Breacher]: 3 };
+const VEHICLE_VARIANT: Record<number, number> = { [UnitKind.ArmoredCar]: 0, [UnitKind.Tank]: 1, [UnitKind.Howitzer]: 2, [UnitKind.Breacher]: 3, [UnitKind.Truck]: 4 };
 
 /** Civilian: shirt (tinted per job), head + hair. Legs are shared with soldiers. */
 function civilianParts(): { shirt: THREE.BufferGeometry; head: THREE.BufferGeometry } {
@@ -470,7 +480,7 @@ export class UnitRenderer {
     let bars = 0;
     let rifles = 0;
     const drones = [0, 0];
-    const vehicles = [0, 0, 0, 0];
+    const vehicles = [0, 0, 0, 0, 0];
     for (let i = 0; i < u.count; i++) {
       if (!u.alive[i] || !s.visible(i)) continue;
       const x = u.px[i] + (u.x[i] - u.px[i]) * s.alpha;

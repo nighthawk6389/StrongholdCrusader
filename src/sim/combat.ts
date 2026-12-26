@@ -159,7 +159,7 @@ export class Combat {
       if (u.repath[i] > 0) u.repath[i]--;
       if (this.raidCooldown[i] > 0) this.raidCooldown[i]--;
       // Both hands on the rope.
-      if (sim.ropes.busy(i)) {
+      if (sim.tied(i)) {
         u.target[i] = -1;
         continue;
       }
@@ -664,6 +664,7 @@ export class Combat {
     }
     sim.damageStructure(s, CHARGE_DAMAGE, true);
     sim.traps.igniteNear(bx, bz, 1.6);
+    sim.devices.heat(bx, bz, 2.2);
   }
 
   // ------------------------------------------------------------------ shooting
@@ -720,6 +721,7 @@ export class Combat {
     const ownTile = Math.floor(ox) + Math.floor(oz) * map.width;
 
     let maxT = range;
+    let block = 0;
     for (let t = 0.45; t <= range; t += 0.2) {
       const tx = Math.floor(ox + dx * t);
       const tz = Math.floor(oz + dz * t);
@@ -732,6 +734,7 @@ export class Combat {
       const b = map.blocked[tile];
       if (b === Block.Terrain || (!elevated && (b === Block.Structure || b === Block.Gate))) {
         maxT = t;
+        if (b === Block.Structure) block = map.structAt[tile];
         break;
       }
     }
@@ -790,7 +793,12 @@ export class Combat {
       const j = this.whizzed[k];
       if (Math.hypot(u.x[j] - ox, u.z[j] - oz) < endT + 1) sim.tactics.nearMiss(j, ox, oz, false);
     }
-    if (hit < 0) return -1;
+    if (hit < 0) {
+      // A stray round is all it takes to set off a fuel drum.
+      const s = block ? sim.structureById(block) : undefined;
+      if (s?.kind === 'drums') sim.damageStructure(s, damage);
+      return -1;
+    }
 
     const crit = aimed && hitPerp < 0.35 ? 2 : 1;
     const cover = u.layer[hit] === 1 ? DECK_COVER : 1;
@@ -921,6 +929,13 @@ export class Combat {
       head = false;
     }
 
+    const lamp = sim.devices.lampHit(o.owner, ex, ey, ez, dx, dy, dz, o.startT, hitT);
+    if (lamp) {
+      hit = -1;
+      hitT = lamp.t;
+      block = undefined;
+    }
+
     if (!o.quiet) this.bang(o.shooter, o.owner, o.mx, o.mz);
     if (o.shooter >= 0) u.lastShot[o.shooter] = sim.tick;
     const x = ex + dx * hitT;
@@ -955,13 +970,14 @@ export class Combat {
       this.damageUnit(hit, o.damage * (head ? o.headshot : 1) * (sly ? AMBUSH_AIMED : 1) * (st && soft ? st.infantryMul : 1), o.shooter, !!st?.ap);
     } else if (
       block &&
-      block.owner !== o.owner &&
-      block.owner !== 0 &&
+      (block.owner !== o.owner || block.kind === 'drums') &&
+      (block.owner !== 0 || block.kind === 'drums') &&
       (!STRUCTURE_DEFS[block.kind].armored || (o.shooter >= 0 && UNIT_TYPES[u.kind[o.shooter]].siege)) &&
       o.structDamage > 0
     ) {
       sim.damageStructure(block, o.structDamage, o.shooter >= 0 && UNIT_TYPES[u.kind[o.shooter]].siege);
     }
+    if (lamp) sim.devices.smash(lamp.s, o.owner);
     const sp = o.shooter >= 0 ? UNIT_TYPES[u.kind[o.shooter]] : null;
     if (sp && sp.splash > 0) {
       this.splash(x, z, o.owner, o.damage * 0.45, sp.splash, hit, sp.ap);
@@ -1366,6 +1382,7 @@ export class Combat {
       const d = distToRect(x, z, s);
       if (d < b.radius * 0.6) sim.damageStructure(s, b.structDamage * (1 - d / b.radius), true);
     }
+    sim.devices.heat(x, z, b.radius * 0.8);
   }
 
   // ------------------------------------------------------------------ splash & artillery
@@ -1387,6 +1404,7 @@ export class Combat {
   /** Area damage around an impact (not the unit that took the direct hit). */
   private splash(x: number, z: number, owner: number, dmg: number, radius: number, skip: number, ap: boolean): void {
     const u = this.sim.units;
+    this.sim.devices.heat(x, z, radius * 0.7);
     for (let j = 0; j < u.count; j++) {
       if (!u.alive[j] || u.owner[j] === owner || j === skip || UNIT_TYPES[u.kind[j]].fly) continue;
       const d = Math.hypot(u.x[j] - x, u.z[j] - z);
@@ -1557,6 +1575,8 @@ export class Combat {
         if (d > spec.range || d < spec.minRange) continue;
         const firing = !!t.artillery && sim.tick - u.lastShot[j] < spec.trackSec * TICK_RATE;
         if (!firing && !sim.vision.isSeen(s.owner, j)) continue;
+        // Nobody shells their own yard over one shadow in it.
+        if (sim.vision.sneaks(j) && sim.tactics.cover.inBase(s.owner, u.x[j], u.z[j])) continue;
         const score = d - (firing ? 1000 : t.vehicle ? 15 : 0);
         if (score < bestScore) {
           bestScore = score;
@@ -1620,7 +1640,7 @@ export class Combat {
   damageUnit(j: number, dmg: number, attacker: number, ap = false): void {
     const sim = this.sim;
     const u = sim.units;
-    if (!u.alive[j]) return;
+    if (!u.alive[j] || sim.devices.hidden(j)) return;
     if (!ap) dmg *= UNIT_TYPES[u.kind[j]].armor;
     sim.service.credit(attacker, j, dmg);
     u.hp[j] -= dmg;

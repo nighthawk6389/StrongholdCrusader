@@ -9,6 +9,7 @@ import { Block, type GameMap } from './map';
 import { Rng } from './rng';
 import { STRUCTURE_DEFS, footprint, type ResId, type Structure, type StructureKind } from './structures';
 import { Awareness } from './awareness';
+import { Devices } from './devices';
 import { Ropes, type RopeOffer } from './ropes';
 import type { RadioMessage } from './radio';
 import { Tactics, type Intent, type OrderKind } from './tactics';
@@ -75,6 +76,8 @@ export type Command =
     }
   /** Keep these units close to `leader` (your squad while you possess one of them). */
   | { type: 'follow'; owner: number; ids: number[]; leader: number }
+  /** Go and do something with a thing on the map (see Devices). */
+  | { type: 'useDevice'; owner: number; ids: number[]; id: number }
   | { type: 'launchDrone'; owner: number; bay: number; kind: number }
   | { type: 'release'; owner: number; id: number }
   | { type: 'build'; owner: number; kind: StructureKind; tx: number; tz: number; rot?: number }
@@ -169,9 +172,13 @@ export type SimEvent =
   | { type: 'ramp'; owner: number; target: number; x: number; z: number }
   /** A mission stage begins: how to look at it, who with, and where. */
   | { type: 'mission'; stage: number; view: MissionViewKind; units: number[]; groups: number[][]; x: number; z: number }
-  /** Somebody calls out (seen as a line over their head, heard if they're close). */
+  /** Something was done with a thing on the map (see Devices). `id`: the structure, or for trucks and tunnels the unit. */
+  | { type: 'device'; what: string; kind: StructureKind; id: number; owner: number; x: number; z: number }
+  /** The alarm has gone off. */
+  | { type: 'siren'; owner: number; x: number; z: number }
   /** A grapnel is thrown, a rope tied on at the top, taken in again, or cut. */
   | { type: 'rope'; what: 'throw' | 'fix' | 'in' | 'cut'; owner: number; x: number; z: number }
+  /** Somebody calls out (seen as a line over their head, heard if they're close). */
   | { type: 'bark'; unit: number; owner: number; text: string; loud: boolean }
   /** A fireteam leader on the radio. */
   | RadioMessage
@@ -199,7 +206,7 @@ const ROPE_OFFERS: Record<RopeOffer, string> = {
 };
 
 /** Commands that give soldiers something to do (and so end whatever they were posted to). */
-const ORDERS = new Set<Command['type']>(['move', 'follow', 'attack', 'attackStructure', 'assault', 'attackMove', 'patrol', 'stop']);
+const ORDERS = new Set<Command['type']>(['move', 'follow', 'attack', 'attackStructure', 'assault', 'attackMove', 'patrol', 'stop', 'useDevice']);
 
 const FORMATION_SPACING = 0.78;
 export const FLARE_COST = 15;
@@ -234,6 +241,7 @@ export class Sim {
   readonly tactics: Tactics;
   readonly awareness: Awareness;
   readonly ropes: Ropes;
+  readonly devices: Devices;
   director: WaveDirector | null = null;
   /** Player whose victory/defeat is tracked. */
   defender = 1;
@@ -273,6 +281,7 @@ export class Sim {
     this.tactics = new Tactics(this);
     this.awareness = new Awareness(this);
     this.ropes = new Ropes(this);
+    this.devices = new Devices(this);
     this.cellHead = new Int32Array(this.map.width * this.map.height).fill(-1);
     this.cellNext = new Int32Array(this.units.alive.length).fill(-1);
   }
@@ -447,6 +456,7 @@ export class Sim {
     this.economy.onStructureLost(s);
     this.removeStructure(s);
     this.economy.afterStructureRemoved(s.owner);
+    if (s.kind === 'drums') this.devices.burst(s);
   }
 
   structureById(id: number): Structure | undefined {
@@ -465,6 +475,7 @@ export class Sim {
     this.tactics.onSpawn(id);
     this.awareness.onSpawn(id);
     this.ropes.onSpawn(id);
+    this.devices.onSpawn(id);
     this.vision.onSpawn(id);
     return id;
   }
@@ -516,7 +527,7 @@ export class Sim {
   /** Advance unit i one tick toward its destination. */
   navigate(i: number, speedMul = 1): number {
     const u = this.units;
-    if (this.ropes.busy(i)) return Nav.Moving;
+    if (this.tied(i)) return Nav.Moving;
     const map = this.map;
     const type = UNIT_TYPES[u.kind[i]];
     const team = u.owner[i];
@@ -623,6 +634,7 @@ export class Sim {
     this.tactics.update();
     this.awareness.update();
     this.ropes.update();
+    this.devices.update();
     this.updateMovement();
     this.drones.update();
     this.combat.update();
@@ -647,7 +659,11 @@ export class Sim {
   private apply(c: Command): void {
     const u = this.units;
     const owned = (id: number): boolean => u.isAlive(id) && u.owner[id] === c.owner && UNIT_TYPES[u.kind[id]].selectable;
-    if (ORDERS.has(c.type) && 'ids' in c) this.awareness.ordered(c.ids.filter(owned));
+    if (ORDERS.has(c.type) && 'ids' in c) {
+      const ids = c.ids.filter(owned);
+      this.awareness.ordered(ids);
+      this.devices.ordered(ids);
+    }
     switch (c.type) {
       case 'move': {
         const ids = c.ids.filter((id) => owned(id) && u.order[id] !== Order.Control);
@@ -666,6 +682,9 @@ export class Sim {
         );
         break;
       }
+      case 'useDevice':
+        this.devices.send(c.ids.filter((id) => owned(id) && u.order[id] !== Order.Control), c.id);
+        break;
       case 'follow': {
         if (!u.isAlive(c.leader) || u.owner[c.leader] !== c.owner) break;
         const followers = c.ids.filter((id) => owned(id) && id !== c.leader && u.order[id] !== Order.Control);
@@ -824,6 +843,18 @@ export class Sim {
           if (c.use) this.use(id);
           this.ropes.steer(id, c.mx * Math.sin(c.yaw) + c.mz * Math.cos(c.yaw));
           break;
+        }
+        if (this.devices.hidden(id)) {
+          u.vx[id] = u.vz[id] = 0;
+          break;
+        }
+        // Walking away drops whatever you were working on.
+        if (this.devices.on[id]) {
+          if (len > 0.2 || c.fire) this.devices.stop(id);
+          else {
+            u.heading[id] = wrapAngle(c.yaw);
+            break;
+          }
         }
         // Walking away cancels a charge you were planting.
         if (u.plantTimer[id] > 0 && len > 0.2) {
@@ -1124,6 +1155,11 @@ export class Sim {
         this.ropes.advance(i);
         continue;
       }
+      if (this.tied(i)) {
+        u.vx[i] = u.vz[i] = 0;
+        u.navBestTick[i] = this.tick;
+        continue;
+      }
       if (order === Order.Control) {
         this.controlMove(i);
         this.combat.tickPlant(i);
@@ -1363,12 +1399,19 @@ export class Sim {
 
   /** What soldier i could do with what's in front of them (the Use key), in a few words. */
   offer(i: number): string | null {
+    const d = this.devices.offer(i);
+    if (d || this.devices.on[i]) return d;
     const r = this.ropes.offer(i);
     return r ? ROPE_OFFERS[r] : null;
   }
 
   private use(i: number): void {
-    this.ropes.use(i);
+    if (this.ropes.busy(i) || !this.devices.use(i)) this.ropes.use(i);
+  }
+
+  /** On a rope, in a tunnel or working on something: not going anywhere. */
+  tied(i: number): boolean {
+    return this.ropes.busy(i) || this.devices.hidden(i) || this.devices.on[i] !== 0;
   }
 
   commanderOf(owner: number): number {
@@ -1445,6 +1488,7 @@ export class Sim {
     this.tactics.hash(mix);
     this.awareness.hash(mix);
     this.ropes.hash(mix);
+    this.devices.hash(mix);
     return h >>> 0;
   }
 }

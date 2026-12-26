@@ -45,6 +45,7 @@ export const VEHICLE_SPECS: VehicleSpec[] = [
   { hull: 'tankHull', turret: { part: 'tankTurret', x: 0, y: 0.64, z: -0.12 }, wheel: 'roadWheel', wheels: tankWheels, tracks: 'tankTrack' },
   { hull: 'howitzer', wheel: 'gunWheel', wheels: [{ x: 0.5, y: 0.32, z: 0.1, r: 0.32 }] },
   { hull: 'breacherHull', wheel: 'roadWheel', wheels: dozerWheels, tracks: 'dozerTrack' },
+  { hull: 'truckHull', wheel: 'carWheel', wheels: [0.86, -0.42, -0.86].map((z) => ({ x: 0.4, y: 0.2, z, r: 0.2 })) },
 ];
 
 function bolts(k: Kit, x: number, y: number, z: number, n: number, dx: number, dy: number, dz: number, axis: 'x' | 'y' | 'z'): void {
@@ -158,6 +159,67 @@ const parts: Record<string, Part> = {
     k.bar(S.Steel, 0x1b1c1a, [-0.34, 0.68, -0.7], [-0.37, 1.55, -0.78], 0.004);
     k.bar(S.Rust, 0x5b4a40, [0.44, 0.3, -0.2], [0.46, 0.3, -0.72], 0.022);
     bolts(k, -0.36, 0.635, 0.69, 8, 0.103, 0, 0, 'y');
+  },
+
+  /** Supply truck: bonneted cab, canvas tilt over hoops, crates showing at the tailboard. */
+  truckHull(k) {
+    for (const s of [-1, 1]) {
+      k.box(S.Paint, DARK, 0.07, 0.1, 2.3, s * 0.2, 0.3, -0.05, { wear: 0.5 });
+      for (const z of [0.86, -0.42, -0.86]) k.bar(S.Steel, 0x2e302a, [0, 0.22, z], [s * 0.36, 0.2, z], 0.035);
+      // Front wings, running boards, mudguards, fuel tank and spare.
+      k.grid(S.Paint, OLIVE, 18, 4, (u, v, o) => {
+        const a = 0.05 + u * (Math.PI - 0.1);
+        o[0] = s * (0.3 + 0.18 * (s > 0 ? v : 1 - v));
+        o[1] = 0.22 + Math.sin(a) * 0.255;
+        o[2] = 0.86 + Math.cos(a) * 0.27;
+      }, { both: true, wear: 0.45 });
+      k.box(S.Paint, DARK, 0.16, 0.03, 0.42, s * 0.4, 0.28, 0.36, { wear: 0.6 });
+      k.box(S.Rubber, 0x24231f, 0.13, 0.2, 0.012, s * 0.4, 0.26, -1.12);
+      k.cyl(S.Paint, OLIVE, 0.1, 0.1, 0.36, s * 0.38, 0.28, 0.02, { rx: Math.PI / 2, seg: 20, wear: 0.5 });
+      k.cyl(S.Paint, DARK, 0.055, 0.055, 0.05, s * 0.33, 0.52, 1.15, { rx: Math.PI / 2, seg: 16 });
+      k.cyl(S.Lamp, 0xf0e8d0, 0.044, 0.044, 0.012, s * 0.33, 0.52, 1.18, { rx: Math.PI / 2, seg: 16 });
+      k.box(S.Lamp, 0xc03020, 0.05, 0.03, 0.012, s * 0.4, 0.4, -1.17);
+      k.bar(S.Steel, 0x2a2b28, [s * 0.38, 0.84, 0.5], [s * 0.54, 0.92, 0.54], 0.009);
+      k.box(S.Paint, DARK, 0.09, 0.13, 0.03, s * 0.54, 0.95, 0.54);
+      // Doors.
+      k.box(S.Glass, P.glass, 0.012, 0.19, 0.24, s * 0.4, 0.92, 0.32);
+      k.box(S.Paint, DARK, 0.012, 0.012, 0.36, s * 0.412, 0.8, 0.32, { wear: 0.5 });
+      for (const z of [0.13, 0.5]) k.box(S.Paint, DARK, 0.012, 0.4, 0.012, s * 0.41, 0.62, z, { wear: 0.6 });
+      k.box(S.TeamPaint, 0xffffff, 0.012, 0.14, 0.24, s * 0.412, 0.6, 0.31, { wear: 0.4 });
+    }
+    // Bonnet, grille, bumper.
+    k.hull(S.Paint, OLIVE, [[-0.25, 0.34, 1.16], [0.25, 0.34, 1.16], [-0.32, 0.34, 0.56], [0.32, 0.34, 0.56], [-0.23, 0.68, 1.12], [0.23, 0.68, 1.12], [-0.3, 0.78, 0.56], [0.3, 0.78, 0.56]], { wear: 0.35, bevel: 0.018 });
+    for (let i = 0; i < 7; i++) k.box(S.Paint, DARK, 0.022, 0.26, 0.02, -0.15 + i * 0.05, 0.5, 1.165, { wear: 0.4 });
+    k.box(S.Paint, DARK, 0.9, 0.1, 0.06, 0, 0.32, 1.23, { wear: 0.6 });
+    k.box(S.TeamPaint, 0xffffff, 0.28, 0.01, 0.2, 0, 0.752, 0.82, { rx: 0.17, wear: 0.4 });
+    // Cab.
+    k.hull(S.Paint, OLIVE, [[-0.4, 0.34, 0.58], [0.4, 0.34, 0.58], [-0.4, 0.34, 0.08], [0.4, 0.34, 0.08], [-0.4, 0.8, 0.58], [0.4, 0.8, 0.58], [-0.36, 1.1, 0.46], [0.36, 1.1, 0.46], [-0.37, 1.1, 0.09], [0.37, 1.1, 0.09]], { wear: 0.35, bevel: 0.016 });
+    for (const s of [-1, 1]) k.box(S.Glass, P.glass, 0.31, 0.22, 0.014, s * 0.175, 0.94, 0.535, { rx: -0.38 });
+    k.box(S.Paint, LIGHT, 0.7, 0.03, 0.4, 0, 1.115, 0.27, { wear: 0.4 });
+    // Load bed with slatted sides and the canvas over it.
+    k.box(S.Wood, P.woodDark, 0.92, 0.06, 1.24, 0, 0.42, -0.58, { wear: 0.6 });
+    for (const s of [-1, 1]) for (const y of [0.52, 0.64]) k.box(S.Wood, P.wood, 0.03, 0.09, 1.24, s * 0.45, y, -0.58, { wear: 0.6 });
+    k.grid(S.Canvas, 0x7f7852, 22, 26, (u, v, o) => {
+      const a = (u - 0.5) * 2;
+      const e = Math.abs(a);
+      const sag = 0.012 * Math.cos(v * Math.PI * 10);
+      const side = Math.max(0, (e - 0.62) / 0.38);
+      o[0] = Math.sign(a) * Math.min(0.465, e * 0.76) * (1 + sag * (side > 0 ? 1 : 0));
+      o[1] = side > 0 ? 1.17 - side * 0.55 : 1.3 - 0.13 * (e / 0.62) ** 2.4 + sag;
+      o[2] = -1.21 + v * 1.25;
+    }, { both: true });
+    k.grid(S.Canvas, 0x746d4a, 10, 6, (u, v, o) => {
+      const a = (u - 0.5) * 2;
+      o[0] = a * 0.46;
+      o[1] = 0.7 + v * (0.58 - 0.12 * a * a);
+      o[2] = 0.035;
+    }, { both: true });
+    for (let i = 0; i < 5; i++) for (const s of [-1, 1]) k.bar(S.Rubber, 0x2b2822, [s * 0.468, 0.95, -1.15 + i * 0.29], [s * 0.468, 0.6, -1.15 + i * 0.29], 0.006);
+    k.box(S.Wood, P.wood, 0.9, 0.2, 0.03, 0, 0.56, -1.2, { wear: 0.6 });
+    k.crate(-0.2, 0.46, -0.98, 0.34, 0.3, 0.26, 0.05, P.olive);
+    k.crate(0.2, 0.46, -0.95, 0.32, 0.4, 0.3, -0.06);
+    k.crate(-0.17, 0.76, -0.95, 0.3, 0.2, 0.24, -0.1);
+    bolts(k, -0.36, 0.82, 0.585, 8, 0.103, 0, 0, 'y');
   },
 
   /** Open machine-gun turret: shield, gun, belt box. Origin on the ring. */

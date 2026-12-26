@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { StructureKind } from '../../sim/structures';
 import { BUILDING_KINDS, buildBuilding } from './buildings';
+import { buildDevicePart, DEVICE_PARTS } from './deviceModels';
 import { BAGS, buildBag, buildCoping, buildPanel, buildTower, COPINGS, PANELS } from './fortModel';
 import { buildFarTower, buildLine, buildSearchHead, buildTowerGun, LINE_SHAPES, SHAPED } from './lines';
 import { ACACIAS, BOULDERS, buildAcacia, buildBoulder, buildBush, buildGrass, buildPalm, buildReeds, buildRubble, buildRuin, GRASSES, PALMS, RUBBLES, RUINS } from './nature';
@@ -14,7 +15,7 @@ const both = (name: string): string[] => [`${name}:0`, `${name}:1`];
 export const WORLD_NAMES: string[] = [
   ...BUILDING_KINDS.flatMap((k) => both(`b:${k}`)),
   ...SHAPED.flatMap((k) => each(LINE_SHAPES.length, (i) => (k === 'wall' ? [`l:${k}${i}:0`] : both(`l:${k}${i}`)))),
-  ...['tower', 'guntower', 'towergun', 'searchhead'].flatMap(both),
+  ...['tower', 'guntower', 'towergun', 'searchhead', ...DEVICE_PARTS].flatMap(both),
   ...each(ACACIAS, (i) => both(`acacia${i}`)),
   ...each(PALMS, (i) => both(`palm${i}`)),
   ...each(BOULDERS, (i) => both(`rock${i}`)),
@@ -49,6 +50,7 @@ export function buildModel(name: string): THREE.BufferGeometry {
   if (parts[0] === 'v') return buildVehiclePart(parts[1], lod);
   const n = Number(parts[parts[0] === 'l' ? 1 : 0].slice(-1));
   if (parts[0] === 'l') return buildLine(parts[1].slice(0, -1), n, lod);
+  if (DEVICE_PARTS.includes(parts[0])) return buildDevicePart(parts[0], lod);
   const is = (s: string): boolean => name.startsWith(s);
   if (is('towergun')) return buildTowerGun(lod);
   if (is('tower') || is('guntower')) return lod ? buildFarTower(is('gun')) : buildTower(is('gun'));

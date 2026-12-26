@@ -193,7 +193,7 @@ export class Economy {
       return { ok: false, reason: 'Too far from your HQ' };
     }
     for (const s of this.sim.structures) {
-      if (s.owner === owner) continue;
+      if (s.owner === owner || s.owner === 0) continue;
       if (Math.hypot(cx - (s.tx + s.w / 2), cz - (s.tz + s.h / 2)) < ENEMY_KEEP_OUT) {
         return { ok: false, reason: 'Too close to the enemy' };
       }
@@ -715,7 +715,7 @@ export class Economy {
       const pw = (STRUCTURE_DEFS[s.kind].power ?? 0) + upgradeAdd(s, 'power');
       if (pw <= 0) continue;
       const p = this.player(s.owner);
-      const running = !STRUCTURE_DEFS[s.kind].jobs || (s.active && s.workers.length > 0);
+      const running = this.sim.devices.works(s.id) && (!STRUCTURE_DEFS[s.kind].jobs || (s.active && s.workers.length > 0));
       if (running) p.powerSupply += pw;
     }
     const left = new Map<number, number>();
@@ -729,7 +729,7 @@ export class Economy {
       const p = this.player(s.owner);
       p.powerDemand += -pw;
       const have = left.get(s.owner) ?? 0;
-      s.powered = have >= -pw;
+      s.powered = have >= -pw && !this.sim.devices.dark(s.owner) && this.sim.devices.works(s.id);
       if (s.powered) left.set(s.owner, have + pw);
     }
   }

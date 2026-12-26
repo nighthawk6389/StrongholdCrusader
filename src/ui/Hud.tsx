@@ -156,7 +156,7 @@ function TopBar({ game }: { game: GameActions }) {
           </Btn>
         ))}
       </div>
-      {s.mission?.builds !== false && s.view === 'rts' && <ResourceBar game={game} />}
+      {s.mission?.builds !== null && s.view === 'rts' && <ResourceBar game={game} />}
       <WavePill />
       <div className="spacer" />
       <div className="panel forces" title={s.opponent ? `Your soldiers vs ${s.opponent.name} (${s.opponent.difficulty})` : 'Your soldiers vs hostile soldiers'}>
@@ -383,11 +383,13 @@ const CATEGORIES: { key: BuildCategory; name: string }[] = [
 function BuildMenu({ game }: { game: GameActions }) {
   const eco = useHud((s) => s.eco);
   const [cat, setCat] = useState<BuildCategory>('core');
-  const items = BUILDABLE.filter((k) => STRUCTURE_DEFS[k].category === cat);
+  const trapsOnly = useHud((s) => s.mission?.builds === 'traps');
+  const items = BUILDABLE.filter((k) => (trapsOnly ? STRUCTURE_DEFS[k].trap : STRUCTURE_DEFS[k].category === cat));
   return (
     <div className="panel build-menu">
       <div className="build-tabs">
-        {CATEGORIES.map((c) => (
+        {trapsOnly && <span className="build-only">What you brought along</span>}
+        {(trapsOnly ? [] : CATEGORIES).map((c) => (
           <Btn key={c.key} active={cat === c.key} onClick={() => setCat(c.key)}>
             {c.name}
           </Btn>
@@ -1091,7 +1093,7 @@ function ControlOverlay({ game }: { game: GameActions }) {
       )}
       {c?.plant !== null && c?.plant !== undefined && (
         <div className="panel plant-progress">
-          {c.dozer ? 'Dozing…' : 'Planting charge…'}
+          {c.doing ? `${c.doing}…` : c.dozer ? 'Dozing…' : 'Planting charge…'}
           <div className="reload-bar">
             <div style={{ width: `${c.plant * 100}%` }} />
           </div>
@@ -1414,6 +1416,13 @@ function Help({ game }: { game: GameActions }) {
           see. At a wall, {s.isTouch ? 'the prompt' : <b>Space</b>} throws a rope over it. Guards who find a rope cut it.
         </p>
         <p className="muted">
+          <b>Things to use:</b> alarm boxes, breakers, locks, fuel drums, tunnels, even an enemy gun with nobody left at
+          it. On foot, {s.isTouch ? 'tap the prompt' : <>press <b>Space</b></>} next to one. From above, send soldiers to it with a{' '}
+          {s.isTouch ? 'tap' : 'right-click'} on it or its label; {s.isTouch ? 'tap' : 'click'} twice to shoot at it
+          instead. Lamps can be shot out, but somebody may hear it. A guard who finds you runs for the alarm: stop him in time and nobody
+          else knows.
+        </p>
+        <p className="muted">
           <b>Direct control:</b> take over any soldier and the rest of the selection follows you. Every gun handles
           differently: automatic ones climb while you hold the trigger, so fire in bursts, aim, or crouch to steady them
           {s.isTouch ? '' : <> (<b>B</b> switches to single shots)</>}; engineers carry a shotgun, marksmen a bolt-action. One round to the head is usually enough. <b>Gun Towers</b> fire on their own while a soldier is
@@ -1516,7 +1525,7 @@ export function Hud({ game }: { game: GameActions }) {
   const showSettings = useHud((s) => s.showSettings);
   const buildOpen = useHud((s) => s.buildOpen);
   const placing = useHud((s) => s.placing);
-  const canBuild = useHud((s) => s.mission?.builds !== false);
+  const canBuild = useHud((s) => s.mission?.builds !== null);
   const result = useHud((s) => s.result);
   const isTouch = useHud((s) => s.isTouch);
   return (

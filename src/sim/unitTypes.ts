@@ -537,6 +537,35 @@ export const UNIT_TYPES: UnitType[] = [
     fuel: 6,
     blurb: 'Armored dozer: plows through minefields, fills ditches in seconds and pushes assault ramps against enemy walls (2 ramps) so infantry can climb over.',
   },
+  {
+    ...base,
+    id: 14,
+    key: 'truck',
+    name: 'Supply Truck',
+    speed: 3.0,
+    hp: 420,
+    radius: 0.38,
+    range: 0,
+    damage: 0,
+    cooldown: 0,
+    autoRange: 0,
+    autoDamage: 0,
+    autoCooldown: 0,
+    autoJitter: 0,
+    spread: 0,
+    structDamage: 0,
+    sight: 10,
+    nightVision: 0.4,
+    mag: 0,
+    reloadSec: 0,
+    vehicle: true,
+    armor: 0.55,
+    hitbox: [0.8, 1.25],
+    armed: false,
+    gear: null,
+    funds: 0,
+    blurb: 'Canvas-covered lorry with supplies or men in the back. Bullets go straight through it.',
+  },
 ];
 
 export const UnitKind = {
@@ -554,6 +583,7 @@ export const UnitKind = {
   Howitzer: 11,
   AT: 12,
   Breacher: 13,
+  Truck: 14,
 } as const;
 
 /** Vehicles the Motor Pool builds, in menu order. */

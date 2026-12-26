@@ -11,7 +11,9 @@ import type { Sim } from './sim';
  */
 
 /** Bump when a change to the sim's state would make older saves restore wrongly (they're then discarded). */
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
+/** Older saves that still work, except for missions: those have been rewritten since. */
+const STILL_GOOD = 3;
 
 export interface SimSave {
   v: number;
@@ -209,7 +211,7 @@ export function saveSim(sim: Sim, mode: GameMode, seed: number, difficulty: Diff
 
 /** Rebuild the scenario and restore the saved state into it. Throws on an incompatible save. */
 export function loadSim(save: SimSave): Scenario {
-  if (save.v !== SAVE_VERSION) throw new Error(`Save version ${save.v} is not supported`);
+  if (save.v !== SAVE_VERSION && !(save.v === STILL_GOOD && save.mode !== 'mission')) throw new Error(`Save version ${save.v} is not supported`);
   const scenario = createScenario(save.mode, save.seed, save.difficulty, save.opts ?? {});
   const sim = scenario.sim;
   const data = save.sim as { economy?: { players?: { $m?: [number, unknown][] } } };

@@ -129,13 +129,17 @@ export class Vision {
 
   /** How well hidden this kind of soldier keeps (1 = not at all). */
   stealthOf(i: number): number {
-    return UNIT_TYPES[this.sim.units.kind[i]].stealth;
+    const s = UNIT_TYPES[this.sim.units.kind[i]].stealth;
+    return this.quiet.has(i) ? Math.min(s, 0.6) : s;
   }
+
+  /** Ordinary soldiers who are keeping their heads down for now: hidden by the same rules as special forces. */
+  readonly quiet = new Set<number>();
 
   /** Does unit i play by the rules for special forces (seen only by somebody who has them in view)? */
   sneaks(i: number): boolean {
     const t = UNIT_TYPES[this.sim.units.kind[i]];
-    return t.stealth < 1 && t.fly === 0;
+    return (t.stealth < 1 && t.fly === 0) || this.quiet.has(i);
   }
 
   /** 0..1.5: how close anyone hostile is to spotting unit i. */
@@ -452,7 +456,7 @@ export class Vision {
       }
 
       for (let j = 0; j < u.count; j++) {
-        if (!u.alive[j] || u.owner[j] === team) continue;
+        if (!u.alive[j] || u.owner[j] === team || sim.devices.hidden(j)) continue;
         const x = u.x[j];
         const z = u.z[j];
         const lit = this.lightAt(x, z);

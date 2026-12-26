@@ -47,7 +47,16 @@ export type SoundKind =
   | 'magIn'
   | 'bolt'
   | 'pump'
-  | 'dry';
+  | 'dry'
+  | 'siren'
+  | 'breaker'
+  | 'cut'
+  | 'glass'
+  | 'fuse'
+  | 'lock'
+  | 'line'
+  | 'rockfall'
+  | 'starter';
 
 interface Voice {
   end: number;
@@ -129,6 +138,42 @@ export class AudioEngine {
     this.sfxBus.gain.setTargetAtTime(this.volumes.sfx, t, 0.05);
     this.musicBus.gain.setTargetAtTime(this.volumes.music * 0.55, t, 0.05);
   }
+
+  /** Wind in your ears: 0 = none, 1 = you can hardly hear yourself think. */
+  setWind(k: number): void {
+    const ctx = this.ctx;
+    if (!ctx || (!this.wind && k < 0.02)) return;
+    if (!this.wind) {
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      gain.connect(this.sfxBus);
+      // A low roar, and a thin whistle on top that comes and goes.
+      const pitch: AudioParam[] = [];
+      for (const [f, q, g, rate] of [[260, 0.5, 0.5, 0.7], [820, 5, 0.22, 1]]) {
+        const src = ctx.createBufferSource();
+        src.buffer = this.noise;
+        src.loop = true;
+        src.playbackRate.value = rate;
+        const b = ctx.createBiquadFilter();
+        b.type = 'bandpass';
+        b.frequency.value = f;
+        b.Q.value = q;
+        const v = ctx.createGain();
+        v.gain.value = g;
+        src.connect(b).connect(v).connect(gain);
+        src.start();
+        pitch.push(b.frequency);
+      }
+      this.wind = { gain, pitch, next: 0 };
+    }
+    const t = ctx.currentTime;
+    if (t < this.wind.next) return;
+    this.wind.next = t + 0.4;
+    this.wind.gain.gain.setTargetAtTime(k * (0.75 + Math.random() * 0.35), t, 0.5);
+    this.wind.pitch[0].setTargetAtTime(200 + 180 * k + Math.random() * 90, t, 0.7);
+    this.wind.pitch[1].setTargetAtTime(600 + 500 * k + Math.random() * 380, t, 0.8);
+  }
+  private wind: { gain: GainNode; pitch: AudioParam[]; next: number } | null = null;
 
   /** Pause all sound (tab hidden / game left) and bring it back. */
   setSuspended(on: boolean): void {
@@ -392,6 +437,63 @@ export class AudioEngine {
         }
         return at - t + 0.1;
       }
+      case 'siren': {
+        // A hand-cranked one: winds up, wails, and runs down (extra = seconds).
+        const T = extra || 9;
+        const o = this.ctx!.createOscillator();
+        const f = this.ctx!.createBiquadFilter();
+        const g = this.ctx!.createGain();
+        o.type = 'sawtooth';
+        f.type = 'lowpass';
+        f.frequency.value = 1500;
+        o.frequency.setValueAtTime(130, t);
+        o.frequency.exponentialRampToValueAtTime(560, t + 1.6);
+        for (let k = 1.6, up = false; k < T - 2; k += 1.3, up = !up) o.frequency.linearRampToValueAtTime(up ? 560 : 430, t + k + 1.3);
+        o.frequency.exponentialRampToValueAtTime(110, t + T);
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(0.2, t + 0.9);
+        g.gain.setValueAtTime(0.2, t + T - 2);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + T);
+        o.connect(f).connect(g).connect(out);
+        o.start(t);
+        o.stop(t + T + 0.05);
+        return T;
+      }
+      case 'breaker':
+        this.clack(out, t, 900, 0.6);
+        this.tone(out, t + 0.03, 'sawtooth', 110, 38, 0.7, 0.22);
+        return 0.8;
+      case 'cut':
+        this.burst(out, t, 4200, 2, 0.02, 0.4);
+        this.clack(out, t + 0.05, 2600, 0.3);
+        this.burst(out, t + 0.12, 5200, 0.7, 0.16, 0.18);
+        return 0.35;
+      case 'glass':
+        this.burst(out, t, 3600, 0.8, 0.05, 0.6);
+        for (let k = 0; k < 7; k++) this.tone(out, t + 0.02 + Math.random() * 0.32, 'triangle', 2600 + Math.random() * 3600, 2400, 0.06 + Math.random() * 0.08, 0.1);
+        return 0.6;
+      case 'fuse':
+        // A match, then hissing until it goes (extra = seconds).
+        this.sweepBand(out, t, 900, 3000, 0.25, 0.4);
+        this.sweepBand(out, t + 0.2, 4200, 6400, Math.max(1, extra || 4.6), 0.13);
+        return 0.3 + (extra || 4.6);
+      case 'lock':
+        for (let k = 0; k < 3; k++) this.clack(out, t + k * 0.09, 1300 + k * 500, 0.35);
+        this.tone(out, t + 0.34, 'sawtooth', 190, 320, 0.5, 0.05);
+        return 0.9;
+      case 'line':
+        // Somebody else's voices, down a telephone line.
+        for (let k = 0; k < 5; k++) this.voice(out, t + k * 0.17, 210 + Math.random() * 60, 0.11, 0.16);
+        this.burst(out, t, 2400, 1.2, 0.9, 0.05);
+        return 1;
+      case 'rockfall':
+        this.sweep(out, t, 700, 60, 2.6, 1);
+        for (let k = 0; k < 11; k++) this.burst(out, t + 0.1 + k * 0.17 + Math.random() * 0.1, 260 + Math.random() * 700, 1.1, 0.12, 0.55, 'lowpass');
+        return 2.8;
+      case 'starter':
+        for (let k = 0; k < 4; k++) this.tone(out, t + k * 0.13, 'sawtooth', 75, 58, 0.11, 0.25);
+        this.tone(out, t + 0.55, 'sawtooth', 48, 72, 0.9, 0.3);
+        return 1.5;
       case 'hire':
         this.tone(out, t, 'triangle', 523, 523, 0.12, 0.3);
         this.tone(out, t + 0.12, 'triangle', 784, 784, 0.18, 0.3);

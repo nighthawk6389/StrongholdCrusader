@@ -5,6 +5,7 @@ import { MISSION_KEYS, type Mission, type MissionKey } from '../src/sim/missions
 import { loadSim, saveSim } from '../src/sim/save';
 import { createScenario } from '../src/sim/scenario';
 import type { Sim, SimEvent } from '../src/sim/sim';
+import type { Structure } from '../src/sim/structures';
 import { UnitKind } from '../src/sim/unitTypes';
 
 const PLAYER = 1;
@@ -26,9 +27,24 @@ const stages = (log: SimEvent[]) => log.filter((e): e is Extract<SimEvent, { typ
 const lit = (sim: Sim): number => sim.structures.filter((s) => s.owner === ENEMY && s.kind === 'floodlight' && s.powered).length;
 const kill = (sim: Sim, ids: readonly number[]): void => [...ids].forEach((i) => sim.combat.damageUnit(i, 1e6, -1));
 
+/** Stand unit i against the south side of a structure. */
+function beside(sim: Sim, i: number, s: Structure): void {
+  sim.units.x[i] = sim.units.px[i] = s.tx + s.w / 2;
+  sim.units.z[i] = sim.units.pz[i] = s.tz + s.h + 0.35;
+  sim.units.layer[i] = sim.units.goalLayer[i] = 0;
+}
+
+/** Use whatever is north of unit i, and stay at it until it's done. */
+function hands(sim: Sim, i: number, run: (sec: number) => void): void {
+  for (let k = 0; k < 100; k++) {
+    sim.enqueue({ type: 'control', owner: PLAYER, id: i, mx: 0, mz: 0, yaw: Math.PI, aim: false, fire: false, use: k === 0 });
+    run(0.05);
+  }
+}
+
 describe('missions', () => {
   it('each start in the right view, with a plan and three bonus goals', () => {
-    const view = { blackout: 'foot', relief: 'command', homecoming: 'drone' } as const;
+    const view: Record<MissionKey, string> = { blackout: 'foot', relief: 'command', homecoming: 'drone', storm: 'foot', convoy: 'command', longshot: 'foot', turncoat: 'foot' };
     for (const key of MISSION_KEYS) {
       const { sim, m, log, run } = play(key);
       run(1);
@@ -37,7 +53,7 @@ describe('missions', () => {
       expect(s.stages).toBe(m.plan.length);
       expect(s.bonus.map((b) => b.state)).toEqual(['open', 'open', 'open']);
       expect(sim.result).toBeNull();
-      if (key !== 'relief') expect(sim.cycle.daylight).toBeLessThan(0.05);
+      if (key === 'blackout' || key === 'homecoming' || key === 'longshot' || key === 'turncoat') expect(sim.cycle.daylight).toBeLessThan(0.05);
     }
   });
 
@@ -81,28 +97,73 @@ describe('missions', () => {
       expect(sim.result?.result).toBe('defeat');
     });
 
-    it('being seen raises the alarm, a glimpse does not', () => {
-      const { sim, m, run } = play('blackout');
+    it('being seen sends a guard running for the alarm box; a glimpse does not', () => {
+      const { sim, m, log, run } = play('blackout');
       run(1);
       expect(m.status(sim).exposure).toBe(0);
       const [a] = m.group('operators');
       const gate = sim.structures.find((s) => s.owner === ENEMY && s.kind === 'gate')!;
       const [hx, hz] = [sim.units.x[a], sim.units.z[a]];
+      const go = (x: number, z: number): void => {
+        sim.units.x[a] = sim.units.px[a] = x;
+        sim.units.z[a] = sim.units.pz[a] = z;
+      };
       sim.units.hp[a] = 1e6;
-      sim.units.x[a] = gate.tx - 4;
-      sim.units.z[a] = gate.tz + 1;
-      run(0.6);
-      expect(m.alarm).toBe(false);
-      expect(m.status(sim).exposure).toBeGreaterThan(0);
-      sim.units.x[a] = hx;
-      sim.units.z[a] = hz;
+      sim.units.hp[m.group('operators')[1]] = 1e6;
+      go(gate.tx - 5, gate.tz + 1);
+      for (let k = 0; k < 40 && m.status(sim).exposure! < 0.3; k++) run(0.05);
+      expect(m.status(sim).exposure).toBeGreaterThanOrEqual(0.3);
+      expect(m.status(sim).exposure).toBeLessThan(1);
+      go(hx, hz);
       run(9);
+      expect(m.alarm).toBe(false);
       expect(m.status(sim).exposure).toBeLessThan(0.3);
-      sim.units.x[a] = gate.tx - 4;
-      sim.units.z[a] = gate.tz + 1;
-      run(5);
+      expect(m.status(sim).mood).not.toBe('alarm');
+      go(gate.tx - 5, gate.tz + 1);
+      const moods = new Set<string>();
+      for (let k = 0; k < 240 && !m.alarm; k++) {
+        go(gate.tx - 5, gate.tz + 1);
+        run(0.1);
+        moods.add(m.status(sim).mood);
+      }
+      expect(moods.has('runner')).toBe(true);
       expect(m.alarm).toBe(true);
+      expect(log.some((e) => e.type === 'siren')).toBe(true);
       expect(m.status(sim).bonus[0].state).toBe('lost');
+    });
+
+    it('with both alarm boxes cut nobody can raise it', () => {
+      const { sim, m, run } = play('blackout');
+      run(1);
+      const [a] = m.group('operators');
+      sim.units.hp[a] = 1e6;
+      const cut = (): number => sim.structures.filter((s) => s.kind === 'alarm' && !sim.devices.works(s.id)).length;
+      for (const s of sim.structures.filter((q) => q.kind === 'alarm')) {
+        sim.units.x[a] = sim.units.px[a] = s.tx + 0.5;
+        sim.units.z[a] = sim.units.pz[a] = s.tz - 0.4;
+        const was = cut();
+        for (let k = 0; k < 60 && cut() === was; k++) {
+          sim.enqueue({ type: 'control', owner: PLAYER, id: a, mx: 0, mz: 0, yaw: 0, aim: false, fire: false, use: k % 8 === 0 });
+          run(0.05);
+        }
+      }
+      expect(cut()).toBe(2);
+      run(30);
+      expect(m.alarm).toBe(false);
+    });
+
+    it('shutting the generator down by hand works as well as blowing it up', () => {
+      const { sim, m, run } = play('blackout');
+      run(1);
+      const [a] = m.group('operators');
+      const gen = sim.structures.find((s) => s.owner === ENEMY && s.kind === 'generator')!;
+      sim.units.hp[a] = 1e6;
+      sim.units.x[a] = sim.units.px[a] = gen.tx + 1;
+      sim.units.z[a] = sim.units.pz[a] = gen.tz + gen.h + 0.4;
+      sim.enqueue({ type: 'useDevice', owner: PLAYER, ids: [...m.group('operators')], id: gen.id });
+      run(5);
+      expect(m.stage).toBe(1);
+      expect(lit(sim)).toBe(0);
     });
   });
 
@@ -153,16 +214,14 @@ describe('missions', () => {
       expect(m.stage).toBe(1);
       expect(stages(log).at(-1)!.view).toBe('foot');
       expect(m.stars & 1).toBe(1);
-      // Guards first: nobody walks out past them.
-      const camp = m.status(sim).marker!;
+      // The lock takes a moment.
       const [a] = m.group('team');
       sim.units.hp[a] = 1e6;
-      sim.units.x[a] = camp.x - 2;
-      sim.units.z[a] = camp.z + 0.5;
+      const cell = sim.structures.find((s) => s.kind === 'cell')!;
+      beside(sim, a, cell);
       run(0.2);
       expect(m.stage).toBe(1);
-      kill(sim, m.group('guards'));
-      run(0.5);
+      hands(sim, a, run);
       expect(m.stage).toBe(2);
       const [officer] = m.group('officer');
       expect(sim.units.owner[officer]).toBe(PLAYER);
@@ -193,14 +252,251 @@ describe('missions', () => {
       run(1);
       fly(sim, m, run);
       kill(sim, m.group('guards'));
-      const camp = m.status(sim).marker!;
       const [a] = m.group('team');
-      sim.units.x[a] = camp.x - 2;
-      sim.units.z[a] = camp.z + 0.5;
-      run(0.5);
+      beside(sim, a, sim.structures.find((s) => s.kind === 'cell')!);
+      hands(sim, a, run);
       kill(sim, m.group('officer'));
       run(0.5);
       expect(sim.result).toEqual({ result: 'defeat', reason: 'The officer was killed.' });
+    });
+  });
+
+  describe('Eye of the Storm', () => {
+    it('the wind comes and goes, and hides whoever moves with it', () => {
+      const { sim, m, run } = play('storm');
+      let lo = 1;
+      let hi = 0;
+      const said = new Set<string>();
+      for (let k = 0; k < 90; k++) {
+        run(0.5);
+        lo = Math.min(lo, sim.haze);
+        hi = Math.max(hi, sim.haze);
+        said.add(String(m.status(sim).note?.good));
+      }
+      expect(lo).toBeLessThan(0.3);
+      expect(hi).toBe(1);
+      expect(said).toEqual(new Set(['true', 'false']));
+      expect(m.alarm).toBe(false);
+      expect(m.group('team')).toHaveLength(3);
+    });
+
+    it('in through the drain, the radar, and out to the helicopter', () => {
+      const { sim, m, run } = play('storm');
+      run(1);
+      const u = sim.units;
+      const [a, b, c] = m.group('team');
+      const drain = sim.structures.filter((s) => s.kind === 'hatch').sort((p, q) => p.tx - q.tx)[0];
+      [a, b, c].forEach((i, k) => {
+        u.x[i] = u.px[i] = drain.tx + 0.5 + k;
+        u.z[i] = u.pz[i] = drain.tz + 0.5;
+      });
+      sim.enqueue({ type: 'follow', owner: PLAYER, ids: [b, c], leader: a });
+      run(0.1);
+      expect(sim.offer(a)).toBe('Into the tunnel');
+      // Out of the other end while the sand is blowing.
+      for (let k = 0; k < 80 && sim.haze > 0.3; k++) run(0.5);
+      hands(sim, a, run);
+      run(3);
+      // All three came through.
+      expect(m.stage).toBe(1);
+      const out = sim.structures.find((s) => s.kind === 'hatch' && s !== drain)!;
+      for (const i of [a, b, c]) expect(Math.hypot(u.x[i] - out.tx, u.z[i] - out.tz)).toBeLessThan(5);
+      expect(m.alarm).toBe(false);
+      for (const i of [a, b, c]) u.hp[i] = 1e6;
+      const radar = sim.structures.find((s) => s.kind === 'radar')!;
+      beside(sim, a, radar);
+      sim.enqueue({ type: 'control', owner: PLAYER, id: a, mx: 0, mz: 0, yaw: Math.PI, aim: false, fire: false, plant: true });
+      for (let k = 0; k < 200 && m.stage === 1; k++) {
+        sim.enqueue({ type: 'control', owner: PLAYER, id: a, mx: 0, mz: 0, yaw: Math.PI, aim: false, fire: false });
+        run(0.05);
+      }
+      expect(m.stage).toBe(2);
+      run(7);
+      expect(sim.haze).toBeLessThan(0.3);
+      const at = m.status(sim).marker!;
+      for (const i of m.group('team')) {
+        u.x[i] = at.x;
+        u.z[i] = at.z;
+      }
+      run(0.5);
+      expect(sim.result?.result).toBe('victory');
+      expect(m.stars & 4).toBe(4);
+    });
+  });
+
+  describe("Dead Man's Road", () => {
+    it('left alone, the convoy drives through and it is lost', () => {
+      const { sim, m, run } = play('convoy');
+      run(1);
+      expect(m.status(sim).builds).toBe('traps');
+      // Out of the way, eyes shut.
+      sim.enqueue({ type: 'stance', owner: PLAYER, ids: [...m.group('team')], holdFire: true });
+      for (const i of m.group('team')) {
+        sim.units.x[i] = 30 + (i % 4);
+        sim.units.z[i] = 10 + Math.floor(i / 4);
+      }
+      sim.enqueue({ type: 'missionReady', owner: PLAYER });
+      run(1);
+      expect(m.stage).toBe(1);
+      expect(m.status(sim).builds).toBeNull();
+      let north = false;
+      for (let k = 0; k < 150 && !sim.result; k++) {
+        run(1);
+        north ||= m.group('convoy').some((i) => Math.abs(sim.units.x[i] - 66) < 2 && sim.units.z[i] < 50);
+      }
+      expect(north).toBe(true);
+      expect(sim.result).toEqual({ result: 'defeat', reason: 'The convoy got through.' });
+    });
+
+    it('closing the north pass sends it south', () => {
+      const { sim, m, run } = play('convoy');
+      run(1);
+      const rock = sim.structures.find((s) => s.kind === 'charges')!;
+      const [a] = m.group('team');
+      sim.units.x[a] = rock.tx + 0.5;
+      sim.units.z[a] = rock.tz + 1.4;
+      sim.enqueue({ type: 'useDevice', owner: PLAYER, ids: [...m.group('team')], id: rock.id });
+      run(4);
+      expect(sim.structures.some((s) => s.kind === 'rubble')).toBe(true);
+      expect(sim.structures.some((s) => s.kind === 'charges')).toBe(false);
+      expect(m.status(sim).note!.text).toContain('south');
+      sim.enqueue({ type: 'stance', owner: PLAYER, ids: [...m.group('team')], holdFire: true });
+      for (const i of m.group('team')) {
+        sim.units.x[i] = 30 + (i % 4);
+        sim.units.z[i] = 10 + Math.floor(i / 4);
+      }
+      sim.enqueue({ type: 'missionReady', owner: PLAYER });
+      let south = false;
+      for (let k = 0; k < 150 && !sim.result; k++) {
+        run(1);
+        south ||= m.group('convoy').some((i) => Math.abs(sim.units.x[i] - 66) < 2 && sim.units.z[i] > 80);
+      }
+      expect(south).toBe(true);
+    });
+
+    it('is hit, stops, and its command truck can be driven off', () => {
+      const { sim, m, run } = play('convoy');
+      run(1);
+      sim.enqueue({ type: 'missionReady', owner: PLAYER });
+      run(8);
+      const u = sim.units;
+      const cmd = m.vars.command;
+      const [car] = m.group('convoy');
+      sim.combat.damageUnit(car, 5, -1, true);
+      run(4);
+      expect(m.group('escort').length).toBeGreaterThan(5);
+      expect(Math.hypot(u.vx[cmd], u.vz[cmd])).toBeLessThan(0.1);
+      kill(sim, m.group('escort'));
+      for (const i of [...m.group('convoy')]) if (u.kind[i] !== UnitKind.Truck) kill(sim, [i]);
+      const [a] = m.group('team');
+      u.x[a] = u.px[a] = u.x[cmd];
+      u.z[a] = u.pz[a] = u.z[cmd] + 1.2;
+      run(0.1);
+      expect(sim.offer(a)).toBe('Take the truck');
+      hands(sim, a, run);
+      expect(u.owner[cmd]).toBe(PLAYER);
+      for (const i of [...m.group('convoy')]) if (i !== cmd) kill(sim, [i]);
+      run(0.5);
+      expect(sim.result?.result).toBe('victory');
+      expect(m.stars & 1).toBe(1);
+    });
+  });
+
+  describe('The Long Shot', () => {
+    const colonelOf = (m: Mission): number => m.vars.colonel;
+
+    it('tapping the line says which one, and a shot under the guns goes unheard', () => {
+      const { sim, m, run } = play('longshot');
+      run(1);
+      const u = sim.units;
+      const [shot, op] = m.group('pair');
+      expect(u.kind[shot]).toBe(UnitKind.Marksman);
+      expect(u.layer[shot]).toBe(1);
+      // Exactly one of the three has as many men with him as the message says.
+      const near = (o: number): number => m.group('guards').filter((g) => u.leader[g] === o || (u.leader[g] < 0 && Math.hypot(u.x[g] - u.x[o], u.z[g] - u.z[o]) < 1.8)).length;
+      expect(m.group('officers').map(near).sort()).toEqual([0, 1, 2]);
+      expect(near(colonelOf(m))).toBe(m.vars.men);
+      beside(sim, op, sim.structures.find((s) => s.kind === 'junction')!);
+      hands(sim, op, run);
+      run(0.5);
+      expect(m.stage).toBe(1);
+      expect(m.status(sim).text).toContain(['nobody', 'one man', 'two men'][m.vars.men]);
+      // Wait for the battery.
+      for (let k = 0; k < 400 && !m.status(sim).note?.good; k++) run(0.05);
+      expect(m.status(sim).note?.good).toBe(true);
+      sim.awareness.shot(shot, PLAYER, u.x[shot], u.z[shot], false);
+      run(0.5);
+      const heard = m.group('guards').filter((i) => sim.awareness.level[i] === 2).length;
+      expect(heard).toBe(0);
+      sim.combat.damageUnit(colonelOf(m), 1e6, shot, true);
+      run(0.2);
+      expect(m.stage).toBe(2);
+      expect(m.stars & 1).toBe(1);
+      const at = m.status(sim).marker!;
+      for (const i of m.group('pair')) {
+        u.x[i] = at.x;
+        u.z[i] = at.z;
+        u.layer[i] = 0;
+      }
+      run(0.5);
+      expect(sim.result?.result).toBe('victory');
+    });
+
+    it('the wrong man down, and the colonel runs for his car and is gone', () => {
+      const { sim, m, run } = play('longshot');
+      run(1);
+      for (const i of m.group('pair')) sim.units.hp[i] = 1e6;
+      const other = m.group('officers').find((i) => i !== colonelOf(m))!;
+      kill(sim, [other]);
+      run(60);
+      expect(sim.result).toEqual({ result: 'defeat', reason: 'The colonel got away.' });
+    });
+
+    it('stopping the car counts too', () => {
+      const { sim, m, run } = play('longshot');
+      run(1);
+      kill(sim, [m.group('officers').find((i) => i !== colonelOf(m))!]);
+      for (let k = 0; k < 200 && !m.vars.inCar; k++) run(0.2);
+      expect(m.vars.inCar).toBe(1);
+      kill(sim, m.group('car'));
+      run(0.2);
+      expect(m.stage).toBe(2);
+    });
+  });
+
+  describe('Turncoat Guns', () => {
+    it('out of the cage, round with the guns, and the fort changes hands', () => {
+      const { sim, m, run } = play('turncoat');
+      run(1);
+      const u = sim.units;
+      const [a] = m.group('operators');
+      for (const i of m.group('operators')) u.hp[i] = 1e6;
+      const cell = sim.structures.find((s) => s.kind === 'cell')!;
+      kill(sim, m.group('garrison').filter((i) => Math.hypot(u.x[i] - cell.tx, u.z[i] - cell.tz) < 7));
+      beside(sim, a, cell);
+      hands(sim, a, run);
+      run(0.5);
+      expect(m.stage).toBe(1);
+      expect(m.group('prisoners')).toHaveLength(8);
+      kill(sim, m.group('garrison'));
+      run(0.2);
+      for (const kind of ['mortar', 'guntower'] as const) {
+        const s = sim.structures.find((q) => q.kind === kind && q.owner === ENEMY)!;
+        beside(sim, a, s);
+        run(0.1);
+        expect(sim.offer(a)).toContain('Turn');
+        hands(sim, a, run);
+        expect(s.owner).toBe(PLAYER);
+      }
+      expect(m.stage).toBe(2);
+      expect(sim.economy.hqOf(PLAYER)).toBeTruthy();
+      expect(sim.structures.filter((s) => s.kind === 'gate')[0].owner).toBe(PLAYER);
+      expect(m.status(sim).timer).toBeGreaterThan(100);
+      for (let k = 0; k < 200 && !sim.result; k++) {
+        run(1);
+        kill(sim, m.group('attack'));
+      }
+      expect(sim.result?.result).toBe('victory');
     });
   });
 
@@ -231,7 +527,8 @@ describe('missions', () => {
     expect(sameMatch(s, missionSetup('blackout', 'hard'))).toBe(false);
     expect(setupFromParams(new URLSearchParams('mode=mission&mission=nope'))).toBeNull();
     expect(nextMission('blackout')).toBe('relief');
-    expect(nextMission('homecoming')).toBeNull();
+    expect(nextMission('homecoming')).toBe('storm');
+    expect(nextMission('turncoat')).toBeNull();
     expect(starCount(0b101)).toBe(2);
   });
 });
