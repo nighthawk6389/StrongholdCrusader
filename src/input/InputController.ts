@@ -39,6 +39,8 @@ export class InputController {
   private boxing = false;
   private rotatingMouse = false;
   private mouseFire = false;
+  /** Right button as last reported, to notice it going down or up. */
+  private mouseAim = false;
   private mouse = { x: -1, y: -1, inside: false };
   /** Edge scrolling only makes sense with a real hovering mouse. */
   private readonly finePointer = matchMedia('(hover: hover) and (pointer: fine)').matches;
@@ -82,8 +84,15 @@ export class InputController {
     window.addEventListener('keyup', (e) => this.onKey(e, false));
     window.addEventListener('blur', () => {
       this.keys.clear();
-      this.mouseFire = false;
+      this.mouseButtons(0);
     });
+    // Every mouse event says which buttons are down. Pointer events only announce the first one pressed and the
+    // last one let go, so firing while aiming would go unnoticed.
+    for (const type of ['mousedown', 'mouseup', 'mousemove'] as const) {
+      document.addEventListener(type, (e) => {
+        if (this.mode === 'control' && document.pointerLockElement === this.canvas) this.mouseButtons(e.buttons);
+      });
+    }
     document.addEventListener('mousemove', (e) => this.onLockedMouseMove(e));
     document.addEventListener('pointerlockchange', () => this.onPointerLockChange());
   }
@@ -171,7 +180,7 @@ export class InputController {
 
   exitControl(): void {
     this.mode = 'rts';
-    this.mouseFire = false;
+    this.mouseFire = this.mouseAim = false;
     this.fireHeld = false;
     this.reloadReq = this.plantReq = false;
     this.joy = null;
@@ -196,6 +205,24 @@ export class InputController {
     const locked = document.pointerLockElement === this.canvas;
     this.lockChangedAt = performance.now();
     setHud({ pointerLocked: locked });
+    if (!locked && this.mode === 'control') this.mouseButtons(0);
+  }
+
+  /** The mouse buttons held right now (bit 0 left, bit 1 right), while looking around with the mouse. */
+  private mouseButtons(held: number): void {
+    this.mouseFire = (held & 1) !== 0;
+    const aim = (held & 2) !== 0;
+    if (aim === this.mouseAim) return;
+    this.mouseAim = aim;
+    if (getSettings().aimToggle) {
+      if (aim) this.setAim(!this.ots.aiming);
+    } else this.setAim(aim);
+  }
+
+  private setAim(on: boolean): void {
+    if (this.mode !== 'control' || this.ots.aiming === on) return;
+    this.ots.aiming = on;
+    setHud({ aiming: on });
   }
 
   private onLockedMouseMove(e: MouseEvent): void {
@@ -231,7 +258,7 @@ export class InputController {
     this.ptrs.set(e.pointerId, p);
 
     if (this.mode === 'control') {
-      this.controlDown(e, p);
+      this.controlDown(p);
       return;
     }
 
@@ -312,7 +339,7 @@ export class InputController {
     if (!p) return;
 
     if (this.mode === 'control') {
-      this.controlUp(e, p);
+      this.controlUp(p);
       return;
     }
 
@@ -538,17 +565,9 @@ export class InputController {
 
   // ------------------------------------------------------------------ control mode
 
-  private controlDown(e: PointerEvent, p: Ptr): void {
+  private controlDown(p: Ptr): void {
     if (p.type === 'mouse') {
-      if (document.pointerLockElement !== this.canvas) {
-        this.lockPointer();
-        return;
-      }
-      if (e.button === 0) this.mouseFire = true;
-      if (e.button === 2) {
-        this.ots.aiming = true;
-        setHud({ aiming: true });
-      }
+      if (document.pointerLockElement !== this.canvas) this.lockPointer();
       return;
     }
     const r = this.canvas.getBoundingClientRect();
@@ -583,15 +602,8 @@ export class InputController {
     }
   }
 
-  private controlUp(e: PointerEvent, p: Ptr): void {
-    if (p.type === 'mouse') {
-      if (e.button === 0) this.mouseFire = false;
-      if (e.button === 2) {
-        this.ots.aiming = false;
-        setHud({ aiming: false });
-      }
-      return;
-    }
+  private controlUp(p: Ptr): void {
+    if (p.type === 'mouse') return;
     if (this.joy && p.id === this.joy.id) {
       this.joy = null;
       this.joyBase.style.display = 'none';

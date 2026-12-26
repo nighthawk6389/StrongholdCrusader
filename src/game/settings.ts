@@ -20,6 +20,8 @@ export interface Settings {
   /** Direct control: look sensitivity multiplier, and inverted vertical look. */
   lookSensitivity: number;
   invertLook: boolean;
+  /** Direct control: right-click switches aiming on and off (otherwise you hold it). */
+  aimToggle: boolean;
   /** Your soldiers' radio messages: everything, only what matters (contact, calls for help, losses of a leader), or none. */
   radio: 'all' | 'important' | 'off';
   /** Short tips (help card on a new game, hints bar). */
@@ -39,6 +41,7 @@ export const DEFAULT_SETTINGS: Settings = {
   edgePan: true,
   lookSensitivity: 1,
   invertLook: false,
+  aimToggle: false,
   radio: 'all',
   showHints: true,
 };
@@ -63,6 +66,7 @@ export function sanitize(raw: unknown): Settings {
     rotateSpeed: clamp(r.rotateSpeed, 0.4, 2.5, d.rotateSpeed),
     edgePan: typeof r.edgePan === 'boolean' ? r.edgePan : d.edgePan,
     lookSensitivity: clamp(r.lookSensitivity, 0.3, 3, d.lookSensitivity),
+    aimToggle: typeof r.aimToggle === 'boolean' ? r.aimToggle : d.aimToggle,
     invertLook: typeof r.invertLook === 'boolean' ? r.invertLook : d.invertLook,
     radio: r.radio === 'important' || r.radio === 'off' ? r.radio : 'all',
     showHints: typeof r.showHints === 'boolean' ? r.showHints : d.showHints,
