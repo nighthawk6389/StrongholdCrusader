@@ -210,7 +210,8 @@ describe('missions', () => {
       for (let k = 0; k < 3 && m.stage === 0; k++) {
         const at = m.status(sim).marker!;
         const [d] = m.group('drone');
-        sim.units.x[d] = at.x;
+        // Over the back of the camp, away from the men at its entrance.
+        sim.units.x[d] = at.x + 11;
         sim.units.z[d] = at.z;
         run(0.5);
       }
@@ -240,6 +241,25 @@ describe('missions', () => {
       sim.units.z[officer] = home.z;
       run(0.5);
       expect(sim.result?.result).toBe('victory');
+    });
+
+    it('lets the drone fly straight to any of the three camps and live', () => {
+      const seen = new Set<number>();
+      for (let luck = 0; luck < 12; luck++) {
+        const { sim, m, run } = play('homecoming', 'hard', luck);
+        run(1);
+        let aim = '';
+        for (let k = 0; k < 60 && m.stage === 0; k++) {
+          const at = m.status(sim).marker!;
+          if (aim !== `${at.x},${at.z}`) sim.enqueue({ type: 'move', owner: PLAYER, ids: [...m.group('drone')], x: at.x, z: at.z });
+          aim = `${at.x},${at.z}`;
+          run(0.5);
+        }
+        expect(m.stage).toBe(1);
+        expect(m.stars & 1).toBe(1);
+        seen.add(m.vars.site);
+      }
+      expect(seen.size).toBe(3);
     });
 
     it('sends a second drone if the first is lost, then the team goes in anyway', () => {

@@ -12,6 +12,9 @@ const CAMPS = [{ x: 74, z: 30 }, foe, { x: 74, z: 98 }];
 const EAST = Math.PI / 2;
 const WEST = -Math.PI / 2;
 
+/** How close the drone has to come to tell what a camp is. Outside the reach of the guards at its entrance (12), or flying straight there costs you the drone. */
+const LOOK = 14;
+
 /** Point the drone's pilot at the nearest camp not looked at yet. */
 function point(m: Mission, sim: Sim, drone: number | undefined): void {
   if (drone === undefined) return;
@@ -94,7 +97,7 @@ export const homecoming: MissionScript = {
     if (m.stage === 0) {
       const drones = m.group('drone');
       point(m, sim, drones[0]);
-      const over = (c: { x: number; z: number }): boolean => m.near(sim, 'drone', c, 9);
+      const over = (c: { x: number; z: number }): boolean => m.near(sim, 'drone', c, LOOK);
       let found = over(camp);
       m.sites.forEach((s, k) => {
         if (k === m.vars.site || m.goal.includes(k) || !over(s)) return;
