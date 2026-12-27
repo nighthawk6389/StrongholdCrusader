@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { audio } from './audio/AudioEngine';
+import { menuMusic } from './audio/menuMusic';
 import { Game } from './game/Game';
 import { agoText, clearCheckpoint, clearGame, metaSetup, readCheckpoint, readGame, readMeta } from './game/saveSlot';
 import { campaignSetup, checkPicks, isToday, loadCampaign, newCampaign, ordersFor, saveCampaign } from './game/campaign';
@@ -176,6 +177,7 @@ if (setup && !stale) {
 } else if (params.get('campaign') === '1' && openCampaign()) {
   // (Shown.)
   watchHistory();
+  menuMusic();
   hideBoot();
 } else {
   const start = (s: MatchSetup): void => {
@@ -189,6 +191,7 @@ if (setup && !stale) {
     if (now) go(setupQuery(metaSetup(now)));
   };
   watchHistory();
+  menuMusic();
   root.render(
     <StrictMode>
       <MainMenu onStart={start} saved={saved} onContinue={resume} trailDone={trailCleared()} campaign={loadCampaign()} onCampaign={() => go('campaign=1')} onNewCampaign={beginCampaign} />

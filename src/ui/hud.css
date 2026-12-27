@@ -2025,6 +2025,9 @@ kbd {
   overflow-y: auto;
 }
 
+.modal.about a {
+  color: var(--accent-strong);
+}
 .modal.about h2 {
   margin: 0;
 }

@@ -1,12 +1,16 @@
 /**
- * Procedural audio: every sound is synthesized with WebAudio (noise bursts, filtered sweeps and simple
- * oscillators), so there are no audio files to license or download. Sounds are positioned relative to
- * the camera (stereo pan + distance falloff), voices are capped, and a small music director layers a
- * day/night pad with a combat pulse.
+ * All sound goes through here. Guns, explosions, footsteps, engines, wind and music are recordings (library.ts, score.ts;
+ * who made them: credits.json); radio, interface and odds and ends are synthesized with WebAudio, and so is everything
+ * else for as long as its recording isn't there, so the game never waits for a sound and never goes silent without a
+ * network. Sounds are placed relative to the camera (stereo pan + distance falloff), and voices are capped.
  */
 
 import type { GunSound } from '../sim/guns';
 import { GunBank } from './guns';
+import { Hums, startLoop, type Hum } from './hums';
+import { CLIPS, Library, plenty } from './library';
+import { FROM_AFAR, RECORDED } from './recorded';
+import { Score, type Scene } from './score';
 
 export interface Listener {
   x: number;
@@ -62,7 +66,11 @@ export type SoundKind =
   | 'lock'
   | 'line'
   | 'rockfall'
-  | 'starter';
+  | 'starter'
+  | 'stepSand'
+  | 'stepHard'
+  | 'casing'
+  | 'dog';
 
 interface Voice {
   end: number;
@@ -70,7 +78,11 @@ interface Voice {
 
 const MAX_VOICES = 28;
 /** Minimum gap between two sounds of the same kind (ms): a firefight shouldn't be a wall of noise. */
-const MIN_GAP: Partial<Record<SoundKind, number>> = { explosion: 50, mortar: 60, whistle: 120, build: 60, squelch: 900, squelchUrgent: 500, shout: 260, mutter: 400, whiz: 45, hitTick: 40, dry: 150 };
+const MIN_GAP: Partial<Record<SoundKind, number>> = { explosion: 50, mortar: 60, whistle: 120, build: 60, squelch: 900, squelchUrgent: 500, shout: 260, mutter: 400, whiz: 45, hitTick: 40, dry: 150, stepSand: 30, stepHard: 30, dog: 1800 };
+/** Nobody misses these when there's a lot going on. */
+const MINOR: ReadonlySet<SoundKind> = new Set<SoundKind>(['stepSand', 'stepHard', 'casing', 'cloth', 'dog']);
+/** Not much time passes before a blast is heard, but it isn't none either (s per tile). */
+const TRAVEL = 0.0045;
 
 export class AudioEngine {
   private ctx: AudioContext | null = null;
@@ -84,6 +96,10 @@ export class AudioEngine {
   /** Who fired last and when, so that a burst keeps an even beat and only its last echo is left ringing. */
   private lastRound = new Map<number, { at: number; echo: GainNode; vol: number }>();
   private gunVoices: number[] = [];
+  private library = new Library();
+  private hums: Hums | null = null;
+  private score: Score | null = null;
+  /** Generated music, for when the real thing can't be had. */
   private music: MusicDirector | null = null;
   private volumes = { master: 0.8, sfx: 0.9, music: 0.5 };
   /** 0..1: how much fighting there is near you lately (drives the combat music layer). */
@@ -93,10 +109,17 @@ export class AudioEngine {
     return !!this.ctx && this.ctx.state === 'running';
   }
 
+  /** Fetch the recordings (once; in the background). Generated sounds do until they're here. */
+  load(): void {
+    if (plenty()) void this.library.load();
+  }
+
   /** Browsers only allow audio after a user gesture: call this from one. Safe to call repeatedly. */
   unlock(): void {
     if (this.ctx) {
-      if (this.ctx.state === 'suspended') void this.ctx.resume().catch(() => undefined);
+      // (Phones also have a state for "a call came in", which older definitions don't know.)
+      if (this.ctx.state !== 'running' && this.ctx.state !== 'closed') void this.ctx.resume().catch(() => undefined);
+      this.score?.bless();
       return;
     }
     const Ctor = (window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext) as
@@ -120,8 +143,9 @@ export class AudioEngine {
     press.attack.value = 0.002;
     press.release.value = 0.14;
     this.sfxBus.connect(press).connect(this.master);
-    this.guns = new GunBank(ctx);
+    this.guns = new GunBank(ctx, this.library);
     this.guns.warm();
+    this.hums = new Hums(ctx, this.library, this.sfxBus);
     this.musicBus = ctx.createGain();
     this.musicBus.connect(this.master);
     // One second of white noise, reused by every noisy sound.
@@ -129,7 +153,10 @@ export class AudioEngine {
     const d = this.noise.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     this.applyVolumes();
-    this.music = new MusicDirector(ctx, this.musicBus, this.noise);
+    if (plenty()) {
+      this.score = new Score(ctx, this.musicBus);
+      this.score.bless();
+    }
   }
 
   setVolumes(v: { master: number; sfx: number; music: number }): void {
@@ -142,7 +169,7 @@ export class AudioEngine {
     const t = this.ctx.currentTime;
     this.master.gain.setTargetAtTime(this.volumes.master, t, 0.05);
     this.sfxBus.gain.setTargetAtTime(this.volumes.sfx, t, 0.05);
-    this.musicBus.gain.setTargetAtTime(this.volumes.music * 0.55, t, 0.05);
+    this.musicBus.gain.setTargetAtTime(this.volumes.music * (this.music ? 0.55 : 0.95), t, 0.05);
   }
 
   /** Wind in your ears: 0 = none, 1 = you can hardly hear yourself think. */
@@ -181,17 +208,70 @@ export class AudioEngine {
   }
   private wind: { gain: GainNode; pitch: AudioParam[]; next: number } | null = null;
 
+  /** The air around you: `wind` and `night` 0..1 (crickets and the like). Recorded; nothing until it's there. */
+  setAir(wind: number, night: number): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const t = ctx.currentTime;
+    if (!this.air) {
+      const [w, c] = [this.library.all('wind')[0], this.library.all('crickets')[0]];
+      if (!w || !c) return;
+      const layer = (buffer: AudioBuffer, gain: number, loop: number, rate: number, pan: number, out: AudioNode): void => {
+        const g = ctx.createGain();
+        g.gain.value = gain;
+        let to: AudioNode = out;
+        if (ctx.createStereoPanner) {
+          const p = ctx.createStereoPanner();
+          p.pan.value = pan;
+          p.connect(out);
+          to = p;
+        }
+        g.connect(to);
+        startLoop(ctx, buffer, loop, rate, g);
+      };
+      const bus = (): GainNode => {
+        const g = ctx.createGain();
+        g.gain.value = 0;
+        g.connect(this.sfxBus);
+        return g;
+      };
+      this.air = { wind: bus(), night: bus() };
+      // Twice, at different places and not quite the same speed: one for each ear.
+      for (const [rate, pan] of [[1, -0.8], [0.93, 0.8]]) {
+        layer(w.buffer, w.gain * 0.75, CLIPS.wind.loop!, rate, pan, this.air.wind);
+        layer(c.buffer, c.gain * 0.75, CLIPS.crickets.loop!, rate, pan, this.air.night);
+      }
+    }
+    this.air.wind.gain.setTargetAtTime(wind, t, 1.2);
+    this.air.night.gain.setTargetAtTime(night, t, 1.5);
+  }
+  private air: { wind: GainNode; night: GainNode } | null = null;
+
+  /** Everything that's running near you right now: engines, generators, fires. Call it a few times a second. */
+  setHums(list: readonly Hum[], listener: Listener): void {
+    if (this.ready) this.hums?.set(list, listener);
+  }
+
   /** Pause all sound (tab hidden / game left) and bring it back. */
   setSuspended(on: boolean): void {
     if (!this.ctx) return;
+    this.score?.suspend(on);
     if (on && this.ctx.state === 'running') void this.ctx.suspend().catch(() => undefined);
-    if (!on && this.ctx.state === 'suspended') void this.ctx.resume().catch(() => undefined);
+    if (!on && this.ctx.state !== 'running') void this.ctx.resume().catch(() => undefined);
   }
 
   /** Per frame: music follows the time of day and the fighting. */
-  update(dt: number, daylight: number, paused: boolean): void {
+  update(dt: number, scene: Omit<Scene, 'heat'>): void {
     this.intensity = Math.max(0, this.intensity - dt * 0.08);
-    if (this.music && this.ready) this.music.update(daylight, paused ? 0 : this.intensity);
+    if (!this.ready) return;
+    if (this.score && !this.score.dead) this.score.update(dt, { ...scene, heat: this.intensity }, this.volumes.music * this.volumes.master > 0);
+    else if (scene.place === 'field') {
+      if (!this.music) {
+        this.music = new MusicDirector(this.ctx!, this.musicBus, this.noise);
+        this.applyVolumes();
+      }
+      this.music.update(scene.daylight, scene.paused || scene.over ? 0 : this.intensity);
+    }
   }
 
   /**
@@ -206,14 +286,16 @@ export class AudioEngine {
     const gap = MIN_GAP[kind] ?? 0;
     if (gap && ms - (this.last.get(kind) ?? -1e9) < gap) return false;
     this.voices = this.voices.filter((v) => v.end > now);
-    if (this.voices.length >= MAX_VOICES && kind !== 'click' && kind !== 'alert') return false;
+    if (this.voices.length >= (MINOR.has(kind) ? MAX_VOICES / 2 : MAX_VOICES) && kind !== 'click' && kind !== 'alert') return false;
     let vol = gain;
     let pan = 0;
+    let away = 0;
     if (at && listener) {
       const dx = at.x - listener.x;
       const dz = at.z - listener.z;
       const d = Math.hypot(dx, dz);
       if (d > listener.range * 5) return false;
+      away = d;
       vol *= 1 / (1 + (d / listener.range) ** 2);
       pan = Math.max(-1, Math.min(1, (dx * listener.rx + dz * listener.rz) / (listener.range * 1.4)));
       if (vol < 0.02) return false;
@@ -229,7 +311,8 @@ export class AudioEngine {
       node = p;
     }
     node.connect(this.sfxBus);
-    const len = this.synth(kind, out, now, extra);
+    const afar = away > (listener?.range ?? 0) * 1.3 ? FROM_AFAR[kind] : undefined;
+    const len = this.playback(afar ?? RECORDED[kind], out, now + (FROM_AFAR[kind] ? Math.min(0.3, away * TRAVEL) : 0)) ?? this.synth(kind, out, now, extra);
     this.voices.push({ end: now + len });
     // Let the graph be collected once it's done.
     setTimeout(() => {
@@ -241,6 +324,28 @@ export class AudioEngine {
       }
     }, (len + 0.3) * 1000);
     return true;
+  }
+
+  /** Play the recording(s) of a sound; null if there are none, or not yet. Otherwise how long it takes (s). */
+  private playback(layers: (typeof RECORDED)[SoundKind], out: AudioNode, t: number): number | null {
+    if (!layers || !layers.every((l) => this.library.has(l.clip))) return null;
+    const ctx = this.ctx!;
+    let len = 0;
+    for (const l of layers) {
+      const take = this.library.take(l.clip)!;
+      const src = ctx.createBufferSource();
+      src.buffer = take.buffer;
+      // No two are ever quite the same.
+      const rate = (l.rate ?? 1) * (0.95 + Math.random() * 0.1);
+      src.playbackRate.value = rate;
+      const g = ctx.createGain();
+      g.gain.value = take.gain * (l.gain ?? 1);
+      src.connect(g).connect(out);
+      const at = t + (l.after ?? 0);
+      src.start(at, take.from);
+      len = Math.max(len, at - ctx.currentTime + (take.buffer.duration - take.from) / rate);
+    }
+    return len;
   }
 
   /**
@@ -283,25 +388,36 @@ export class AudioEngine {
     if (before && every > 0 && Math.abs(before.at + every - when) < 0.05 && before.at + every > now) when = before.at + every;
     const start = when - offsets[0];
     let end = when;
+    let take = this.guns.take(sound, far);
+    let rate = 1;
+    const gainOf = (gain: number): AudioNode => {
+      if (gain === 1) return bus;
+      const g = ctx.createGain();
+      g.gain.value = gain;
+      g.connect(bus);
+      return g;
+    };
     for (const o of offsets) {
       const t = start + o;
       const src = ctx.createBufferSource();
-      src.buffer = this.guns.take(sound, far).body;
-      src.playbackRate.value = 0.97 + Math.random() * 0.06;
-      src.connect(bus);
+      take = this.guns.take(sound, far);
+      src.buffer = take.body;
+      src.playbackRate.value = rate = take.rate * (0.97 + Math.random() * 0.06);
+      src.connect(gainOf(take.gain));
       src.start(t);
-      end = t + src.buffer.duration;
+      end = t + src.buffer.duration / rate;
       this.gunVoices.push(end);
     }
     const last = start + offsets[offsets.length - 1];
     if (before && last - before.at < 0.4) before.echo.gain.setTargetAtTime(0.12, when, 0.02);
     const echo = ctx.createGain();
     const ring = ctx.createBufferSource();
-    ring.buffer = this.guns.take(sound, far).echo;
-    ring.playbackRate.value = 0.95 + Math.random() * 0.1;
-    ring.connect(echo).connect(bus);
-    ring.start(last + 0.01);
-    end = Math.max(end, last + ring.buffer.duration + 0.05);
+    // The rest of the very round that was heard last.
+    ring.buffer = take.echo;
+    ring.playbackRate.value = rate;
+    ring.connect(echo).connect(gainOf(take.gain));
+    ring.start(last + take.lag);
+    end = Math.max(end, last + ring.buffer.duration / rate + 0.05);
     this.gunVoices.push(last + 0.3);
     this.lastRound.set(who, { at: last, echo, vol });
     if (this.lastRound.size > 80) for (const [k, v] of this.lastRound) if (v.at < now - 2) this.lastRound.delete(k);
@@ -553,6 +669,12 @@ export class AudioEngine {
         for (let k = 0; k < 4; k++) this.tone(out, t + k * 0.13, 'sawtooth', 75, 58, 0.11, 0.25);
         this.tone(out, t + 0.55, 'sawtooth', 48, 72, 0.9, 0.3);
         return 1.5;
+      case 'stepSand':
+      case 'stepHard':
+      case 'casing':
+      case 'dog':
+        // (Only recorded.)
+        return 0;
       case 'hire':
         this.tone(out, t, 'triangle', 523, 523, 0.12, 0.3);
         this.tone(out, t + 0.12, 'triangle', 784, 784, 0.18, 0.3);
@@ -673,7 +795,7 @@ export class AudioEngine {
 }
 
 /**
- * Background music: a slow pad (major by day, minor and darker at night) and a combat pulse that
+ * Music made up on the spot, for when there's no network or none to spare: a slow pad (major by day, minor and darker at night) and a combat pulse that
  * swells with the fighting, plus sparse plucked notes on quiet days. All generated live.
  */
 class MusicDirector {

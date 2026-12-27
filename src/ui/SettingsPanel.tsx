@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { audio } from '../audio/AudioEngine';
 import { setWeak } from '../render/device';
 import { forgetTips } from '../game/tips';
@@ -47,6 +47,8 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
   const [again, setAgain] = useState(false);
   const [s, setS] = useState<Settings>(getSettings());
   const set = (patch: Partial<Settings>): void => setS(updateSettings(patch));
+  // So that trying the volume lets you hear the real thing.
+  useEffect(() => audio.load(), []);
   const touch = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
   return (
     <div className="modal-backdrop" onClick={onClose}>

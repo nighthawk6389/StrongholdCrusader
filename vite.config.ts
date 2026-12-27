@@ -25,6 +25,8 @@ export default defineConfig({
   build: {
     target: 'es2022',
     chunkSizeWarningLimit: 1500,
+    // Sounds stay files of their own: written into the code, even the short ones would hold up the start.
+    assetsInlineLimit: (file: string) => (file.endsWith('.mp3') ? false : undefined),
     rollupOptions: {
       output: {
         // Libraries change far less often than the game: separate files keep them cached across updates.

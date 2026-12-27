@@ -95,6 +95,8 @@ export class CloseSoldiers {
   readonly crowd: Crowd;
   /** Called when a sculpted soldier's boot touches the ground. */
   onStep: ((x: number, z: number, heading: number, left: boolean) => void) | null = null;
+  /** The same for the ears, wherever it is; `hard` = up on a deck. */
+  onFoot: ((id: number, x: number, z: number, hard: boolean) => void) | null = null;
   private actors = new Map<number, Actor>();
   /** Hit a moment ago and still going down. */
   private crumples: { fall: Crumple; x: number; y: number; z: number; owner: number; kind: number; id: number }[] = [];
@@ -310,7 +312,10 @@ export class CloseSoldiers {
       a.rig.update(p, a.dt, a.gameDt);
       a.fresh = false;
       a.dt = a.gameDt = 0;
-      if (this.onStep && p.ground) for (const s of a.rig.steps) this.onStep(s.x, s.z, s.heading, s.left);
+      for (const s of a.rig.steps) {
+        if (p.ground) this.onStep?.(s.x, s.z, s.heading, s.left);
+        this.onFoot?.(id, s.x, s.z, !p.ground);
+      }
       this.draw(a.rig.matrices, u.owner[id], kind, px, id, u.job[id]);
     }
     for (let k = this.crumples.length - 1; k >= 0; k--) {

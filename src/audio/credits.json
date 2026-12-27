@@ -1,0 +1,313 @@
+{
+ "recordings": {
+  "license": "CC0 1.0",
+  "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "changes": "Cut, cleaned, layered and evened out in loudness (tools/sound/cut.py).",
+  "collection": {
+   "title": "FSD50K",
+   "by": "Eduardo Fonseca, Xavier Favory, Jordi Pons, Frederic Font and Xavier Serra (Music Technology Group, Universitat Pompeu Fabra)",
+   "license": "CC BY 4.0",
+   "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+   "url": "https://doi.org/10.5281/zenodo.4060432"
+  },
+  "list": [
+   {
+    "id": 54545,
+    "title": "distant_dog",
+    "by": "Heigh-hoo",
+    "url": "https://freesound.org/people/Heigh-hoo/sounds/54545/"
+   },
+   {
+    "id": 67605,
+    "title": "metal_click_17",
+    "by": "qubodup",
+    "url": "https://freesound.org/people/qubodup/sounds/67605/"
+   },
+   {
+    "id": 94122,
+    "title": "SingleBullet1",
+    "by": "BMacZero",
+    "url": "https://freesound.org/people/BMacZero/sounds/94122/"
+   },
+   {
+    "id": 109735,
+    "title": "double hit with dust fall",
+    "by": "SoundCollectah",
+    "url": "https://freesound.org/people/SoundCollectah/sounds/109735/"
+   },
+   {
+    "id": 129678,
+    "title": "crickets",
+    "by": "FreethinkerAnon",
+    "url": "https://freesound.org/people/FreethinkerAnon/sounds/129678/"
+   },
+   {
+    "id": 159706,
+    "title": "Mossberg 500A - 1  shot and echo",
+    "by": "AnthonyChan0",
+    "url": "https://freesound.org/people/AnthonyChan0/sounds/159706/"
+   },
+   {
+    "id": 159710,
+    "title": "Mossberg 500A - 1 shot and pump",
+    "by": "AnthonyChan0",
+    "url": "https://freesound.org/people/AnthonyChan0/sounds/159710/"
+   },
+   {
+    "id": 162263,
+    "title": "Heavy Mortar Artillery System and \"FIRE!\" voice commands",
+    "by": "qubodup",
+    "url": "https://freesound.org/people/qubodup/sounds/162263/"
+   },
+   {
+    "id": 162361,
+    "title": "Launching/Shooting Propelled Grenade",
+    "by": "qubodup",
+    "url": "https://freesound.org/people/qubodup/sounds/162361/"
+   },
+   {
+    "id": 164646,
+    "title": "Gunshot 2",
+    "by": "Adam_N",
+    "url": "https://freesound.org/people/Adam_N/sounds/164646/"
+   },
+   {
+    "id": 173608,
+    "title": "015",
+    "by": "gevaroy",
+    "url": "https://freesound.org/people/gevaroy/sounds/173608/"
+   },
+   {
+    "id": 182429,
+    "title": "Explosion",
+    "by": "qubodup",
+    "url": "https://freesound.org/people/qubodup/sounds/182429/"
+   },
+   {
+    "id": 182431,
+    "title": "Explosive 1 v2 [DOD 130303]",
+    "by": "qubodup",
+    "url": "https://freesound.org/people/qubodup/sounds/182431/"
+   },
+   {
+    "id": 182790,
+    "title": "Sniper Fire",
+    "by": "qubodup",
+    "url": "https://freesound.org/people/qubodup/sounds/182790/"
+   },
+   {
+    "id": 182797,
+    "title": "Windy Explosion",
+    "by": "qubodup",
+    "url": "https://freesound.org/people/qubodup/sounds/182797/"
+   },
+   {
+    "id": 184275,
+    "title": "Distant Tank Shots",
+    "by": "qubodup",
+    "url": "https://freesound.org/people/qubodup/sounds/184275/"
+   },
+   {
+    "id": 187136,
+    "title": "BodyFall",
+    "by": "000600",
+    "url": "https://freesound.org/people/000600/sounds/187136/"
+   },
+   {
+    "id": 187676,
+    "title": "Driving Tank Engine",
+    "by": "qubodup",
+    "url": "https://freesound.org/people/qubodup/sounds/187676/"
+   },
+   {
+    "id": 187677,
+    "title": "M16 Rifle Shots",
+    "by": "qubodup",
+    "url": "https://freesound.org/people/qubodup/sounds/187677/"
+   },
+   {
+    "id": 187767,
+    "title": "Cannon Shot",
+    "by": "qubodup",
+    "url": "https://freesound.org/people/qubodup/sounds/187767/"
+   },
+   {
+    "id": 239138,
+    "title": "50 Cal MG",
+    "by": "qubodup",
+    "url": "https://freesound.org/people/qubodup/sounds/239138/"
+   },
+   {
+    "id": 249931,
+    "title": "pressing a light toggle switch",
+    "by": "hintringer",
+    "url": "https://freesound.org/people/hintringer/sounds/249931/"
+   },
+   {
+    "id": 273116,
+    "title": "paving_17c_boots_run",
+    "by": "sturmankin",
+    "url": "https://freesound.org/people/sturmankin/sounds/273116/"
+   },
+   {
+    "id": 278931,
+    "title": "soil_18c_trekkingboots_run",
+    "by": "sturmankin",
+    "url": "https://freesound.org/people/sturmankin/sounds/278931/"
+   },
+   {
+    "id": 337233,
+    "title": "bullet shells - single - consolidated",
+    "by": "Anthousai",
+    "url": "https://freesound.org/people/Anthousai/sounds/337233/"
+   },
+   {
+    "id": 340680,
+    "title": "JCB_Engine_Start_Quick",
+    "by": "mickyman5000",
+    "url": "https://freesound.org/people/mickyman5000/sounds/340680/"
+   },
+   {
+    "id": 340693,
+    "title": "JCB_Working_1",
+    "by": "mickyman5000",
+    "url": "https://freesound.org/people/mickyman5000/sounds/340693/"
+   },
+   {
+    "id": 344887,
+    "title": "Sound Of Strong Wind",
+    "by": "thearxx08",
+    "url": "https://freesound.org/people/thearxx08/sounds/344887/"
+   },
+   {
+    "id": 346692,
+    "title": "Body fall_04",
+    "by": "Adam_N",
+    "url": "https://freesound.org/people/Adam_N/sounds/346692/"
+   },
+   {
+    "id": 346694,
+    "title": "Body fall_02",
+    "by": "Adam_N",
+    "url": "https://freesound.org/people/Adam_N/sounds/346694/"
+   },
+   {
+    "id": 367175,
+    "title": "generator small 01",
+    "by": "DiscoveryME",
+    "url": "https://freesound.org/people/DiscoveryME/sounds/367175/"
+   },
+   {
+    "id": 370189,
+    "title": "Stationary truck",
+    "by": "238310",
+    "url": "https://freesound.org/people/238310/sounds/370189/"
+   },
+   {
+    "id": 387924,
+    "title": "Fire -massive no cracking",
+    "by": "Aegersum",
+    "url": "https://freesound.org/people/Aegersum/sounds/387924/"
+   },
+   {
+    "id": 389804,
+    "title": "Shattering Glass",
+    "by": "krnash",
+    "url": "https://freesound.org/people/krnash/sounds/389804/"
+   },
+   {
+    "id": 420105,
+    "title": "01_hammering_the_nail",
+    "by": "14F_Panska_Dittrichova_Diana",
+    "url": "https://freesound.org/people/14F_Panska_Dittrichova_Diana/sounds/420105/"
+   },
+   {
+    "id": 427598,
+    "title": "AR15 pistol shot",
+    "by": "michorvath",
+    "url": "https://freesound.org/people/michorvath/sounds/427598/"
+   },
+   {
+    "id": 430523,
+    "title": "18-Encendedor",
+    "by": "citeyo1",
+    "url": "https://freesound.org/people/citeyo1/sounds/430523/"
+   },
+   {
+    "id": 431822,
+    "title": "Distant shotgun 1",
+    "by": "moosegravy",
+    "url": "https://freesound.org/people/moosegravy/sounds/431822/"
+   },
+   {
+    "id": 431825,
+    "title": "Medium distance shotgun 1",
+    "by": "moosegravy",
+    "url": "https://freesound.org/people/moosegravy/sounds/431825/"
+   },
+   {
+    "id": 431827,
+    "title": "Very distant shot2",
+    "by": "moosegravy",
+    "url": "https://freesound.org/people/moosegravy/sounds/431827/"
+   },
+   {
+    "id": 431831,
+    "title": "Sauer 404 close shot 3",
+    "by": "moosegravy",
+    "url": "https://freesound.org/people/moosegravy/sounds/431831/"
+   },
+   {
+    "id": 431837,
+    "title": "Ruger rifle silenced",
+    "by": "moosegravy",
+    "url": "https://freesound.org/people/moosegravy/sounds/431837/"
+   },
+   {
+    "id": 432996,
+    "title": "Male Snore 2",
+    "by": "mattyharm",
+    "url": "https://freesound.org/people/mattyharm/sounds/432996/"
+   }
+  ]
+ },
+ "music": {
+  "by": "Scott Buckley",
+  "license": "CC BY 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "site": "https://www.scottbuckley.com.au",
+  "changes": "Shortened, faded and evened out in loudness (tools/sound/music.py).",
+  "list": [
+   {
+    "file": "menu",
+    "title": "Chronicle",
+    "url": "https://www.scottbuckley.com.au/library/chronicle/"
+   },
+   {
+    "file": "day",
+    "title": "Beyond These Walls",
+    "url": "https://www.scottbuckley.com.au/library/beyond-these-walls/"
+   },
+   {
+    "file": "night",
+    "title": "Shadows and Dust",
+    "url": "https://www.scottbuckley.com.au/library/shadows-and-dust/"
+   },
+   {
+    "file": "sneak",
+    "title": "Intervention",
+    "url": "https://www.scottbuckley.com.au/library/intervention/"
+   },
+   {
+    "file": "battle1",
+    "title": "Goliath",
+    "url": "https://www.scottbuckley.com.au/library/goliath/"
+   },
+   {
+    "file": "battle2",
+    "title": "Juggernaut",
+    "url": "https://www.scottbuckley.com.au/library/juggernaut/"
+   }
+  ]
+ }
+}

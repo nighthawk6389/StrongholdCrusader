@@ -1,7 +1,9 @@
 import type { GunSound } from '../sim/guns';
+import type { Clip, Library, Take as Recording } from './library';
 
 /**
- * Gunshots, worked out sample by sample once and then played from memory. A shot is several things at once: the crack of
+ * Gunshots: recorded ones (see library.ts), and generated ones for as long as those aren't there, worked out sample by
+ * sample once and then played from memory. A shot is several things at once: the crack of
  * the bullet, the blast at the muzzle, a thump you feel, the action slamming back and forth, and the echo coming back off
  * whatever is around. The body (everything but the echo) is played for every round; the echo only after the last one, so
  * that a burst is a hammering followed by one long roll.
@@ -135,40 +137,100 @@ export function makeShot(sound: GunSound, rate: number, far: boolean, rnd: () =>
 }
 
 const VARIANTS = 3;
-interface Take {
+/** One shot, ready to play: the bang for every round, and what is left ringing after the last. */
+export interface Take {
   body: AudioBuffer;
   echo: AudioBuffer;
+  rate: number;
+  gain: number;
+  /** The echo begins this long after the bang (s). */
+  lag: number;
 }
 
 /** Guns that go off in every fight: worked out ahead of time, a bit at a time. */
 const COMMON: GunSound[] = ['rifle', 'suppressed', 'mg', 'bolt', 'carbine', 'heavyMg', 'shotgun'];
 
+/** Which recording stands for a gun a long way off, how fast to play it, and how loud. */
+const FAR: Record<GunSound, [Clip, number, number]> = {
+  rifle: ['smallFar', 1.04, 1],
+  carbine: ['smallFar', 1.14, 0.9],
+  suppressed: ['suppressed', 0.92, 0.6],
+  mg: ['smallFar', 0.94, 1.15],
+  heavyMg: ['smallFar', 0.78, 1.3],
+  bolt: ['smallFar', 0.86, 1.5],
+  shotgun: ['smallFar', 0.82, 1.3],
+  rocket: ['bigFar', 1.2, 0.9],
+  cannon: ['bigFar', 0.92, 1.1],
+};
+/** The bang is over by the second of these; from the first on it hands over to the echo (s). */
+const HANDOVER: Record<'light' | 'heavy', [number, number]> = { light: [0.05, 0.17], heavy: [0.09, 0.3] };
+const LIGHT: GunSound[] = ['rifle', 'carbine', 'suppressed', 'mg'];
+
+/** Divide a recorded shot in two that add up to the whole again. */
+export function divide(d: Float32Array, from: number, rate: number, gain: number, [a, b]: [number, number]): Shot {
+  const start = Math.floor(from * rate);
+  const n = d.length - start;
+  const body = new Float32Array(Math.min(n, Math.ceil(b * rate)));
+  const echo = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const t = i / rate;
+    const k = t <= a ? 1 : t >= b ? 0 : 0.5 + 0.5 * Math.cos((Math.PI * (t - a)) / (b - a));
+    const v = d[start + i] * gain;
+    if (i < body.length) body[i] = v * k;
+    echo[i] = v * (1 - k);
+  }
+  return { body, echo };
+}
+
 /** Every gun's takes, near and far, made the first time they're needed. */
 export class GunBank {
   private takes = new Map<string, Take[]>();
+  private cut = new Map<string, Take[]>();
   private readonly rate: number;
 
-  constructor(private ctx: AudioContext) {
+  constructor(
+    private ctx: AudioContext,
+    private library: Library,
+  ) {
     this.rate = Math.min(32000, ctx.sampleRate);
   }
 
-  /** Make the common ones in the background, one small piece at a time. */
+  /** Generate the common ones in the background, one small piece at a time, unless their recordings get here first. */
   warm(): void {
     const jobs = COMMON.flatMap((s) => [false, true].flatMap((far) => Array.from({ length: VARIANTS }, () => ({ s, far }))));
     const next = (): void => {
       const j = jobs.shift();
       if (!j) return;
       const list = this.list(j.s, j.far);
-      if (list.length < VARIANTS) list.push(this.make(j.s, j.far));
+      if (!this.recorded(j.s, j.far) && list.length < VARIANTS) list.push(this.make(j.s, j.far));
       setTimeout(next, 30);
     };
-    setTimeout(next, 200);
+    setTimeout(next, 1500);
   }
 
   take(sound: GunSound, far: boolean): Take {
+    const real = this.recorded(sound, far);
+    if (real) return real;
     const list = this.list(sound, far);
     if (!list.length) list.push(this.make(sound, far));
     return list[Math.floor(Math.random() * list.length)];
+  }
+
+  private recorded(sound: GunSound, far: boolean): Take | null {
+    const [clip, rate, gain] = far ? FAR[sound] : ([sound, 1, 1] as [Clip, number, number]);
+    const all = this.library.all(clip);
+    if (!all.length) return null;
+    const key = sound + (far ? '-far' : '');
+    let list = this.cut.get(key);
+    if (!list) this.cut.set(key, (list = []));
+    // (They come in one by one.)
+    while (list.length < all.length) list.push(this.halves(all[list.length], LIGHT.includes(sound) ? HANDOVER.light : HANDOVER.heavy, rate, gain));
+    return list[Math.floor(Math.random() * list.length)];
+  }
+
+  private halves(r: Recording, over: [number, number], rate: number, gain: number): Take {
+    const s = divide(r.buffer.getChannelData(0), r.from, r.buffer.sampleRate, r.gain, over);
+    return { body: this.buffer(s.body, r.buffer.sampleRate), echo: this.buffer(s.echo, r.buffer.sampleRate), rate, gain, lag: 0 };
   }
 
   private list(sound: GunSound, far: boolean): Take[] {
@@ -180,11 +242,12 @@ export class GunBank {
 
   private make(sound: GunSound, far: boolean): Take {
     const s = makeShot(sound, this.rate, far);
-    const buffer = (d: Float32Array): AudioBuffer => {
-      const b = this.ctx.createBuffer(1, d.length, this.rate);
-      b.getChannelData(0).set(d);
-      return b;
-    };
-    return { body: buffer(s.body), echo: buffer(s.echo) };
+    return { body: this.buffer(s.body, this.rate), echo: this.buffer(s.echo, this.rate), rate: 1, gain: 1, lag: 0.01 };
+  }
+
+  private buffer(d: Float32Array, rate: number): AudioBuffer {
+    const b = this.ctx.createBuffer(1, d.length, rate);
+    b.getChannelData(0).set(d);
+    return b;
   }
 }

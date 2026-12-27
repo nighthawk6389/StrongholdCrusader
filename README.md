@@ -111,11 +111,18 @@ manual** (the book in the top bar) has everything else. Reading pauses the game.
 
 ## Sound, settings and offline play
 
-- **Sound:** every sound is synthesized live in the browser (no audio files): gunfire that differs by weapon,
-  explosions, incoming shell whistles, mortars, building, fire, radio clicks and static, and alerts. Sounds
-  are placed in stereo and fade with distance from where the camera is looking (or from the soldier you're
-  controlling). Background music shifts from a warm day pad to a darker night one and a pulse rises with the
-  fighting. Sound starts on your first click or tap (browsers require it).
+- **Sound:** recordings of real guns (each weapon its own, near and far), explosions, mortars, footsteps on sand and on
+  decks, engines, generators, burning fuel, desert wind, crickets and dogs; radio static, sirens, shell whistles and
+  interface sounds are synthesized in the browser. Sounds are placed in stereo and fade with distance from where the
+  camera is looking (or from the soldier you're controlling).
+- **Music:** orchestral pieces for the menu, the day, the night and missions, with long quiet stretches in between; when
+  fighting breaks out, battle music takes over until it calms down. Sound starts on your first click or tap (browsers
+  require it).
+- **No waiting for it:** the sounds (1 MB) arrive after the game is on screen and music (about 2 MB a piece) when it's
+  first needed. Until then, without a network, or with the browser's data saver on, generated sounds and music stand in.
+- **Credits:** every recording is public domain (CC0, through [FSD50K](https://doi.org/10.5281/zenodo.4060432)); the music is
+  by [Scott Buckley](https://www.scottbuckley.com.au), released under CC BY 4.0, shortened for the game. The full list is
+  in `src/audio/credits.json` and on the About page. `tools/sound/` cuts and mixes the files from the originals.
 - **Settings** (in the main menu, and the gear in game): master, effects and music volume; radio chatter (all, important only, off); graphics quality
   (auto, low, high) and, on high, lighting effects (ambient occlusion, glow, colour grading), the detailed world
   (buildings, vehicles, people, nature), and "Keep it smooth", which draws a little less sharply while the game

@@ -12,11 +12,11 @@ Status of the 0.9.0 launch candidate. Items marked **You** need someone with acc
 | Saving | Autosave every 30 s and when you leave; resume on return; one slot per browser, owned by the copy of the game played last (stale tabs and cached pages can't overwrite it). Trail, tutorial and settings progress kept locally. |
 | Offline / install | Service worker caches the game after the first visit; installable to phone home screens. |
 | Settings | Volumes, graphics quality, camera speeds, edge scrolling, look sensitivity and invert, tips. |
-| Sound | Procedural effects and adaptive music (no audio files, nothing to license). |
+| Sound | Recorded effects (public domain) and orchestral music (Scott Buckley, CC BY 4.0: the credit on the About page must stay). 1 MB of effects after the game is on screen, 10 MB of music piece by piece as needed; generated stand-ins offline and with data saver. |
 | Errors | Any uncaught error shows a "Something went wrong" screen with Reload / Main menu and the build id, instead of a frozen page. |
 | About | Version and build id, privacy note (no accounts, ads or tracking), credits, "Reset all progress". |
 | Caching | Hashed assets cached for a year; three.js and React in their own files, so game updates don't re-download them. The service worker is never cached by the CDN. |
-| Tests | 490+ automated tests (simulation, AI, maps, saves, tutorial, settings); browser checks on desktop, iPhone SE and iPhone 13 (landscape). |
+| Tests | 500+ automated tests (simulation, AI, maps, saves, tutorial, settings); browser checks on desktop, iPhone SE and iPhone 13 (landscape). |
 
 ## Performance (measured)
 

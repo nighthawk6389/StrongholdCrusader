@@ -92,6 +92,7 @@ export class CloseUp {
       const soldiers = new CloseSoldiers(sim, this.models, this.view);
       const fort = new CloseFort(sim, this.models, stage.ground.material);
       soldiers.onStep = (x, z, h, left) => this.ground.step(x, z, h, left);
+      soldiers.onFoot = (id, x, z, hard) => this.onFoot?.(id, x, z, hard);
       void stage.gate.prime([soldiers.crowd.group, this.ground.group]).then(() => {
         this.group.add(soldiers.crowd.group, fort.group, this.ground.group);
         this.soldiers = soldiers;
@@ -101,6 +102,8 @@ export class CloseUp {
       void loadMoves().then((set) => set && soldiers.animate(set));
     });
   }
+  /** Somebody's boot comes down (for the sound of it). */
+  onFoot: ((id: number, x: number, z: number, hard: boolean) => void) | null = null;
   private onBaked: () => void;
   private dir = new THREE.Vector3();
 

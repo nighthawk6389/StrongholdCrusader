@@ -669,7 +669,13 @@ docs/
     typefaces, and panels that hang off the measured height of the top bar (`--under`), so they no longer cover each
     other on any screen. Civilians differ in clothes, hats, skin and build (`src/render/looks.ts`) and spend their free
     time all over the base, some in pairs, instead of in a heap by the hub.
-    Next on the way to a studio look: recorded sound and music, a playtest with strangers, an artist for the key pieces.
+21. ~~**Recorded sound and music**~~ Done (`src/audio/`, `src/game/soundscape.ts`). Real recordings, all public domain (FSD50K's CC0 clips), cut and mixed by
+    `tools/sound/cut.py`: every gun near and far, blasts, mortars, collapsing walls, glass, reloads, empty cases on hard
+    ground, footsteps on sand and decks (each boot as it lands, softer when you go slowly), engines that pull and tick
+    over, generators, burning fuel, wind, crickets, and guard dogs that bark at whoever they smell. Orchestral music by
+    Scott Buckley (CC BY 4.0) for the menu, day, night and missions, with pauses, and two pieces that take over while there's
+    a fight. Everything loads after the game is on screen; the old generated sounds remain as stand-ins.
+    Next on the way to a studio look: a playtest with strangers, an artist for the key pieces.
 
 ---
 

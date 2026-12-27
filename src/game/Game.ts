@@ -20,6 +20,7 @@ import { DeviceTags } from './deviceTags';
 import { LeaderTags } from './leaderTags';
 import { Overheads } from './overheads';
 import { RadioLog, openCalls } from './radioLog';
+import { Soundscape } from './soundscape';
 import { aimedAt, nextInSquad, orderSquad, squadOf, successor, type GroundOrder } from './squad';
 import { getSettings, onSettings } from './settings';
 import { TUTORIAL_STEPS, Tutorial } from './tutorial';
@@ -43,6 +44,8 @@ import { setHud, type BuildingInfo, type ControlInfo as HudControl, type Mission
 const MAX_STEPS_PER_FRAME = 8;
 /** A frame at full quality taking this long (ms) means even the lightest version of the detailed look would crawl. */
 const TOO_SLOW = 300;
+/** Guns that don't throw out empty cases. */
+const CASELESS: ReadonlySet<string> = new Set(['cannon', 'rocket', 'shotgun', 'bolt']);
 const NO_SELECTION: ReadonlySet<number> = new Set();
 const SLOWMO_KEY = 'slowmo';
 /** Real seconds between autosaves while playing. */
@@ -281,6 +284,7 @@ export class Game implements GameActions {
   /** Last plain move order, to tell a second click on the same spot (= run). */
   private lastMove = { x: 0, z: 0, at: -1e9, ids: '' };
   private readonly basePos: { x: number; z: number };
+  private readonly soundscape: Soundscape;
 
   constructor(canvas: HTMLCanvasElement, overlay: HTMLElement, setup: MatchSetup, resume: StoredGame | null = null) {
     const params = new URLSearchParams(location.search);
@@ -327,6 +331,8 @@ export class Game implements GameActions {
     const quality = detectQuality(hung);
     loadStarted(quality.name);
     this.renderer = new GameRenderer(canvas, this.sim, quality);
+    this.soundscape = new Soundscape(this.sim, this.player);
+    if (this.renderer.closeUp) this.renderer.closeUp.onFoot = (id, x, z, hard) => this.soundscape.foot(id, x, z, hard);
     this.renderer.rts.jumpTo(scenario.playerBase.x + 8, scenario.playerBase.z + 2);
     this.input = new InputController(canvas, overlay, this);
     this.leaderTags = new LeaderTags(overlay);
@@ -542,6 +548,8 @@ export class Game implements GameActions {
       }
       this.loading = false;
       this.last = now;
+      // The picture comes first; the recorded sounds follow while you read the briefing.
+      audio.load();
     }
     onLoad(l.progress, l.step);
   }
@@ -616,8 +624,10 @@ export class Game implements GameActions {
       this.missionTimer = 0.15;
       this.pushMission();
     }
-    audio.update(dt, this.sim.cycle.daylight, this.paused || !!this.sim.result);
-    audio.setWind(this.paused ? 0 : Math.max(0, 1 - this.sim.haze) * 0.55);
+    audio.update(dt, { place: 'field', daylight: this.sim.cycle.daylight, mission: !!this.sim.mission, paused: this.paused, over: !!this.sim.result });
+    audio.setWind(this.paused ? 0 : Math.max(0, 1 - this.sim.haze) * 0.4);
+    const inControl = this.controlled >= 0 || this.controlledStruct >= 0;
+    this.soundscape.update(dt, this.listener(), this.controlled, this.paused || this.sim.result ? 0 : this.speed * (this.slowMo && inControl ? 0.5 : 1));
     if (this.selectedStructure >= 0 && !this.sim.structureById(this.selectedStructure)) this.deselectStructure();
     const rs = this.selectedStructure >= 0 ? this.sim.structureById(this.selectedStructure) : undefined;
     this.renderer.setRallyMarker(rs && rs.owner === this.player && rs.rallyX !== undefined && rs.rallyZ !== undefined ? { x: rs.rallyX, z: rs.rallyZ } : null);
@@ -962,6 +972,8 @@ export class Game implements GameActions {
     // Gun towers have no soldier to go by: tell them apart by where they stand.
     const who = e.unit >= 0 ? e.unit : -1 - Math.floor(e.fromX) * 1000 - Math.floor(e.fromZ);
     audio.gun(gun.sound, { x: e.fromX, z: e.fromZ }, L, pace === 1 ? offsets : offsets.map((o) => o / pace), every / pace, who, mine);
+    // Your empty cases, on anything harder than sand.
+    if (mine && !CASELESS.has(gun.sound) && e.unit >= 0 && this.sim.units.elev[e.unit] > 0.05) window.setTimeout(() => audio.play('casing', undefined, undefined, 0.5), 420 / pace);
     if (mine && (gun.sound === 'bolt' || gun.sound === 'shotgun') && this.sim.units.ammo[e.unit] > 0) window.setTimeout(() => audio.play(gun.sound === 'bolt' ? 'bolt' : 'pump', undefined, undefined, 0.5), 330 / pace);
     // Close past your ear.
     if (!mine && this.controlled >= 0 && e.target !== this.controlled) {
@@ -1228,7 +1240,8 @@ export class Game implements GameActions {
         case 'shot': {
           // (The guns themselves are heard round by round: see hearGun.)
           if (Math.hypot(e.fromX - base.x, e.fromZ - base.z) < 45 || Math.hypot(e.fromX - L.x, e.fromZ - L.z) < L.range * 2) {
-            audio.intensity = Math.min(1, audio.intensity + 0.02);
+            // (Down there in the middle of it, even a few shots are a fight.)
+            audio.intensity = Math.min(1, audio.intensity + (this.controlled >= 0 ? 0.035 : 0.02));
           }
           break;
         }

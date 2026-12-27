@@ -12,3 +12,6 @@ motion-src/
 
 # Temporary checkouts made by helper agents
 .claude/worktrees/
+
+# Python leftovers (tools/)
+__pycache__/
