@@ -297,12 +297,8 @@ export class Economy {
   build(owner: number, kind: StructureKind, tx: number, tz: number, rot = 0): Structure | null {
     if (!this.canPlace(owner, kind, tx, tz, rot).ok) return null;
     this.player(owner).pay(STRUCTURE_DEFS[kind].cost);
-    const facing = kind === 'stairs' ? (this.stairsFacing(tx, tz, owner) ?? 0) : rot;
-    const s = this.sim.placeStructure(kind, owner, tx, tz, kind === 'stairs' ? 0 : rot);
-    if (s) {
-      s.rot = facing;
-      this.displaceUnits(s);
-    }
+    const s = this.sim.placeStructure(kind, owner, tx, tz, rot);
+    if (s) this.displaceUnits(s);
     this.recount();
     return s;
   }
@@ -409,6 +405,7 @@ export class Economy {
     p.stock[0] += Math.floor((cost.timber ?? 0) * REFUND);
     p.stock[1] += Math.floor((cost.concrete ?? 0) * REFUND);
     p.stock[4] += Math.floor((cost.steel ?? 0) * REFUND);
+    p.stock[Res.Fuel] += Math.floor((cost.fuel ?? 0) * REFUND);
     this.sim.removeStructure(s);
     this.afterStructureRemoved(owner);
     return true;
@@ -1039,7 +1036,7 @@ export class Economy {
         u.taskTimer[i] -= TICK_SEC * rate;
         if (u.taskTimer[i] <= 0) {
           u.carry[i] = output;
-          u.carryAmt[i] = recipe ? 1 : prod!.batch;
+          u.carryAmt[i] = recipe ? 1 : prod!.batch + upgradeAdd(s, 'load');
           this.goToStore(i, s, output);
         }
         return;
@@ -1068,7 +1065,7 @@ export class Economy {
         if (r === 'stuck') return this.goToTree(i, s);
         if (r) {
           u.task[i] = Task.Chopping;
-          u.taskTimer[i] = CHOP_SEC;
+          u.taskTimer[i] = CHOP_SEC * upgradeMul(s, 'work');
         }
         return;
       }

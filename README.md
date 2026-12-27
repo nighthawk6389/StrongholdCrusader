@@ -195,7 +195,8 @@ Grow your outpost:
   - Rifleman: all-rounder.
   - Machine Gunner: suppresses, so targets move and shoot worse.
   - Marksman: long range.
-  - Combat Engineer: breach charges for walls and gates. Also finds and clears enemy mines and fills ditches.
+  - Combat Engineer: two breach charges for walls and gates (enough for a stretch of
+    wall; a gate takes two engineers). Also finds and clears enemy mines and fills ditches.
   - AT Specialist: anti-tank rockets (launchers from the Arms Factory). The answer to armor; also dents walls
     and gates.
   - SF Operator: needs a night-ops kit. Has night vision, a silenced rifle and one demolition charge, is hard
@@ -273,7 +274,8 @@ Siege warfare:
   drones hurt them.
 - **Traps and obstacles** (drag a line, like walls):
   - **Minefield:** hidden from the enemy; goes off under the first enemy to step on it.
-  - **Anti-Tank Ditch:** nobody crosses it, but shots fly over. Enemy engineers can fill it in.
+  - **Anti-Tank Ditch:** nobody crosses it, but shots fly over. Enemy engineers and Breachers can fill
+    it in; tanks need a long time to blast a way across.
   - **Fuel Trench:** select it and **Ignite** (or hit it with a flare or an explosion). It burns anyone standing
     in it and lights up the night.
   - **Razor Wire:** slows enemy infantry to a crawl; vehicles flatten it.

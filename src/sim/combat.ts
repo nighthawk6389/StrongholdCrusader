@@ -1273,7 +1273,7 @@ export class Combat {
       return false;
     }
     const { tx, tz } = best;
-    const rot = Math.atan2(s.tx + s.w / 2 - (tx + 0.5), s.tz + s.h / 2 - (tz + 0.5));
+    const rot = Math.atan2(tx < s.tx ? 1 : tx >= s.tx + s.w ? -1 : 0, tz < s.tz ? 1 : tz >= s.tz + s.h ? -1 : 0);
     const r = sim.placeStructure('ramp', u.owner[i], tx, tz, rot);
     if (!r) return false;
     u.charges[i]--;

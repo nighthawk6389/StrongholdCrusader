@@ -64,7 +64,7 @@ export const PRICES: Record<ResId, number> = {
   [Res.MG]: 60,
   [Res.Scoped]: 50,
   [Res.Charges]: 40,
-  [Res.NVKit]: 70,
+  [Res.NVKit]: 60,
   [Res.Fuel]: 8,
   [Res.Launcher]: 60,
 };
@@ -236,6 +236,8 @@ export interface UpgradeSpec {
   storage?: number;
   /** Work time multiplier (below 1 = faster). */
   work?: number;
+  /** Extra goods brought back from every trip (adds up). */
+  load?: number;
   light?: number;
   /** Rate of fire multiplier (mortar pits). */
   speed?: number;
@@ -372,8 +374,8 @@ export const STRUCTURE_DEFS: Record<StructureKind, StructureDef> = {
     jobs: 1,
     producer: { output: Res.Timber, work: 3, batch: 5, gather: 'tree' },
     upgrades: [
-      { name: 'Chainsaws', description: 'Cuts 30% faster.', cost: { steel: 3, funds: 20 }, work: 0.7 },
-      { name: 'Log loader', description: 'Another 25% faster.', cost: { steel: 6, funds: 40 }, work: 0.75 },
+      { name: 'Chainsaws', description: 'Fells and saws faster and wastes less: about 30% more timber.', cost: { steel: 3, funds: 20 }, work: 0.7, load: 1 },
+      { name: 'Log loader', description: 'Bigger loads: another 25% more timber.', cost: { steel: 6, funds: 40 }, work: 0.75, load: 1 },
     ],
   },
   quarry: {
@@ -507,7 +509,7 @@ export const STRUCTURE_DEFS: Record<StructureKind, StructureDef> = {
   wall: {
     kind: 'wall',
     name: 'Concrete Wall',
-    description: 'Drag to build a line. Troops on top get range and cover. Only breach charges hurt it.',
+    description: 'Drag to build a line. Troops on top get range and cover. Bullets do nothing to it: it takes charges, rockets, tanks, artillery or strike drones.',
     w: 1,
     h: 1,
     blocks: true,
@@ -841,7 +843,7 @@ export const STRUCTURE_DEFS: Record<StructureKind, StructureDef> = {
   motorpool: {
     kind: 'motorpool',
     name: 'Motor Pool',
-    description: 'Builds armored cars, battle tanks and howitzers from steel, fuel and funds. An idle civilian crews each one.',
+    description: 'Builds armored cars, battle tanks, howitzers and Breachers from steel, fuel and funds. An idle civilian crews each one.',
     w: 3,
     h: 3,
     blocks: true,
@@ -870,11 +872,11 @@ export const STRUCTURE_DEFS: Record<StructureKind, StructureDef> = {
   ditch: {
     kind: 'ditch',
     name: 'Anti-Tank Ditch',
-    description: 'Drag to dig a ditch nobody can cross, tanks included. Bullets fly over it. Enemy engineers can fill it in.',
+    description: 'Drag to dig a ditch nobody can cross, tanks included. Shots fly over it. Enemy engineers and Breachers can fill it in; blasting a way across takes tanks a long time.',
     w: 1,
     h: 1,
     blocks: true,
-    hp: 500,
+    hp: 2000,
     buildable: true,
     category: 'defense',
     cost: { funds: 3 },
@@ -1019,6 +1021,11 @@ export interface Structure {
   level: number;
 }
 
+/** Halfway up steps: as built against an ordinary wall, and taller against a tower or gate (`top` = where they lead). */
+export function stepHeight(kind: StructureKind, top: number): number {
+  return STRUCTURE_DEFS[kind].deckH! * Math.max(1, top / STRUCTURE_DEFS.wall.deckH!);
+}
+
 /** Product of a multiplier over the upgrades a structure has. */
 export function upgradeMul(s: Structure, key: 'hp' | 'storage' | 'work' | 'light' | 'speed'): number {
   const ups = STRUCTURE_DEFS[s.kind].upgrades;
@@ -1028,7 +1035,7 @@ export function upgradeMul(s: Structure, key: 'hp' | 'storage' | 'work' | 'light
 }
 
 /** Sum of an addition over the upgrades a structure has. */
-export function upgradeAdd(s: Structure, key: 'housing' | 'power'): number {
+export function upgradeAdd(s: Structure, key: 'housing' | 'power' | 'load'): number {
   const ups = STRUCTURE_DEFS[s.kind].upgrades;
   let a = 0;
   for (let k = 0; ups && k < (s.level ?? 1) - 1 && k < ups.length; k++) a += ups[k][key] ?? 0;

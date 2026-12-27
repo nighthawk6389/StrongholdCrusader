@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Sim, SimEvent } from '../sim/sim';
-import { footprint, structureTop, type Structure, type StructureKind } from '../sim/structures';
+import { footprint, stepHeight, STRUCTURE_DEFS, structureTop, type Structure, type StructureKind } from '../sim/structures';
 import { box, cone, cylinder, merge, sphere } from './geometry';
 import { COLORS, TEAM_COLORS } from './palette';
 import { detailMaterial } from './detail/detailMaterial';
@@ -500,13 +500,12 @@ export function bodyGeometry(kind: StructureKind, owner: number): THREE.BufferGe
       // Steel assault ramp rising toward +z (the wall it leans on), in the owner's colours.
       return cached(`ramp${owner}`, () =>
         merge([
-          box(0.92, 0.08, 1.25, 0, 0.42, -0.02, 0x9a9c86, { rx: -0.66 }),
-          box(0.06, 0.2, 1.25, -0.45, 0.5, -0.02, 0x6a6e5c, { rx: -0.66 }),
-          box(0.06, 0.2, 1.25, 0.45, 0.5, -0.02, 0x6a6e5c, { rx: -0.66 }),
-          box(0.9, 0.07, 0.04, 0, 0.2, -0.3, 0x2c2f28, { rx: -0.66 }),
-          box(0.9, 0.07, 0.04, 0, 0.47, 0.05, 0x2c2f28, { rx: -0.66 }),
-          box(0.12, 0.8, 0.12, -0.38, 0.4, 0.42, 0x3e4238),
-          box(0.12, 0.8, 0.12, 0.38, 0.4, 0.42, 0x3e4238),
+          box(0.92, 0.08, 1.84, 0, 0.78, 0, 0x9a9c86, { rx: -0.97 }),
+          box(0.06, 0.2, 1.84, -0.45, 0.83, -0.05, 0x6a6e5c, { rx: -0.97 }),
+          box(0.06, 0.2, 1.84, 0.45, 0.83, -0.05, 0x6a6e5c, { rx: -0.97 }),
+          ...[-0.5, 0, 0.5].map((t) => box(0.9, 0.07, 0.04, 0, 0.81 + t * 0.825, t * 0.565 - 0.03, 0x2c2f28, { rx: -0.97 })),
+          box(0.12, 1.34, 0.12, -0.38, 0.67, 0.42, 0x3e4238),
+          box(0.12, 1.34, 0.12, 0.38, 0.67, 0.42, 0x3e4238),
           box(0.7, 0.08, 0.03, 0, 0.12, -0.5, team),
         ]),
       );
@@ -822,6 +821,8 @@ export class StructureRenderer {
       root.add(fire);
     } else if (FACES.has(s.kind)) {
       mesh.rotation.y = s.rot;
+      // Steps against a tower or a gate go up further than those against a wall.
+      if (s.kind === 'stairs' || s.kind === 'ramp') mesh.scale.y = this.sim.map.deckH[this.sim.map.idx(s.tx, s.tz)] / STRUCTURE_DEFS[s.kind].deckH!;
     } else if (s.kind === 'floodlight') {
       mesh.rotation.y = s.rot;
       const lamp = new THREE.Mesh(this.lampGeo, this.lampMaterial);
@@ -1227,6 +1228,7 @@ export class PlacementGhost {
     const base = footprintBase(this.sim, tx, tz, w, h);
     this.group.position.set(tx + w / 2, base, tz + h / 2);
     this.body.rotation.y = kind === 'gate' || kind === 'stairs' ? rot : 0;
+    this.body.scale.y = kind === 'stairs' ? stepHeight(kind, this.sim.map.topAhead(tx, tz, rot)) / STRUCTURE_DEFS.stairs.deckH! : 1;
     this.footprint.scale.set(w, 1, h);
     this.footprint.position.y = 0.06;
     this.group.visible = true;

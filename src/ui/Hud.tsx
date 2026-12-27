@@ -359,6 +359,7 @@ function BuildMenu({ game }: { game: GameActions }) {
             (def.cost.timber ?? 0) <= eco.timber &&
             (def.cost.concrete ?? 0) <= eco.concrete &&
             (def.cost.steel ?? 0) <= eco.steel &&
+            (def.cost.fuel ?? 0) <= eco.fuel &&
             (def.cost.funds ?? 0) <= eco.funds;
           return (
             <button

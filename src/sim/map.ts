@@ -220,6 +220,15 @@ export class GameMap {
     return this.deck[tile] === 1 && y >= this.heightAt(x, z) + this.deckH[tile] - 0.05;
   }
 
+  /** Height of the wall, gate or tower top that steps at a tile lead up to when they face `rot` (0 = none there). */
+  topAhead(tx: number, tz: number, rot: number): number {
+    const x = tx + Math.round(Math.sin(rot));
+    const z = tz + Math.round(Math.cos(rot));
+    if (!this.inBounds(x, z)) return 0;
+    const i = this.idx(x, z);
+    return this.deck[i] && !this.stairs[i] ? this.deckH[i] : 0;
+  }
+
   /** Is there a way up to this roof (or wall top): steps at one end or another of it? */
   climbable(tile: number): boolean {
     if (!this.deck[tile]) return false;

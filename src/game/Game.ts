@@ -1544,7 +1544,7 @@ export class Game implements GameActions {
     }
     const half = (n?: number): number => Math.floor((n ?? 0) / 2);
     const refund = def.buildable
-      ? costText({ timber: half(def.cost.timber), concrete: half(def.cost.concrete), funds: half(def.cost.funds) })
+      ? costText({ timber: half(def.cost.timber), concrete: half(def.cost.concrete), steel: half(def.cost.steel), fuel: half(def.cost.fuel), funds: half(def.cost.funds) })
       : '';
     const mine = s.owner === this.player;
     return {
@@ -1719,7 +1719,7 @@ export class Game implements GameActions {
         return this.sim.units.charges[id] > 0 || !!t.blast || t.siege || !!t.artillery || (s?.kind === 'ditch' && (t.charges > 0 || t.dozer));
       };
       if (s && STRUCTURE_DEFS[s.kind].armored && !ids.some(canBreach)) {
-        this.toast('Walls and gates need engineers, operators, AT teams, tanks, howitzers, breachers or strike drones');
+        this.toast('Walls and gates need engineers, operators, AT teams, tanks, howitzers, Breachers or strike drones');
         return;
       }
       this.sim.enqueue({ type: 'attackStructure', owner: this.player, ids, structure: enemyStructure });

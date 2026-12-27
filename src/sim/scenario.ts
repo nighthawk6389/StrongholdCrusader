@@ -44,10 +44,7 @@ export interface Scenario {
 
 /** Build a compound from the shared ring blueprint (scenario setup: free and instant). */
 function buildWalledBase(sim: Sim, owner: number, cx: number, cz: number, ring: number, gates: Side[]): void {
-  for (const p of ringBlueprint(cx, cz, ring, gates)) {
-    const s = sim.placeStructure(p.kind, owner, p.tx, p.tz, p.rot);
-    if (s && p.kind === 'stairs') s.rot = sim.economy.stairsFacing(p.tx, p.tz, owner) ?? 0;
-  }
+  for (const p of ringBlueprint(cx, cz, ring, gates)) sim.placeStructure(p.kind, owner, p.tx, p.tz, p.rot);
 }
 
 /** Hold the Line: six escalating waves from the east, two of them at night. */

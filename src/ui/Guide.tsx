@@ -251,8 +251,8 @@ const SECTIONS: Section[] = [
     body: () => (
       <Points
         list={[
-          ['Walls', 'keep people out, and soldiers on top of them see further, shoot further and are harder to hit. Stairs get them up there.'],
-          ['Engineers', 'blow holes in walls and gates. So do tanks, breachers and howitzers, given time.'],
+          ['Your walls', 'keep people out, and soldiers on top of them see further, shoot further and are harder to hit. Stairs get them up there.'],
+          ['Walls and gates', 'fall to engineers’ charges, and in time to tanks, rockets, howitzers and strike drones. A Breacher pushes a ramp against a wall, and your soldiers climb over.'],
           ['Fireteams.', 'Soldiers sent out together form teams of about four. In the open one half covers while the other runs; under fire they take cover, fire back and work round the side.'],
           ['The radio.', 'Team leaders report what they see. Pick a message to look there, or take the team over yourself when they call for help.'],
           ['Gun towers', 'fire by themselves while a soldier is up top. Howitzers need a moment to set up, and a Mortar Pit answers theirs.'],

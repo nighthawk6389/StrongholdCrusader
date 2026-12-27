@@ -89,19 +89,19 @@ export const defenceModels: Partial<Record<StructureKind, (k: Kit) => void>> = {
 
   /** Steel assault ramp leaning on a wall toward +z. */
   ramp(k) {
-    k.at(0, 0.42, -0.02, 0, () => {
-      k.box(S.Paint, 0x8d8f78, 0.9, 0.05, 1.3, 0, 0, 0, { wear: 0.8 });
-      for (let i = 0; i < 7; i++) k.box(S.Paint, P.steel, 0.86, 0.035, 0.04, 0, 0.035, -0.54 + i * 0.18, { wear: 0.8 });
+    k.at(0, 0.78, 0, 0, () => {
+      k.box(S.Paint, 0x8d8f78, 0.9, 0.05, 1.84, 0, 0, 0, { wear: 0.8 });
+      for (let i = 0; i < 10; i++) k.box(S.Paint, P.steel, 0.86, 0.035, 0.04, 0, 0.035, -0.81 + i * 0.18, { wear: 0.8 });
       for (const s of [-1, 1]) {
-        k.box(S.Paint, 0x6a6e5c, 0.055, 0.17, 1.32, s * 0.45, 0.05, 0, { wear: 0.6 });
+        k.box(S.Paint, 0x6a6e5c, 0.055, 0.17, 1.86, s * 0.45, 0.05, 0, { wear: 0.6 });
         k.box(S.TeamPaint, 0xffffff, 0.012, 0.09, 0.5, s * 0.482, 0.06, 0.25, { wear: 0.5 });
-        k.box(S.Paint, P.steel, 0.09, 0.2, 0.05, s * 0.34, -0.06, 0.66, { wear: 0.6 });
+        k.box(S.Paint, P.steel, 0.09, 0.2, 0.05, s * 0.34, -0.06, 0.92, { wear: 0.6 });
       }
-      k.box(S.TeamPaint, 0xffffff, 0.84, 0.09, 0.05, 0, 0.03, -0.655, { wear: 0.5 });
-    }, -0.66);
+      k.box(S.TeamPaint, 0xffffff, 0.84, 0.09, 0.05, 0, 0.03, -0.925, { wear: 0.5 });
+    }, -0.97);
     for (const s of [-1, 1]) {
-      k.beam(S.Paint, 0x4a4e42, [s * 0.38, 0, 0.42], [s * 0.38, 0.78, 0.42], 0.09, { wear: 0.6 });
-      k.bar(S.Steel, P.steel, [s * 0.38, 0.1, 0.42], [s * 0.38, 0.42, -0.02], 0.02, { wear: 0.6 });
+      k.beam(S.Paint, 0x4a4e42, [s * 0.38, 0, 0.42], [s * 0.38, 1.34, 0.42], 0.09, { wear: 0.6 });
+      k.bar(S.Steel, P.steel, [s * 0.38, 0.1, 0.42], [s * 0.38, 0.72, -0.02], 0.02, { wear: 0.6 });
       k.tyre(s * 0.42, 0, -0.42, 0.11, Math.PI / 2);
     }
     k.bar(S.Steel, P.steel, [-0.38, 0.35, 0.42], [0.38, 0.35, 0.42], 0.02, { wear: 0.6 });

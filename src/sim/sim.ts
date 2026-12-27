@@ -7,7 +7,7 @@ import { AT_GOAL, CLIMB_BASE, DIR_X, DIR_Z, FlowFieldCache, SWITCH_LAYER, fieldK
 import { Vision } from './vision';
 import { Block, Tile, TOP_STEP, type GameMap } from './map';
 import { Rng } from './rng';
-import { STRUCTURE_DEFS, footprint, structureTop, type ResId, type Structure, type StructureKind } from './structures';
+import { STRUCTURE_DEFS, footprint, stepHeight, structureTop, type ResId, type Structure, type StructureKind } from './structures';
 import { Awareness } from './awareness';
 import { Devices } from './devices';
 import { Habits } from './habits';
@@ -366,6 +366,9 @@ export class Sim {
         if (!map.isWalkableTile(x, z) || map.structAt[map.idx(x, z)] !== 0) return null;
       }
     }
+    // Stairs turn to whatever they lead up to, and reach its top.
+    if (kind === 'stairs') rot = this.economy.stairsFacing(tx, tz, owner) ?? rot;
+    const steps = kind === 'stairs' || kind === 'ramp';
     const s: Structure = {
       id: this.nextStructureId++,
       kind,
@@ -411,8 +414,8 @@ export class Sim {
         }
         if (def.deckH !== undefined) {
           map.deck[i] = 1;
-          map.deckH[i] = def.deckH;
-          if (kind === 'stairs' || kind === 'ramp') map.stairs[i] = 1;
+          map.deckH[i] = steps ? stepHeight(kind, map.topAhead(tx, tz, rot)) : def.deckH;
+          if (steps) map.stairs[i] = 1;
         }
         if (map.relief && (def.blocks || kind === 'gate')) map.top[i] = Math.round(structureTop(kind) / TOP_STEP);
       }
@@ -799,8 +802,8 @@ export class Sim {
             }
             continue;
           }
-          // Small arms can't hurt walls: only charges and heavy guns take those orders.
-          if (armored && u.charges[id] === 0 && !t.siege && !(t.dozer && STRUCTURE_DEFS[s.kind].trap === 'ditch')) continue;
+          // Small arms can't hurt walls: only charges, heavy guns and artillery take those orders.
+          if (armored && u.charges[id] === 0 && !t.siege && !t.artillery && !(t.dozer && STRUCTURE_DEFS[s.kind].trap === 'ditch')) continue;
           if (!t.armed) continue;
           u.order[id] = Order.Breach;
           u.targetStruct[id] = s.id;

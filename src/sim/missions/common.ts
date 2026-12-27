@@ -65,7 +65,6 @@ export class Site {
   ring(r: number, gates: Side[], guns: number[] = []): void {
     ringBlueprint(this.at.x, this.at.z, r, gates).forEach((p, i) => {
       const s = this.sim.placeStructure(guns.includes(i) ? 'guntower' : p.kind, this.owner, p.tx, p.tz, p.rot);
-      if (s && p.kind === 'stairs') s.rot = this.sim.economy.stairsFacing(p.tx, p.tz, this.owner) ?? 0;
       if (s && guns.includes(i)) s.aim = Math.atan2(p.tx + 1 - this.at.x, p.tz + 1 - this.at.z);
     });
   }
