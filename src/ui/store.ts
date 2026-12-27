@@ -255,6 +255,8 @@ export interface HudState {
   /** Camera/control view. */
   view: 'rts' | 'control';
   gameMode: GameMode;
+  /** One of the big maps: hills, roofs and long grass count. */
+  country: string | null;
   wave: WaveInfo | null;
   result: { result: 'victory' | 'defeat'; reason: string; roll: RollCall } | null;
   /** Skirmish opponent (and the map you're on). */
@@ -336,6 +338,7 @@ export const useHud = create<HudState>(() => ({
   canControl: false,
   view: 'rts',
   gameMode: 'sandbox',
+  country: null,
   wave: null,
   result: null,
   opponent: null,

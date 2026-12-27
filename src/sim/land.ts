@@ -240,11 +240,11 @@ export class Land {
   }
 
   /** Level a box of ground, easing out over `m` tiles. */
-  flat(x0: number, z0: number, w: number, h: number, m = 4): number {
+  flat(x0: number, z0: number, w: number, h: number, m = 4, to?: number): number {
     let sum = 0;
     let n = 0;
     for (let z = z0; z <= z0 + h; z += 2) for (let x = x0; x <= x0 + w; x += 2, n++) sum += this.at(x, z);
-    const level = sum / n;
+    const level = to ?? sum / n;
     this.shape(x0 - m, z0 - m, x0 + w + m, z0 + h + m, (x, z, y) => {
       const d = Math.hypot(Math.max(x0 - x, 0, x - x0 - w), Math.max(z0 - z, 0, z - z0 - h));
       const k = 1 - ease(0, m, d);
@@ -580,6 +580,10 @@ export class Land {
       if (k < n) continue;
       this.map.blocked[i] = Block.Free;
       this.map.stairs[i] = 1;
+      // Nothing gets built across the foot of them.
+      const [fx, fz] = [x + dx, z + dz];
+      const f = fz * this.w + fx;
+      if (this.map.inBounds(fx, fz) && this.use[f] === Use.Free) this.use[f] = Use.Road;
     }
     this.map.props.push({ kind: `${kind}${n}`, x: tx + 0.5 + dx * ((n + 1) / 2), z: tz + 0.5 + dz * ((n + 1) / 2), turn: turnOf(dx, dz), v: 0 });
   }
@@ -600,20 +604,18 @@ export class Land {
     return true;
   }
 
-  /** A flat-roofed house, perhaps with steps up to the roof on the side (dx, dz) points to. */
-  house(tx: number, tz: number, size: number, turn: number, floors: number, up: { dx: number; dz: number } | null): void {
+  /** A flat-roofed house, perhaps with steps up to the roof: to its tile (x, z), from the side (dx, dz) points to. */
+  house(tx: number, tz: number, size: number, turn: number, floors: number, up: { x: number; z: number; dx: number; dz: number } | null): void {
     const [a, b] = HOUSES[size];
     const [w, h] = turn & 1 ? [b, a] : [a, b];
     const high = FLOOR_H[floors];
     const run = floors + 1;
-    this.flat(tx + Math.min(0, (up?.dx ?? 0) * run), tz + Math.min(0, (up?.dz ?? 0) * run), w + Math.abs(up?.dx ?? 0) * run, h + Math.abs(up?.dz ?? 0) * run, 1.9);
+    const level = this.flat(tx, tz, w, h, 1.9);
+    if (up) this.flat(up.x + Math.min(up.dx, up.dx * run), up.z + Math.min(up.dz, up.dz * run), Math.max(1, Math.abs(up.dx) * run), Math.max(1, Math.abs(up.dz) * run), 1.2, level);
     this.box(tx, tz, w, h, (x, z, edge) => this.roof(x, z, high, edge ? 0.35 : 0));
     this.map.props.push({ kind: `house${size}s${floors}`, x: tx + w / 2, z: tz + h / 2, turn, v: this.rng.next() });
     if (!up) return;
-    const { dx, dz } = up;
-    const x = dx > 0 ? tx + w - 1 : dx < 0 ? tx : tx + 1 + this.rng.int(w - 2);
-    const z = dz > 0 ? tz + h - 1 : dz < 0 ? tz : tz + 1 + this.rng.int(h - 2);
-    this.steps(x, z, dx, dz, high, run);
+    this.steps(up.x, up.z, up.dx, up.dz, high, run);
     this.map.lookouts.push({ x: tx + w / 2, z: tz + h / 2, layer: 1 });
   }
 
@@ -870,25 +872,28 @@ export class Land {
       seen = this.flood(from);
       this.openUp(seen);
     }
-    // Ledges nobody can get to are left to the rocks; anything bigger gets a way in.
-    for (let i = 0; i < w * h; i++) {
-      if (map.blocked[i] !== Block.Free || seen[i]) continue;
-      const here = { x: i % w, z: Math.floor(i / w) };
-      const pocket = this.flood(here);
-      let n = 0;
-      for (const v of pocket) n += v;
-      if (n > 40) {
-        this.cut(from, here);
-        seen = this.flood(from);
-        if (seen[i]) continue;
-      }
-      for (let k = 0; k < w * h; k++) {
-        if (!pocket[k] || seen[k]) continue;
-        map.blocked[k] = Block.Terrain;
-        map.brush[k] = 0;
-        if (map.tiles[k] === Tile.Yard) continue;
-        map.tiles[k] = Tile.Rock;
-        map.top[k] = Math.round(1.2 / TOP_STEP);
+    // Ledges nobody can get to are left to the rocks; anything bigger gets a way in. (Twice: making a way in can leave
+    // a corner of its own behind.)
+    for (const cutting of [true, false]) {
+      for (let i = 0; i < w * h; i++) {
+        if (map.blocked[i] !== Block.Free || seen[i]) continue;
+        const here = { x: i % w, z: Math.floor(i / w) };
+        const pocket = this.flood(here);
+        let n = 0;
+        for (const v of pocket) n += v;
+        if (cutting && n > 40) {
+          this.cut(from, here);
+          seen = this.flood(from);
+          if (seen[i]) continue;
+        }
+        for (let k = 0; k < w * h; k++) {
+          if (!pocket[k] || seen[k]) continue;
+          map.blocked[k] = Block.Terrain;
+          map.brush[k] = 0;
+          if (map.tiles[k] === Tile.Yard) continue;
+          map.tiles[k] = Tile.Rock;
+          map.top[k] = Math.round(1.2 / TOP_STEP);
+        }
       }
     }
     for (const [i, style] of this.lines) {

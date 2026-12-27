@@ -4,8 +4,11 @@ import { DEFAULT_SEED, TRAIL, trailSetup, type MatchSetup } from '../game/setup'
 import { veteranRank, veteransFor } from '../game/veterans';
 import { rankedName } from '../sim/service';
 import { UNIT_TYPES } from '../sim/unitTypes';
-import { OPPONENTS, PERSONALITIES, type Difficulty, type OpponentKey } from '../sim/ai';
-import { MAPS, MAP_KEYS, mapInfo, type MapKey } from '../sim/maps';
+import { OPPONENTS, PERSONALITIES, type Difficulty } from '../sim/ai';
+import { isCountryKey, mapInfo } from '../sim/maps';
+import { keepPick, lastPick } from '../game/lastPick';
+import { Choice } from './Choice';
+import { anyLayout, MapPicker, type Ground } from './MapPicker';
 import { SettingsPanel } from './SettingsPanel';
 import { AboutPanel } from './AboutPanel';
 import { missionProgress, missionSetup, missionTitle } from '../game/missionProgress';
@@ -22,28 +25,15 @@ const DIFF_NAME: Record<Difficulty, string> = { easy: 'Easy', normal: 'Normal', 
 
 /** One line describing a saved game for the Continue button. */
 export function savedText(m: SaveMeta): string {
-  if (m.mode === 'hold') return 'Hold the Line';
+  const country = isCountryKey(m.map) ? `, ${mapInfo(m.map).name}` : '';
+  if (m.mode === 'hold') return `Hold the Line${country}`;
   if (m.mode === 'tutorial') return 'Training';
   if (m.mode === 'mission') return `${m.campaign ? 'Campaign' : 'Mission'}: ${missionTitle(m.mission)}`;
-  if (m.mode === 'sandbox') return 'Sandbox';
+  if (m.mode === 'sandbox') return `Sandbox${country}`;
   if (m.trail !== undefined && m.trail !== null && TRAIL[m.trail]) return `Commander's Trail ${m.trail + 1}: ${TRAIL[m.trail].title}`;
   const who = PERSONALITIES[m.opponent ?? 'sarge']?.name ?? 'AI';
   const map = mapInfo(m.map ?? 'basin').name;
   return `Skirmish against ${who}, ${map}`;
-}
-
-/** A row of choices, one of them picked. */
-function Choice<K extends string>({ options, value, onPick, className = '' }: { options: { key: K; name: string; sub?: string }[]; value: K; onPick: (k: K) => void; className?: string }) {
-  return (
-    <div className={`segmented ${className}`}>
-      {options.map((o) => (
-        <button key={o.key} type="button" className={`seg ${value === o.key ? 'active' : ''}`} aria-pressed={value === o.key} onClick={() => onPick(o.key)}>
-          {o.name}
-          {o.sub && <span className="seg-sub">{o.sub}</span>}
-        </button>
-      ))}
-    </div>
-  );
 }
 
 const DIFFS = (Object.keys(DIFF_NAME) as Difficulty[]).map((key) => ({ key, name: DIFF_NAME[key] }));
@@ -119,21 +109,34 @@ function TrailPage({ trailDone, onStart }: { trailDone: number; onStart: (s: Mat
 }
 
 function SkirmishPage({ onStart }: { onStart: (s: MatchSetup) => void }) {
-  const [diff, setDiff] = useState<Difficulty>('normal');
-  const [opponent, setOpponent] = useState<OpponentKey>('sarge');
-  const [map, setMap] = useState<MapKey>('basin');
-  // Every new skirmish gets a fresh layout of the chosen map (Play again keeps it).
-  const go = (): void => onStart({ mode: 'skirmish', difficulty: diff, seed: 1 + Math.floor(Math.random() * 999_998), opponent, map, trail: null });
+  const [pick, setPick] = useState(lastPick);
+  const [seed, setSeed] = useState(anyLayout);
+  const { opponent, difficulty, map, size } = pick;
+  const go = (): void => {
+    keepPick(pick);
+    onStart({ mode: 'skirmish', difficulty, seed, opponent, map, ...(isCountryKey(map) && size === 'huge' ? { size } : {}), trail: null });
+  };
   return (
     <>
       <h3>Opponent</h3>
-      <Choice className="opponent-picker" value={opponent} onPick={setOpponent} options={OPPONENTS.map((key) => ({ key, name: PERSONALITIES[key].name, sub: PERSONALITIES[key].title }))} />
+      <Choice
+        className="opponent-picker"
+        value={opponent}
+        onPick={(k) => setPick({ ...pick, opponent: k })}
+        options={OPPONENTS.map((key) => ({ key, name: PERSONALITIES[key].name, sub: PERSONALITIES[key].title }))}
+      />
       <p>{PERSONALITIES[opponent].blurb}</p>
       <h3>Map</h3>
-      <Choice value={map} onPick={setMap} options={MAP_KEYS.map((key) => ({ key, name: MAPS[key].name }))} />
-      <p>{mapInfo(map).blurb} A new layout every game.</p>
+      <MapPicker
+        classics="skirmish"
+        value={{ map, size, seed }}
+        onPick={(g) => {
+          setSeed(g.seed);
+          if (g.map !== 'open') setPick({ ...pick, map: g.map, size: g.size });
+        }}
+      />
       <h3>Difficulty</h3>
-      <Choice value={diff} onPick={setDiff} options={DIFFS} />
+      <Choice value={difficulty} onPick={(k) => setPick({ ...pick, difficulty: k })} options={DIFFS} />
       <div className="page-go">
         <button type="button" className="plate" onClick={go}>
           Fight {PERSONALITIES[opponent].name}
@@ -155,32 +158,51 @@ function MissionPick({ onStart }: { onStart: (s: MatchSetup) => void }) {
   );
 }
 
-const simple = (mode: 'hold' | 'sandbox' | 'tutorial'): MatchSetup => ({
-  mode,
-  difficulty: mode === 'tutorial' ? 'easy' : 'normal',
-  seed: DEFAULT_SEED,
-  opponent: 'sarge',
-  map: 'basin',
-  trail: null,
-});
+const TRAINING: MatchSetup = { mode: 'tutorial', difficulty: 'easy', seed: DEFAULT_SEED, opponent: 'sarge', map: 'basin', trail: null };
+
+const MODES = [
+  { key: 'hold', name: 'Hold the Line', text: 'Six waves, each bigger than the last, two of them at night. Their engineers will try to blow your walls open.' },
+  { key: 'sandbox', name: 'Sandbox', text: 'No pressure. Build what you like and spar with a hostile patrol.' },
+] as const;
 
 function MorePage({ onStart }: { onStart: (s: MatchSetup) => void }) {
-  const modes = [
-    { mode: 'tutorial', name: 'Training', text: 'Build up a base, wall it in, step into a soldier, and storm an enemy outpost. About ten minutes.' },
-    { mode: 'hold', name: 'Hold the Line', text: 'Six waves, each bigger than the last, two of them at night. Their engineers will try to blow your walls open.' },
-    { mode: 'sandbox', name: 'Sandbox', text: 'No pressure. Build what you like and spar with a hostile patrol.' },
-  ] as const;
+  const [mode, setMode] = useState<'hold' | 'sandbox' | null>(null);
+  const [ground, setGround] = useState<Ground>({ map: 'open', size: 'large', seed: DEFAULT_SEED });
+  const where = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (mode) where.current?.scrollIntoView({ block: 'nearest' });
+  }, [mode]);
+  const go = (): void => {
+    if (!mode) return;
+    const { map, size, seed } = ground;
+    onStart({ mode, difficulty: 'normal', seed, opponent: 'sarge', map: map === 'open' ? 'basin' : map, ...(isCountryKey(map) && size === 'huge' ? { size } : {}), trail: null });
+  };
   return (
-    <div className="mission-list">
-      {modes.map((m) => (
-        <button key={m.mode} type="button" className="mission-entry" onClick={() => onStart(simple(m.mode))}>
-          <span className="trail-title">
-            {m.name} {m.mode === 'tutorial' && tutorialDone() && <Icon name="check" size={14} label="Done" />}
-          </span>
-          <span className="mission-entry-brief">{m.text}</span>
+    <>
+      <div className="mission-list">
+        <button type="button" className="mission-entry" onClick={() => onStart(TRAINING)}>
+          <span className="trail-title">Training {tutorialDone() && <Icon name="check" size={14} label="Done" />}</span>
+          <span className="mission-entry-brief">Build up a base, wall it in, step into a soldier, and storm an enemy outpost. About ten minutes.</span>
         </button>
-      ))}
-    </div>
+        {MODES.map((m) => (
+          <button key={m.key} type="button" className={`mission-entry ${mode === m.key ? 'on' : ''}`} aria-pressed={mode === m.key} onClick={() => setMode(m.key)}>
+            <span className="trail-title">{m.name}</span>
+            <span className="mission-entry-brief">{m.text}</span>
+          </button>
+        ))}
+      </div>
+      {mode && (
+        <div ref={where}>
+          <h3>Map</h3>
+          <MapPicker classics="open" value={ground} onPick={setGround} />
+          <div className="page-go">
+            <button type="button" className="plate" onClick={go}>
+              {mode === 'hold' ? 'Hold the Line' : 'Start building'}
+            </button>
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -231,7 +253,7 @@ export function MainMenu({
   const main: Record<typeof door, { label: string; sub: string; go: () => void }> = {
     continue: { label: 'Continue', sub: saved ? `${savedText(saved)}, saved ${agoText(saved.savedAt)}` : '', go: onContinue },
     campaign: { label: 'Continue the campaign', sub: today ? `Day ${campaign.day + 1} of ${DAYS.length}: ${missionTitle(today)}` : '', go: onCampaign },
-    training: { label: 'Start training', sub: 'New here? It takes about ten minutes.', go: () => onStart(simple('tutorial')) },
+    training: { label: 'Start training', sub: 'New here? It takes about ten minutes.', go: () => onStart(TRAINING) },
     begin: { label: 'Start the campaign', sub: 'Seven days, one squad, and no reinforcements.', go: () => open('campaign') },
   };
   const first = main[door];

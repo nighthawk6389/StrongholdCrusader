@@ -842,8 +842,8 @@ function RtsPanel({ game }: { game: GameActions }) {
             )}
             <div className="muted small hint">
               {s.isTouch
-                ? 'Tap ground to move (twice: run) · tap a wall top to man it · tap an enemy to attack'
-                : 'Right-click: move (twice: run) · on a wall top: man it · on an enemy: attack'}
+                ? 'Tap ground to move (twice: run) · tap a wall top or roof to go up · tap an enemy to attack'
+                : 'Right-click: move (twice: run) · on a wall top or roof: go up · on an enemy: attack'}
             </div>
             <div className="row">
               <Btn onClick={() => game.takeControl()} className="primary" title="Take direct control (F)">

@@ -224,12 +224,53 @@ export function mapInfo(key: MapKey): { name: string; blurb: string } {
   return isCountryKey(key) ? COUNTRY[key] : MAPS[key];
 }
 
+export interface Ground {
+  map: GameMap;
+  bases: [{ x: number; z: number }, { x: number; z: number }];
+}
+
 /** The ground for a match between two bases, and where they go. */
-export function layGround(key: MapKey, seed: number, size: MapSize): { map: GameMap; bases: [{ x: number; z: number }, { x: number; z: number }] } {
+export function layGround(key: MapKey, seed: number, size: MapSize): Ground {
   if (isCountryKey(key)) return layCountry(key, seed, size);
-  const bases: [{ x: number; z: number }, { x: number; z: number }] = [
+  const bases: Ground['bases'] = [
     { x: 28, z: 64 },
     { x: 100, z: 64 },
   ];
   return { map: generateDesertMap(MAPS[key].spec(seed, bases)), bases };
+}
+
+/** Hold the Line and Sandbox have ground of their own besides the big maps. */
+export type GroundKey = MapKey | 'open';
+
+export const OPEN_DESERT = { name: 'Open Desert', blurb: 'Oases, palm groves and open sand between you and them. Smaller, and quick to learn.' };
+
+/** The ground for any battle that isn't a mission, and where the two sides go. */
+export function groundFor(key: GroundKey, seed: number, size: MapSize): Ground {
+  if (key !== 'open') return layGround(key, seed, size);
+  const bases: Ground['bases'] = [
+    { x: 28, z: 64 },
+    { x: 100, z: 70 },
+  ];
+  const map = generateDesertMap({
+    width: 128,
+    height: 128,
+    seed,
+    clearings: [
+      { ...bases[0], r: 15 },
+      { ...bases[1], r: 10 },
+    ],
+    oases: [
+      { x: 47, z: 38, r: 3.5 },
+      { x: 64, z: 66, r: 4.5 },
+      { x: 86, z: 96, r: 3 },
+    ],
+    extraOases: 2,
+    oilPatches: 3,
+    groves: [
+      { x: 10, z: 86, r: 5 },
+      { x: 44, z: 88, r: 4 },
+      { x: 112, z: 50, r: 4 },
+    ],
+  });
+  return { map, bases };
 }

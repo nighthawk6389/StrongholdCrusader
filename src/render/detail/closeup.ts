@@ -228,7 +228,7 @@ export class CloseUp {
     if (this.dressed) {
       detailUniforms.uTime.value += v.gameDt;
       detailUniforms.uLamps.value = light.lamps;
-      this.view.update(this.stage.camera, height);
+      this.view.update(this.stage.camera, height, (this.stage.scene.fog as THREE.Fog | null)?.far);
       this.stage.structures.lod(this.view, v.gameDt);
       if (this.soldiers) {
         this.soldiers.crowd.bold.value = 1 - this.k;

@@ -17,6 +17,7 @@ function useOpening(): Opening | null {
   const mode = useHud((s) => s.gameMode);
   const foe = useHud((s) => s.opponent);
   const trail = useHud((s) => s.trail);
+  const country = useHud((s) => s.country);
   if (mode === 'hold') {
     return {
       title: 'Hold the Line',
@@ -26,7 +27,7 @@ function useOpening(): Opening | null {
           <b>You win</b> if you outlast all six. <b>You lose</b> if your HQ or your Commander falls.
         </>
       ),
-      moves: ['Get your soldiers up on the east wall.', 'Put idle people to work, so there is timber and concrete for repairs.', 'Shoot their engineers first: they blow walls open.'],
+      moves: [...(country ? ['Put a few marksmen or riflemen on a roof or a hill out in front. They will see the waves coming.'] : []), 'Get your soldiers up on the east wall.', 'Put idle people to work, so there is timber and concrete for repairs.', 'Shoot their engineers first: they blow walls open.'],
     };
   }
   if (mode === 'sandbox') {
@@ -46,7 +47,11 @@ function useOpening(): Opening | null {
         <b>You win</b> by destroying their HQ or killing their Commander. <b>You lose</b> if they do it to you.
       </>
     ),
-    moves: ['Put idle people to work: a Lumber Camp by the trees, a Quarry against the rocks, and something to eat.', 'Wall in the east side, where they will come from.', 'Put riflemen on top of it before the first attack.'],
+    moves: [
+      'Put idle people to work: a Lumber Camp by the trees, a Quarry against the rocks, and something to eat.',
+      country ? 'Send a few soldiers up on a roof or a hill to the east. They see further there, and shoot further.' : 'Wall in the east side, where they will come from.',
+      country ? 'Wall in the east side of your base before the first attack, and put riflemen on top.' : 'Put riflemen on top of it before the first attack.',
+    ],
   };
 }
 
@@ -252,6 +257,23 @@ const SECTIONS: Section[] = [
           ['The radio.', 'Team leaders report what they see. Pick a message to look there, or take the team over yourself when they call for help.'],
           ['Gun towers', 'fire by themselves while a soldier is up top. Howitzers need a moment to set up, and a Mortar Pit answers theirs.'],
           ['Veterans.', 'Soldiers earn ranks, and shoot better for it. The best come with you along the trail and through the campaign.'],
+        ]}
+      />
+    ),
+  },
+  {
+    key: 'ground',
+    name: 'The ground',
+    body: () => (
+      <Points
+        list={[
+          ['On the big maps', 'hills, houses and walls block sight and shots, for you and for them. Dark ground is what nobody on your side can see.'],
+          ['High ground.', 'From a hill, a roof, a fuel tank or a lookout you see over things and shoot up to a fifth further, and low cover helps them less against you.'],
+          ['Roofs', 'are reached by the outside steps. Send soldiers to the roof itself and they find the way up.'],
+          ['Long grass and crops', 'hide people on foot until somebody comes close. Crawling is best, running is worst. Bullets go straight through, and a shot gives the place away.'],
+          ['Cover.', 'Low walls, wrecks, crates and trench edges stop bullets from the front. Soldiers look for them by themselves.'],
+          ['Roads', 'are quicker, for people and even more for vehicles, and everybody knows it. Dry river beds and the backs of hills are slower and out of sight.'],
+          ['Water', 'can only be crossed at fords and causeways. A few soldiers can hold one.'],
         ]}
       />
     ),

@@ -521,16 +521,20 @@ function home(L: Land, tx: number, tz: number, size: number, turn: number, floor
   const [a, b] = HOUSES[size];
   const [w, h] = turn & 1 ? [b, a] : [a, b];
   if (!L.open(tx - margin, tz - margin, w + margin * 2, h + margin * 2, 0.7)) return false;
-  const n = floors + 1;
-  const sides = L.chance(climb)
-    ? [0, 1, 2, 3].filter((k) => {
-        const [dx, dz] = SIDE[k];
-        if (dx) return L.open(dx > 0 ? tx + w : tx - n - 1, tz, n + 1, h, 0.7);
-        return L.open(tx, dz > 0 ? tz + h : tz - n - 1, w, n + 1, 0.7);
-      })
-    : [];
-  const out = sides.length ? SIDE[L.pick(sides)] : null;
-  L.house(tx, tz, size, turn, floors, out ? { dx: out[0], dz: out[1] } : null);
+  // Anywhere along any side with room for the steps and somebody at the foot of them.
+  const n = floors + 2;
+  const ways: { x: number; z: number; dx: number; dz: number }[] = [];
+  if (L.chance(climb)) {
+    for (const [dx, dz] of SIDE) {
+      for (let k = 1; k < (dx ? h : w) - 1; k++) {
+        const x = dx > 0 ? tx + w - 1 : dx < 0 ? tx : tx + k;
+        const z = dz > 0 ? tz + h - 1 : dz < 0 ? tz : tz + k;
+        const [ex, ez] = [x + dx * n, z + dz * n];
+        if (L.open(Math.min(x + dx, ex), Math.min(z + dz, ez), dx ? n : 1, dz ? n : 1, 0.7)) ways.push({ x, z, dx, dz });
+      }
+    }
+  }
+  L.house(tx, tz, size, turn, floors, ways.length ? L.pick(ways) : null);
   return true;
 }
 
@@ -602,7 +606,7 @@ function homes(L: Land, x0: number, z0: number, w: number, h: number, tall: numb
     if (a > w || b > h) continue;
     const x = side === 1 ? x0 + w - a : side === 3 ? x0 : x0 + L.rng.int(w - a + 1);
     const z = side === 0 ? z0 + h - b : side === 2 ? z0 : z0 + L.rng.int(h - b + 1);
-    home(L, x, z, size, side, L.chance(tall) ? 2 : 1, 0.6, 0);
+    home(L, x, z, size, side, L.chance(tall) ? 2 : 1, 0.9, 0);
   }
   L.yard(x0, z0, w, h, L.chance(0.5) ? 'tall' : 'mud', [L.rng.int(4), L.rng.int(4)], 0.12);
   for (let k = 0; k < 3; k++) {
@@ -638,7 +642,7 @@ function hamlet(c: Ctx, s: Site): void {
   L.piece('well', Math.floor(s.x) + 2, Math.floor(s.z) + 2, 0);
   some(L, s, L.whole(5, 7), (x, z) => {
     const size = L.rng.int(HOUSES.length);
-    if (!home(L, x, z, size, L.rng.int(4), L.chance(0.25) ? 2 : 1, 0.65, 1)) return false;
+    if (!home(L, x, z, size, L.rng.int(4), L.chance(0.25) ? 2 : 1, 0.85, 1)) return false;
     if (L.chance(0.7)) {
       const [w, h] = [L.whole(8, 11), L.whole(7, 10)];
       L.yard(x - 2, z - 2, w, h, L.chance(0.7) ? 'mud' : 'tall', [L.rng.int(4), L.rng.int(4)], 0.2);
@@ -656,7 +660,7 @@ function hamlet(c: Ctx, s: Site): void {
 function farm(c: Ctx, s: Site): void {
   const { L } = c;
   some(L, s, 1, (x, z) => home(L, x, z, 4, L.rng.int(4), 1, 1, 1), 0.4);
-  some(L, s, 2, (x, z) => home(L, x, z, L.whole(0, 2), L.rng.int(4), L.chance(0.3) ? 2 : 1, 0.5, 1), 0.6);
+  some(L, s, 2, (x, z) => home(L, x, z, L.whole(0, 2), L.rng.int(4), L.chance(0.3) ? 2 : 1, 0.8, 1), 0.6);
   const rows = L.chance(0.5);
   some(L, s, 8, (x0, z0) => {
     const [w, h] = [L.whole(8, 14), L.whole(6, 11)];

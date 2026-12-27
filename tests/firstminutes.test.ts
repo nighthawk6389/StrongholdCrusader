@@ -31,6 +31,9 @@ const facts = (f: Partial<TipFacts> = {}): TipFacts => ({
   attacked: false,
   calls: 0,
   enemiesNear: false,
+  country: false,
+  inGrass: false,
+  aloft: false,
   ...f,
 });
 

@@ -65,9 +65,10 @@ export function buildGrass(variant: number, lod: 0 | 1): THREE.BufferGeometry {
  * One tile of growth as high as somebody crouching or more: wild grass (0) or standing corn in rows (1). The
  * blades lean out over the edges, so tiles next to each other run together.
  */
-export function buildBrush(kind: 0 | 1, lod: 0 | 1): THREE.BufferGeometry {
-  const k = new Kit(lod, 150 + kind * 9);
-  const n = lod ? 27 : 114;
+/** `lod` 2: a few broad blades, for far off on a phone. */
+export function buildBrush(kind: 0 | 1, lod: 0 | 1 | 2): THREE.BufferGeometry {
+  const k = new Kit(lod ? 1 : 0, 150 + kind * 9);
+  const n = [114, 27, 9][lod];
   const colors = kind ? [0x8f8440, 0x7b7d38, 0xa3924c] : [0x7d7a3c, 0x958748, 0x686b32];
   colors.forEach((c, j) =>
     blades(k, c, (p, q, r) => {
@@ -77,7 +78,7 @@ export function buildBrush(kind: 0 | 1, lod: 0 | 1): THREE.BufferGeometry {
         const x = kind ? (row - 1) * 0.33 + k.vary(-0.07, 0.07) : ((u * 7.13) % 1) - 0.5 + k.vary(-0.12, 0.12);
         const z = kind ? ((u * 3) % 1) - 0.5 : ((u * 3.77) % 1) - 0.5 + k.vary(-0.12, 0.12);
         const h = kind ? k.vary(0.78, 0.98) : k.vary(0.5, 1.02);
-        blade(p, q, r, x, z, k.rnd() * Math.PI * 2, h, k.vary(0.12, kind ? 0.32 : 0.6), lod ? 0.085 : 0.03, lod ? 1 : 2);
+        blade(p, q, r, x, z, k.rnd() * Math.PI * 2, h, k.vary(0.12, kind ? 0.32 : 0.6), [0.03, 0.085, 0.19][lod], lod ? 1 : 2);
       }
     }),
   );

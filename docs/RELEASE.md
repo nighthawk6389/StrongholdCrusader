@@ -8,7 +8,7 @@ Status of the 0.9.0 launch candidate. Items marked **You** need someone with acc
 | Area | State |
 | --- | --- |
 | Name and branding | Garrison Zero everywhere players see it: title screen wordmark, browser tab, installed-app name, emblem icon (SVG, 192/512 PNG, maskable, Apple touch icon), loading splash, link-preview image (`public/og-image.jpg`, 1200×630). |
-| Modes | Tutorial (16 steps), Commander's Trail (8 stages), Skirmish (8 commanders × 6 maps × 3 difficulties, random layouts), Hold the Line, Sandbox. |
+| Modes | Tutorial (16 steps), Commander's Trail (8 stages), Skirmish (8 commanders × 13 maps × 3 difficulties, random layouts; seven of the maps big, in two sizes), Hold the Line, Sandbox. |
 | Saving | Autosave every 30 s and when you leave; resume on return; one slot per browser, owned by the copy of the game played last (stale tabs and cached pages can't overwrite it). Trail, tutorial and settings progress kept locally. |
 | Offline / install | Service worker caches the game after the first visit; installable to phone home screens. |
 | Settings | Volumes, graphics quality, camera speeds, edge scrolling, look sensitivity and invert, tips. |
@@ -28,6 +28,10 @@ Status of the 0.9.0 launch candidate. Items marked **You** need someone with acc
   of CSS.
 - Phones default to the low-quality preset (no shadows, fewer dynamic lights, no post-processing, a lighter
   ground shader and smaller particle pools).
+- Big maps: laying one out takes 0.1 to 0.3 s on a desktop, in a worker for the menu's picture. The simulation costs
+  0.3 to 0.6 ms a tick in a 15-minute match. On the low preset the densest view found (a village on a Huge map, at eye
+  level) is 340,000 triangles and 200 draw calls, against 95,000 and 45 on Oasis Basin; from above 130,000 to 215,000.
+  Not yet measured on real phones.
 - New effects, CPU side: particles about 0.3 ms per frame in a heavy fight; ground wear and scorch updates
   about 0.5 ms twice a second; night light pools about 1 ms four times a second.
 

@@ -15,18 +15,21 @@ export class LodView {
   private dir = new THREE.Vector3();
   private now = new THREE.Vector3();
   private px = 0;
+  private far = Infinity;
 
-  update(camera: THREE.PerspectiveCamera, height: number): void {
+  /** `far`: how deep into the picture anything can be made out (the fog has closed by then). */
+  update(camera: THREE.PerspectiveCamera, height: number, far = Infinity): void {
     camera.updateMatrixWorld();
     this.eye.copy(camera.position);
     this.pixels = height / (2 * Math.tan((camera.fov * Math.PI) / 360));
     camera.getWorldDirection(this.now);
     const step = Math.max(0.4, this.eye.y * 0.03);
     const px = this.pixels / this.bias;
-    if (this.eye.distanceTo(this.at) < step && this.now.dot(this.dir) > 0.9994 && Math.abs(px / this.px - 1) < 0.05) return;
+    if (this.eye.distanceTo(this.at) < step && this.now.dot(this.dir) > 0.9994 && Math.abs(px / this.px - 1) < 0.05 && !(Math.abs(far / this.far - 1) > 0.04)) return;
     this.at.copy(this.eye);
     this.dir.copy(this.now);
     this.px = px;
+    this.far = far;
     this.version++;
     this.frustum.setFromProjectionMatrix(this.m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
   }
@@ -35,6 +38,7 @@ export class LodView {
   sees(x: number, y: number, z: number, r: number): boolean {
     // Generous: shadows fall into the picture from outside it, and we don't re-check on every small move.
     const reach = -(r + 5);
+    if ((x - this.at.x) * this.dir.x + (y - this.at.y) * this.dir.y + (z - this.at.z) * this.dir.z > this.far - reach) return false;
     for (const p of this.frustum.planes) if (p.normal.x * x + p.normal.y * y + p.normal.z * z + p.constant < reach) return false;
     return true;
   }

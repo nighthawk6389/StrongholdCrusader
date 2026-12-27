@@ -5,7 +5,7 @@ import { serves, type Veteran } from './service';
 import { UnitKind } from './unitTypes';
 import { AiCommander, DIFFICULTY, PERSONALITIES, isOpponentKey, type Difficulty, type OpponentKey } from './ai';
 import type { MapSize } from './country';
-import { MAPS, isCountryKey, isMapKey, layGround, type MapKey } from './maps';
+import { MAPS, groundFor, isCountryKey, isMapKey, layGround, type MapKey } from './maps';
 import { ringBlueprint, type Side } from './blueprint';
 import { createMission, isMissionKey, type CampaignOrders, type MissionKey } from './missions';
 import { campPosts, doorPosts, forwardPosts, gatePosts, manPosts } from './stations';
@@ -214,32 +214,10 @@ export function createScenario(mode: GameMode, seed = 1337, difficulty: Difficul
     const { sim, base, foe } = createMission(isMissionKey(opts.mission) ? opts.mission : 'blackout', difficulty, opts.campaign);
     return { sim, mode, ai: null, player: PLAYER, playerBase: base, enemyBase: foe };
   }
-  const country = isCountryKey(opts.map) ? layGround(opts.map, seed, opts.size ?? 'large') : null;
-  const [playerBase, enemyBase] = country?.bases ?? [
-    { x: 28, z: 64 },
-    { x: 100, z: 70 },
-  ];
-  const map = country?.map ?? generateDesertMap({
-    width: 128,
-    height: 128,
-    seed,
-    clearings: [
-      { x: playerBase.x, z: playerBase.z, r: 15 },
-      { x: enemyBase.x, z: enemyBase.z, r: 10 },
-    ],
-    oases: [
-      { x: 47, z: 38, r: 3.5 },
-      { x: 64, z: 66, r: 4.5 },
-      { x: 86, z: 96, r: 3 },
-    ],
-    extraOases: 2,
-    oilPatches: 3,
-    groves: [
-      { x: 10, z: 86, r: 5 },
-      { x: 44, z: 88, r: 4 },
-      { x: 112, z: 50, r: 4 },
-    ],
-  });
+  const {
+    map,
+    bases: [playerBase, enemyBase],
+  } = groundFor(isCountryKey(opts.map) ? opts.map : 'open', seed, opts.size ?? 'large');
 
   // Start mid-morning: ~4.5 minutes until dusk.
   const sim = new Sim({ map, seed, startSec: 45 });

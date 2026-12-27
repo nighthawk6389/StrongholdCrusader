@@ -6,8 +6,6 @@ import type { LodView } from './detail/lod';
 import type { Models } from './detail/models';
 import { buildBrush } from './detail/nature';
 
-/** Tiles along one side of a piece that's drawn, or left out, as a whole. */
-const PIECE = 12;
 
 interface Piece {
   x: number;
@@ -24,18 +22,27 @@ export class BrushRenderer {
   private pieces: Piece[] = [];
   private version = -1;
   private seen = -1;
+  /** Tiles along one side of a piece that's drawn, or left out, as a whole. */
+  private size: number;
+  /** Pixels per unit above which the near version is used. */
+  private near = 13;
 
-  constructor(private map: GameMap) {
+  /** `fine`: the detailed clumps are coming (`dress`). Phones get fewer, bigger pieces. */
+  constructor(
+    private map: GameMap,
+    fine: boolean,
+  ) {
+    const size = (this.size = fine ? 12 : 20);
     if (!map.relief) return;
     const plain = new THREE.MeshLambertMaterial({ vertexColors: true });
-    const geo = [buildBrush(0, 1), buildBrush(1, 1)];
+    const geo = [0, 1].map((kind) => [buildBrush(kind as 0 | 1, 1), buildBrush(kind as 0 | 1, 2)]);
     const lists = new Map<number, number[]>();
-    const nx = Math.ceil(map.width / PIECE);
+    const nx = Math.ceil(map.width / size);
     for (let i = 0; i < map.brush.length; i++) {
       if (!map.brush[i]) continue;
       const x = i % map.width;
       const z = (i - x) / map.width;
-      const key = (Math.floor(z / PIECE) * nx + Math.floor(x / PIECE)) * 2 + (map.tiles[i] === Tile.Fertile ? 1 : 0);
+      const key = (Math.floor(z / size) * nx + Math.floor(x / size)) * 2 + (map.tiles[i] === Tile.Fertile ? 1 : 0);
       const l = lists.get(key);
       if (l) l.push(i);
       else lists.set(key, [i]);
@@ -46,8 +53,8 @@ export class BrushRenderer {
     const c = new THREE.Color();
     for (const [key, tiles] of lists) {
       const crop = key & 1;
-      const make = (): THREE.InstancedMesh => new THREE.InstancedMesh<THREE.BufferGeometry, THREE.Material>(geo[crop], plain, tiles.length);
-      const meshes: Piece['meshes'] = [make(), make()];
+      const make = (lod: number): THREE.InstancedMesh => new THREE.InstancedMesh<THREE.BufferGeometry, THREE.Material>(geo[crop][lod], plain, tiles.length);
+      const meshes: Piece['meshes'] = [make(0), make(1)];
       // Both show the same clumps.
       meshes[1].instanceMatrix = meshes[0].instanceMatrix;
       let [sx, sy, sz] = [0, 0, 0];
@@ -96,6 +103,7 @@ export class BrushRenderer {
         m.material = lod ? far : near;
       });
     }
+    this.near = 34;
     this.seen = -1;
   }
 
@@ -104,8 +112,8 @@ export class BrushRenderer {
     if (view.version === this.seen) return;
     this.seen = view.version;
     for (const p of this.pieces) {
-      const on = view.sees(p.x, p.y, p.z, PIECE * 0.8);
-      const near = on && view.scale(p.x, p.y, p.z) > 34;
+      const on = view.sees(p.x, p.y, p.z, this.size * 0.8);
+      const near = on && view.scale(p.x, p.y, p.z) > this.near;
       p.meshes[0].visible = near;
       p.meshes[1].visible = on && !near;
     }

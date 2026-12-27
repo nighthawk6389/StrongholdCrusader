@@ -58,6 +58,7 @@ export class PropRenderer {
       const y = map.heightAt(Math.min(p.x, map.width - 0.01), Math.min(p.z, map.height - 0.01));
       const color = new THREE.Color();
       if (crag) color.copy(rock).offsetHSL((p.v - 0.5) * 0.02, (p.v - 0.5) * 0.06, (p.v - 0.5) * 0.08);
+      else if (p.kind === 'hulk') color.setRGB(0.4, 0.27, 0.19); // burnt out: nobody should take it for a live one
       else if (PAINTED.has(p.kind)) color.setRGB(...SHADES[Math.floor(p.v * 997) % SHADES.length]);
       else color.setRGB(1, 1, 1).multiplyScalar(0.88 + 0.22 * ((p.v * 31) % 1));
       if (p.kind.startsWith('house')) color.multiply(new THREE.Color(...([[1, 0.97, 0.92], [1.06, 1.05, 1.02], [0.94, 0.86, 0.78], [1.02, 0.95, 0.82]] as const)[Math.floor(p.v * 401) % 4]));

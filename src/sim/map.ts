@@ -220,6 +220,17 @@ export class GameMap {
     return this.deck[tile] === 1 && y >= this.heightAt(x, z) + this.deckH[tile] - 0.05;
   }
 
+  /** Is there a way up to this roof (or wall top): steps at one end or another of it? */
+  climbable(tile: number): boolean {
+    if (!this.deck[tile]) return false;
+    const seen = new Set([tile]);
+    for (const i of seen) {
+      if (this.stairs[i] && this.blocked[i] === Block.Free) return true;
+      for (const n of [i - 1, i + 1, i - this.width, i + this.width]) if (this.deck[n] && Math.abs(this.deckH[n] - this.deckH[i]) < 1.1) seen.add(n);
+    }
+    return false;
+  }
+
   /** Walkability for a unit of `team` on `layer`. */
   walkable(tx: number, tz: number, layer: number, team: number): boolean {
     if (tx < 0 || tz < 0 || tx >= this.width || tz >= this.height) return false;

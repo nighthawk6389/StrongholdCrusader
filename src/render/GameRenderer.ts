@@ -179,7 +179,7 @@ export class GameRenderer {
     this.scene.add(this.terrain, buildSkirt(sim.map, this.ground), this.water.group, scatter.group);
     this.trees = new TreeRenderer(sim.map);
     this.props = new PropRenderer(sim.map);
-    this.brush = new BrushRenderer(sim.map);
+    this.brush = new BrushRenderer(sim.map, quality.name === 'high');
     this.scene.add(this.trees.group, this.props.group, this.brush.group);
     this.sight = sim.map.relief ? new SightMap(sim.map, sim.vision) : null;
     SIGHT.tSight.value = this.sight?.texture ?? null;
@@ -438,7 +438,7 @@ export class GameRenderer {
       visible,
     });
     if (!this.closeUp?.dressed) {
-      this.plainView.update(this.camera, this.canvas.height);
+      this.plainView.update(this.camera, this.canvas.height, fog.far);
       for (const o of [this.trees, this.scatter, this.props, this.brush]) o.lod(this.plainView);
     }
     this.aimBlur += ((onGround && this.ots.aiming ? 1 : 0) - this.aimBlur) * (1 - Math.exp(-10 * f.dt));

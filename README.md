@@ -77,7 +77,21 @@ world (high quality only). `?scale=1` turns off the adaptive resolution. `?seed=
   - Every commander talks (opening line, attacks, losses, hits on their HQ, win or lose) and has a few
     signature catchphrases ("Mind the wire, kid.", "Knock knock. It's breakfast.", "Lights out."…). What they
     say never affects how the match plays out.
-- **Maps** (skirmish), all mirrored so both sides start alike, with a new layout every game: **Oasis Basin**
+- **Big maps** (skirmish, Hold the Line and Sandbox), in two sizes, Large (384 m across) and Huge (512 m): the menu shows
+  the layout you will get and draws another when you ask. **Borderland** (a bit of everything), **Old Town** (alleys,
+  courtyards and roofs), **Red Canyons** (flat-topped rock and dry river beds), **Green Valley** (a river with a few
+  crossings, crops and orchards), **The Refinery** (tanks, pipes and containers), **The Quarry** (a stepped pit) and
+  **Dead Airfield** (long runways, wrecks and trenches). On these the ground counts:
+  - Hills, houses, walls and wrecks block sight and shots, for both sides. Ground nobody on your side can see is darker,
+    on the map too.
+  - **High ground**: roofs (up the outside steps), fuel tanks, lookouts and hills see over things and shoot up to a fifth
+    further, and low cover helps less against them. Click a roof and soldiers climb it.
+  - **Long grass and crops** hide people on foot until somebody is close: about 7 tiles standing still, 2 to 3 lying down,
+    15 running. They stop no bullets.
+  - **Cover**: low walls, barriers, crates, wrecks, craters and trenches. Roads are quicker; water is crossed at fords and
+    causeways only.
+  - Commanders use all of it: they post people on roofs, come up through dead ground and grass, and drive by road.
+- **Small maps** (skirmish), all mirrored so both sides start alike, with a new layout every game: **Oasis Basin**
   (balanced), **Dune Sea** (open dunes, scarce timber), **Rocky Pass** (two ridges, three passes), **Oil Fields**
   (oil everywhere, little farmland), **Ruined Town** (a bombed-out town in the middle: broken walls block movement
   and bullets, and quarries can salvage their concrete) and **Salt Flats** (dead flat, with water, wood and stone
@@ -105,7 +119,7 @@ The main menu has one big button for what you most likely want next (the trainin
 or your saved game), and a page for each mode. Every battle opens on a short card: who you're up against, how you win
 and three things to do first. After that, tips come up one at a time, each once, at the moment they help; the **field
 manual** (the book in the top bar) has everything else. Reading pauses the game. You can also link straight to a match: `?mode=skirmish&ai=jackal&map=pass&difficulty=hard`
-(`ai`: sarge, jackal, engineer, broker, nightshade, varga, quartermaster, warden; `map`: basin, dunes, pass, oilfields), a trail stage with
+(`ai`: sarge, jackal, engineer, broker, nightshade, varga, quartermaster, warden; `map`: basin, dunes, pass, oilfields, ruins, flats, or borderland, oldtown, canyons, valley, refinery, quarry, airfield with `&size=huge`), a trail stage with
 `?mode=skirmish&trail=0` (0–7), a mission with
 `?mode=mission&mission=blackout` (or `relief`, `homecoming`), the campaign's screen with `?campaign=1`, the tutorial with `?mode=tutorial`, `?mode=hold` or `?mode=sandbox`.
 
@@ -185,7 +199,7 @@ Grow your outpost:
     to spot in the dark, and throws ropes over walls (anyone can use a rope that's up; guards who find one cut it).
 
 Fight at night:
-- **Vision:** in daylight your lookouts see the whole map. At night you only see enemies near your troops and
+- **Vision:** in daylight your lookouts see the whole map (on the big maps only what isn't hidden behind something). At night you only see enemies near your troops and
   towers, or standing in light. Enemies you can't see aren't drawn and can't be targeted.
 - **Light:**
   - **Floodlights** light a cone (R aims them).

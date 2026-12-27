@@ -102,6 +102,17 @@ describe.each(COUNTRY_KEYS)('%s', (key) => {
       if (seen[i] && [i + 1, i - 1, i + map.width, i - map.width].some((n) => map.deck[n] && map.deckH[n] > map.deckH[i])) climbs++;
     }
     expect(climbs).toBeGreaterThan(4);
+    // With room to walk straight onto them.
+    const flights = map.props.map((p) => [/^(?:steps|grating|gangway)(\d)$/.exec(p.kind), p] as const).filter(([m]) => m);
+    const clear = flights.filter(([m, p]) => {
+      const [dx, dz] = [[0, 1], [1, 0], [0, -1], [-1, 0]][p.turn];
+      const out = (Number(m![1]) + 1) / 2;
+      return seen[map.idx(Math.floor(p.x + dx * out), Math.floor(p.z + dz * out))];
+    });
+    expect(clear.length / flights.length).toBeGreaterThan(0.95);
+    // And most houses have a way up.
+    const houses = map.props.filter((p) => p.kind.startsWith('house')).map((p) => map.idx(Math.floor(p.x), Math.floor(p.z)));
+    expect(houses.filter((i) => map.climbable(i)).length / houses.length).toBeGreaterThan(0.6);
   });
 });
 

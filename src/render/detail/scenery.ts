@@ -519,7 +519,11 @@ function hulk(lod: 0 | 1): THREE.BufferGeometry {
   hull.scale(k, k, k);
   const turret = buildVehiclePart('tankTurret', lod).scale(k, k, k).rotateY(PI / 2 + 0.6);
   turret.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(-0.1, 0.62 * k, 0), new THREE.Quaternion().setFromEuler(new THREE.Euler(0.08, 0, -0.1)), new THREE.Vector3(1, 1, 1)));
-  return mergeGeometries([hull, turret], false)!;
+  // On what's left of its tracks, sunk in a little.
+  const tracks = buildVehiclePart('tankTrack0', lod).rotateY(PI / 2).scale(k, k, k);
+  const wreck = mergeGeometries([hull, turret, tracks], false)!;
+  wreck.computeBoundingBox();
+  return wreck.translate(0, -0.06 - wreck.boundingBox!.min.y, 0);
 }
 
 /** The model for one kind of prop, by the name it's asked for: its kind, with the shape added for lines. */

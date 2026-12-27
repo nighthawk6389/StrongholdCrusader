@@ -544,9 +544,9 @@ complexity and risk budget.
 
 ### 5.3 World
 
-- A tile map (≈128²–192²) with tile types (sand, rock, fertile, water, oil).
-- A smooth visual heightfield (dunes). Gameplay height comes from structure
-  levels.
+- A tile map (128² for the small maps and missions, 192² or 256² for the big ones) with tile types (sand, rock, fertile, water, oil).
+- A smooth visual heightfield (dunes). On the small maps gameplay height comes from structure
+  levels only; on the big ones (`map.relief`) the ground itself counts.
 - Multi-layer nav: ground plus wall-tops linked by stairs, ladders and ramps
   (M2).
 
@@ -676,6 +676,15 @@ docs/
     Scott Buckley (CC BY 4.0) for the menu, day, night and missions, with pauses, and two pieces that take over while there's
     a fight. Everything loads after the game is on screen; the old generated sounds remain as stand-ins.
     Next on the way to a studio look: a playtest with strangers, an artist for the key pieces.
+22. ~~**Big maps**~~ Done. Seven kinds of country at 192² or 256² tiles, laid out from a seed: `src/sim/country.ts` has the
+    recipes, `src/sim/land.ts` the tools (hills, mesas, rivers, roads, houses with steps, walls, trenches, things to hide
+    behind). They set `map.relief`, which turns on the ground rules: `clearLine` for sight and shots (terrain, `map.top`
+    for whatever stands on a tile, roofs through `deck`/`deckH`/`stairs`), long grass (`map.brush`, `BRUSH_SIGHT`), and
+    reach, plunging fire and pace from height, roads and grass. Small maps, missions and older saves don't set it and play
+    exactly as before. Saves keep the seed, not the ground. Drawing: `props.ts` and `detail/scenery.ts` (models), `brush.ts`,
+    `sight.ts` (what your side can see, as a texture every material reads), rivers in `terrain.ts` and `detail/oasis.ts`.
+    The menu lays the chosen map out in a worker (`mapPreview.ts`, `MapPicker.tsx`). The campaign and the missions stay on
+    their own hand-made ground for now.
 
 ---
 

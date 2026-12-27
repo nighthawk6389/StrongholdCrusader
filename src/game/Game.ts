@@ -351,6 +351,7 @@ export class Game implements GameActions {
     setHud({
       isTouch,
       gameMode: mode,
+      country: this.sim.map.relief ? mapInfo(setup.map).name : null,
       opponent: scenario.ai
         ? {
             name: scenario.ai.personality.name,
@@ -1721,6 +1722,14 @@ export class Game implements GameActions {
       if (s) this.renderer.fx.moveMarker(s.tx + s.w / 2, s.tz + s.h / 2);
       return;
     }
+    const { map } = this.sim;
+    if (point.layer === 1 && map.relief) {
+      const tile = map.idx(Math.floor(point.x), Math.floor(point.z));
+      if (map.structAt[tile] === 0 && !map.climbable(tile)) {
+        this.toast('That roof has no steps up to it');
+        return;
+      }
+    }
     // A second click or tap on the same spot: never mind the cover, just run there.
     const key = ids.join();
     const now = performance.now();
@@ -2631,6 +2640,9 @@ export class Game implements GameActions {
       attacked: sim.timeSec - this.lastAlertAt < 6,
       calls: hud.view === 'rts' ? openCalls(hud.radio, -1).length : 0,
       enemiesNear: near,
+      country: sim.map.relief,
+      inGrass: c >= 0 && u.layer[c] === 0 && sim.map.inBrush(u.x[c], u.z[c]),
+      aloft: c >= 0 && u.layer[c] === 1 && sim.map.structAt[sim.map.idx(Math.floor(u.x[c]), Math.floor(u.z[c]))] === 0,
     };
   }
 

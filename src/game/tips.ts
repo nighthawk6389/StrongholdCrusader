@@ -39,6 +39,11 @@ export interface TipFacts {
   /** Fireteams calling for help on the radio. */
   calls: number;
   enemiesNear: boolean;
+  /** One of the big maps, with hills, roofs and long grass. */
+  country: boolean;
+  /** On foot: standing in long grass or crops, or up on a roof, a tank or a lookout. */
+  inGrass: boolean;
+  aloft: boolean;
 }
 
 export interface Tip {
@@ -87,6 +92,22 @@ export const TIPS: Tip[] = [
     touch: 'Aim at something and tap Attack or Hold to send them there, On me to call them back. Swap makes you the next soldier.',
     when: (f) => f.playing !== null && f.followers > 0,
   },
+  {
+    id: 'grass',
+    view: 'control',
+    title: 'You are hidden here',
+    desktop: 'In long grass and crops they only see you close up, least of all if you crouch with C. A shot gives you away, and grass stops no bullets.',
+    touch: 'In long grass and crops they only see you close up, least of all if you crouch. A shot gives you away, and grass stops no bullets.',
+    when: (f) => f.inGrass,
+  },
+  {
+    id: 'aloft',
+    view: 'control',
+    title: 'A good place to shoot from',
+    desktop: 'From up here you see over walls and grass, and your rounds carry further. Crouch with C and the edge covers you.',
+    touch: 'From up here you see over walls and grass, and your rounds carry further. Crouch and the edge covers you.',
+    when: (f) => f.aloft,
+  },
   // ---- from above, urgent first
   {
     id: 'attacked',
@@ -122,6 +143,21 @@ export const TIPS: Tip[] = [
     desktop: 'Right-click the ground to move, an enemy to attack, or the top of a wall to man it. Right-click the same spot twice and they run.',
     touch: 'Tap the ground to move, an enemy to attack, or the top of a wall to man it. Tap the same spot twice and they run.',
     when: (f) => f.selected > 0,
+  },
+  {
+    id: 'ground',
+    view: 'rts',
+    title: 'Use the ground',
+    desktop: 'Right-click a roof with steps, a fuel tank or a lookout and soldiers climb it. They see and shoot further from there. Long grass hides them on the way.',
+    touch: 'Tap a roof with steps, a fuel tank or a lookout and soldiers climb it. They see and shoot further from there. Long grass hides them on the way.',
+    when: (f) => f.country && f.selected > 0 && f.played > 20,
+  },
+  {
+    id: 'dark-ground',
+    view: 'rts',
+    title: 'What nobody can see',
+    desktop: 'Nobody of yours can see the darker ground: behind hills, houses and walls anything may be waiting. Somebody up high clears a lot of it.',
+    when: (f) => f.country && f.played > 90,
   },
   {
     id: 'engineers',
