@@ -54,6 +54,12 @@ const SKIP = new Set([
   'tiles',
   'heights',
   'oases',
+  'rivers',
+  'props',
+  'lookouts',
+  'relief',
+  // Who saw whom last: only there to look in the likely place first.
+  'lastEye',
 ]);
 
 // ------------------------------------------------------------------ typed arrays

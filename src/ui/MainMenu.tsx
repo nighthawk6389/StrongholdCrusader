@@ -5,7 +5,7 @@ import { veteranRank, veteransFor } from '../game/veterans';
 import { rankedName } from '../sim/service';
 import { UNIT_TYPES } from '../sim/unitTypes';
 import { OPPONENTS, PERSONALITIES, type Difficulty, type OpponentKey } from '../sim/ai';
-import { MAPS, MAP_KEYS, type MapKey } from '../sim/maps';
+import { MAPS, MAP_KEYS, mapInfo, type MapKey } from '../sim/maps';
 import { SettingsPanel } from './SettingsPanel';
 import { AboutPanel } from './AboutPanel';
 import { missionProgress, missionSetup, missionTitle } from '../game/missionProgress';
@@ -28,7 +28,7 @@ export function savedText(m: SaveMeta): string {
   if (m.mode === 'sandbox') return 'Sandbox';
   if (m.trail !== undefined && m.trail !== null && TRAIL[m.trail]) return `Commander's Trail ${m.trail + 1}: ${TRAIL[m.trail].title}`;
   const who = PERSONALITIES[m.opponent ?? 'sarge']?.name ?? 'AI';
-  const map = MAPS[m.map ?? 'basin']?.name ?? '';
+  const map = mapInfo(m.map ?? 'basin').name;
   return `Skirmish against ${who}, ${map}`;
 }
 
@@ -96,7 +96,7 @@ function TrailPage({ trailDone, onStart }: { trailDone: number; onStart: (s: Mat
                 <span className="trail-num">{done ? <Icon name="check" size={15} label="Won" /> : locked ? <Icon name="lock" size={14} label="Locked" /> : k + 1}</span>
                 <span className="trail-title">{s.title}</span>
                 <span className="trail-sub">
-                  {PERSONALITIES[s.opponent].name}, {MAPS[s.map].name}, {DIFF_NAME[s.difficulty].toLowerCase()}
+                  {PERSONALITIES[s.opponent].name}, {mapInfo(s.map).name}, {DIFF_NAME[s.difficulty].toLowerCase()}
                 </span>
               </button>
             </li>
@@ -131,7 +131,7 @@ function SkirmishPage({ onStart }: { onStart: (s: MatchSetup) => void }) {
       <p>{PERSONALITIES[opponent].blurb}</p>
       <h3>Map</h3>
       <Choice value={map} onPick={setMap} options={MAP_KEYS.map((key) => ({ key, name: MAPS[key].name }))} />
-      <p>{MAPS[map].blurb} A new layout every game.</p>
+      <p>{mapInfo(map).blurb} A new layout every game.</p>
       <h3>Difficulty</h3>
       <Choice value={diff} onPick={setDiff} options={DIFFS} />
       <div className="page-go">

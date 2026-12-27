@@ -1,6 +1,6 @@
 import { TICK_RATE, TICK_SEC } from './clock';
 import { gunOf, KNEEL_SPREAD, TOWER_GUN, type Gun } from './guns';
-import { Block } from './map';
+import { Block, ROOF_LEAN, SKY, TOP_STEP } from './map';
 import { Nav, turnToward, wrapAngle, type Sim } from './sim';
 import { STRUCTURE_DEFS, structureTop, upgradeMul, type MortarSpec, type Structure } from './structures';
 import { serves } from './service';
@@ -45,6 +45,15 @@ const BODY_BY_POSTURE = [BODY_H, 0.6, 0.3];
 const HEAD_BY_POSTURE = [HEAD_Y, 0.7, 0.26];
 /** How far forward of the feet the head is when lying down. */
 const PRONE_REACH = 0.35;
+/** On real ground: how high up somebody shoots from, and is shot at, by posture (above their feet). */
+const SHOOT_H = [0.88, 0.74, 0.5];
+const AIM_H = [0.62, 0.45, 0.2];
+const VEHICLE_SHOOT = 1.05;
+const VEHICLE_AIM = 0.6;
+/** Shooting downhill carries further: this much for every unit of height, up to a fifth. */
+const DOWNHILL = 0.05;
+/** Looking down on somebody more steeply than this, low cover doesn't help them much. */
+const PLUNGING = 0.12;
 /** Rocks stop shots below this height above the ground. */
 const ROCK_H = 1.6;
 
@@ -141,6 +150,26 @@ export class Combat {
     return UNIT_TYPES[u.kind[i]].autoRange * (1 + 0.12 * u.elev[i]);
   }
 
+  /** How far soldier i can engage unit j: further from the high ground, on maps with any. */
+  reachTo(i: number, j: number): number {
+    const range = this.rangeOf(i);
+    const { map, units: u } = this.sim;
+    if (!map.relief) return range;
+    const down = map.heightAt(u.x[i], u.z[i]) - map.heightAt(u.x[j], u.z[j]);
+    return range * (1 + Math.min(0.2, Math.max(-0.08, down * DOWNHILL)));
+  }
+
+  /** The height unit i fires from, and the height to hit unit j at, on real ground. */
+  shootY(i: number): number {
+    const u = this.sim.units;
+    return this.sim.map.heightAt(u.x[i], u.z[i]) + u.elev[i] + (UNIT_TYPES[u.kind[i]].vehicle ? VEHICLE_SHOOT : SHOOT_H[u.posture[i]]);
+  }
+
+  aimY(j: number): number {
+    const u = this.sim.units;
+    return this.sim.map.heightAt(u.x[j], u.z[j]) + u.elev[j] + (UNIT_TYPES[u.kind[j]].vehicle ? VEHICLE_AIM : AIM_H[u.posture[j]]);
+  }
+
   update(): void {
     const sim = this.sim;
     const u = sim.units;
@@ -211,7 +240,7 @@ export class Combat {
       u.target[i] = -1;
       return -1;
     }
-    if (Math.hypot(u.x[t] - u.x[i], u.z[t] - u.z[i]) > this.rangeOf(i)) {
+    if (Math.hypot(u.x[t] - u.x[i], u.z[t] - u.z[i]) > this.reachTo(i, t)) {
       u.target[i] = -1;
       return -1;
     }
@@ -246,13 +275,15 @@ export class Combat {
     const taken = this.sim.awareness.sneaky(i) ? this.targetsNear(i) : null;
     const [x, z, owner] = [u.x[i], u.z[i], u.owner[i]];
     const ap = UNIT_TYPES[u.kind[i]].ap && UNIT_TYPES[u.kind[i]].infantryMul < 1;
+    const { relief } = this.sim.map;
+    if (relief) range *= 1.2;
     for (let j = 0; j < u.count; j++) {
       if (!seen[j] || !u.alive[j] || u.owner[j] === owner || j === skip) continue;
       const dx = u.x[j] - x;
       const dz = u.z[j] - z;
       if (dx > range || dx < -range || dz > range || dz < -range) continue;
       const d = Math.hypot(dx, dz);
-      if (d > range) continue;
+      if (d > (relief ? this.reachTo(i, j) : range)) continue;
       // Prefer soldiers over civilians.
       const tj = UNIT_TYPES[u.kind[j]];
       const score = d * (tj.armed ? 1 : 1.4) * (ap ? (tj.vehicle ? 0.3 : 1.6) : 1) + (taken?.has(j) ? 8 : 0);
@@ -280,6 +311,7 @@ export class Combat {
     const map = this.sim.map;
     // Nothing on the ground hides a drone (or what a drone looks down on).
     if (UNIT_TYPES[u.kind[i]].fly || UNIT_TYPES[u.kind[j]].fly) return true;
+    if (map.relief) return map.clearLine(u.x[i], this.shootY(i), u.z[i], u.x[j], this.aimY(j), u.z[j]);
     const elevated = u.layer[i] === 1 || u.layer[j] === 1;
     const x0 = u.x[i];
     const z0 = u.z[i];
@@ -311,6 +343,7 @@ export class Combat {
     const z0 = u.z[i];
     const x1 = Math.min(Math.max(x0, s.tx + 0.01), s.tx + s.w - 0.01);
     const z1 = Math.min(Math.max(z0, s.tz + 0.01), s.tz + s.h - 0.01);
+    if (map.relief) return map.clearLine(x0, this.shootY(i), z0, x1, map.heightAt(x1, z1) + Math.min(0.9, structureTop(s.kind) * 0.6), z1);
     const len = Math.hypot(x1 - x0, z1 - z0);
     const steps = Math.ceil(len / 0.3);
     const own = Math.floor(x0) + Math.floor(z0) * map.width;
@@ -358,14 +391,14 @@ export class Combat {
       u.ammo[i]--;
     }
     const dist = Math.hypot(u.x[t] - u.x[i], u.z[t] - u.z[i]);
-    const range = this.rangeOf(i);
+    const range = this.reachTo(i, t);
     const sup = u.suppressed[i] > 0;
     const upAtDeck = u.layer[t] === 1 && u.layer[i] === 0 ? DECK_SPREAD : 1;
     const spread = (type.spread * (0.6 + (0.8 * dist) / range) + (moving ? 0.08 : 0)) * (sup ? 2 : 1) * upAtDeck * tactics.aim(i) * this.sim.service.steady(i);
     // Somebody who has no idea is an easy target.
     const sly = type.silenced && this.sim.awareness.unaware(t, i);
     const yaw = Math.atan2(u.x[t] - u.x[i], u.z[t] - u.z[i]) + (this.sim.rng.next() - 0.5) * 2 * spread * (sly ? 0.25 : 1);
-    const hit = this.fire(i, yaw, range + 2, type.autoDamage * (sly ? AMBUSH_AUTO : 1), false, 0);
+    const hit = this.fire(i, yaw, range + 2, type.autoDamage * (sly ? AMBUSH_AUTO : 1), false, 0, t);
     // Suppressive fire pins the intended target even on a near miss.
     const suppress = type.suppress || (tactics.suppressing(i) ? 0.6 : 0);
     if (suppress > 0) {
@@ -392,7 +425,7 @@ export class Combat {
       return;
     }
     const dist = Math.hypot(u.x[t] - u.x[i], u.z[t] - u.z[i]);
-    if (dist <= this.rangeOf(i) && this.los(i, t) && sim.vision.isSeen(u.owner[i], t)) {
+    if (dist <= this.reachTo(i, t) && this.los(i, t) && sim.vision.isSeen(u.owner[i], t)) {
       sim.tactics.seenAt[i] = sim.tick + 1;
       this.autoFire(i, t, sim.tactics.fight(i, t));
       return;
@@ -745,10 +778,38 @@ export class Combat {
    * Hitscan along `yaw`. Rocks stop every shot; at ground level so do structures (but a target
    * standing on a wall top can still be hit). Returns the unit hit, or -1.
    */
-  fire(i: number, yaw: number, range: number, damage: number, aimed: boolean, suppress: number): number {
+  fire(i: number, yaw: number, range: number, damage: number, aimed: boolean, suppress: number, mark = -1): number {
     const u = this.sim.units;
-    const y = this.sim.map.heightAt(u.x[i], u.z[i]) + u.elev[i] + MUZZLE_Y;
-    return this.fireFrom(i, u.owner[i], u.x[i], u.z[i], y, u.layer[i] === 1, yaw, range, damage, aimed, suppress);
+    const y = this.sim.map.relief ? this.shootY(i) : this.sim.map.heightAt(u.x[i], u.z[i]) + u.elev[i] + MUZZLE_Y;
+    return this.fireFrom(i, u.owner[i], u.x[i], u.z[i], y, u.layer[i] === 1, yaw, range, damage, aimed, suppress, mark);
+  }
+
+  /** How far a round fired along real ground gets before the ground, or something on it, stops it; and what that was. */
+  private flight(ox: number, oy: number, oz: number, dx: number, dz: number, rise: number, range: number, mark: number): { t: number; struct: number; gate: boolean } {
+    const { map, units: u } = this.sim;
+    const w = map.width;
+    const own = Math.floor(oz) * w + Math.floor(ox);
+    const roof = map.onRoof(own, ox, oy, oz);
+    const there = mark >= 0 ? Math.floor(u.z[mark]) * w + Math.floor(u.x[mark]) : -1;
+    const markT = mark >= 0 ? Math.hypot(u.x[mark] - ox, u.z[mark] - oz) : Infinity;
+    const up = mark >= 0 && u.layer[mark] === 1;
+    for (let t = 0.45; t <= range; t += 0.2) {
+      const x = ox + dx * t;
+      const z = oz + dz * t;
+      const tx = Math.floor(x);
+      const tz = Math.floor(z);
+      if (!map.inBounds(tx, tz)) return { t, struct: 0, gate: false };
+      const y = oy + rise * t;
+      if (y > SKY) continue;
+      const g = map.heightAt(x, z);
+      if (y < g) return { t, struct: 0, gate: false };
+      const tile = tz * w + tx;
+      const top = map.top[tile];
+      if (top === 0 || tile === own || tile === there || y >= g + top * TOP_STEP) continue;
+      if (map.deck[tile] && ((roof && t < ROOF_LEAN) || (up && markT - t < ROOF_LEAN / 2))) continue;
+      return { t, struct: map.structAt[tile], gate: map.blocked[tile] === Block.Gate };
+    }
+    return { t: range, struct: 0, gate: false };
   }
 
   /** Flat hitscan from a point (soldiers and gun towers). `shooter` is the firing unit, or -1. */
@@ -764,6 +825,8 @@ export class Combat {
     damage: number,
     aimed: boolean,
     suppress: number,
+    /** Who it's meant for: on real ground that settles how far up or down it's aimed. */
+    mark = -1,
   ): number {
     const sim = this.sim;
     const u = sim.units;
@@ -775,7 +838,15 @@ export class Combat {
     let maxT = range;
     let block = 0;
     let gate = 0;
-    for (let t = 0.45; t <= range; t += 0.2) {
+    const { relief } = map;
+    const rise = relief && mark >= 0 ? (this.aimY(mark) - oy) / Math.max(1, Math.hypot(u.x[mark] - ox, u.z[mark] - oz)) : 0;
+    if (relief) {
+      const f = this.flight(ox, oy, oz, dx, dz, rise, range, mark);
+      maxT = f.t;
+      if (f.gate) gate = f.struct;
+      else block = f.struct;
+      if (rise < -PLUNGING) elevated = true;
+    } else for (let t = 0.45; t <= range; t += 0.2) {
       const tx = Math.floor(ox + dx * t);
       const tz = Math.floor(oz + dz * t);
       if (!map.inBounds(tx, tz)) {
@@ -804,9 +875,10 @@ export class Combat {
       const t = rx * dx + rz * dz;
       if (t <= 0 || t >= hitT) continue;
       const type = UNIT_TYPES[u.kind[j]];
-      const reach = type.fly ? range : u.layer[j] === 1 ? maxT + 1.3 : gate && this.inGateway(j, gate) ? maxT + GATEWAY : maxT;
+      const reach = type.fly ? range : relief ? maxT + (gate && this.inGateway(j, gate) ? GATEWAY : 0.4) : u.layer[j] === 1 ? maxT + 1.3 : gate && this.inGateway(j, gate) ? maxT + GATEWAY : maxT;
       if (t >= reach) continue;
       const perp = Math.abs(rx * dz - rz * dx);
+      if (relief && perp <= NEAR_MISS && !type.fly && Math.abs(oy + rise * t - this.aimY(j)) > 0.75) continue;
       // Drones are small, quick targets.
       let r = type.fly ? type.radius * 0.5 : type.radius + 0.06;
       if (perp > NEAR_MISS) continue;
@@ -839,7 +911,7 @@ export class Combat {
       fromY: oy,
       toX,
       toZ,
-      toY: map.heightAt(toX, toZ) + (hit >= 0 ? u.elev[hit] + (UNIT_TYPES[u.kind[hit]].fly ? 0.1 : 0.7) : 0.5),
+      toY: relief && hit < 0 ? Math.max(map.heightAt(toX, toZ) + 0.05, oy + rise * endT) : map.heightAt(toX, toZ) + (hit >= 0 ? u.elev[hit] + (UNIT_TYPES[u.kind[hit]].fly ? 0.1 : 0.7) : 0.5),
       hit: hit >= 0,
       target: hit,
     });
@@ -897,6 +969,12 @@ export class Combat {
         break;
       }
       const tile = map.idx(tx, tz);
+      if (map.relief && !map.structAt[tile]) {
+        const top = map.top[tile] * TOP_STEP;
+        if (top === 0 || py >= g + top || (o.nearR > 0 && map.deck[tile] && Math.hypot(px - o.nearX, pz - o.nearZ) < o.nearR)) continue;
+        maxT = t;
+        break;
+      }
       if (map.blocked[tile] === Block.Terrain) {
         if (py < g + ROCK_H) {
           maxT = t;
@@ -1328,7 +1406,7 @@ export class Combat {
       const dist = Math.hypot(u.x[t] - cx, u.z[t] - cz);
       const spread = spec.spread * (0.6 + (0.8 * dist) / range);
       const m = this.turretMuzzle(s);
-      const hit = this.fireFrom(-1, s.owner, m.x, m.z, m.y, true, s.aim + (sim.rng.next() - 0.5) * 2 * spread, range + 2, spec.autoDamage, false, 0);
+      const hit = this.fireFrom(-1, s.owner, m.x, m.z, m.y, true, s.aim + (sim.rng.next() - 0.5) * 2 * spread, range + 2, spec.autoDamage, false, 0, t);
       const cover = u.layer[t] === 1 ? 0.5 : 1;
       u.suppressed[t] = Math.max(u.suppressed[t], spec.suppress * (hit === t ? 1 : 0.6) * cover);
       // (Long bursts, on average as often as the numbers say.)
@@ -1349,7 +1427,8 @@ export class Combat {
       if (d >= bestD) continue;
       // From up top only rocks block the view (drones are never hidden).
       let clear = true;
-      if (!UNIT_TYPES[u.kind[j]].fly) {
+      if (map.relief) clear = !!UNIT_TYPES[u.kind[j]].fly || map.clearLine(cx, map.heightAt(cx, cz) + (STRUCTURE_DEFS[s.kind].deckH ?? 0) + 0.95, cz, u.x[j], this.aimY(j), u.z[j]);
+      else if (!UNIT_TYPES[u.kind[j]].fly) {
         const steps = Math.ceil(d / 0.4);
         for (let k = 1; k < steps; k++) {
           const f = k / steps;
@@ -1440,6 +1519,7 @@ export class Combat {
       if (d < b.radius * 0.6) sim.damageStructure(s, b.structDamage * (1 - d / b.radius), true);
     }
     sim.devices.heat(x, z, b.radius * 0.8);
+    if (sim.map.relief) sim.map.clearBrush(x, z, b.radius * 0.6);
   }
 
   // ------------------------------------------------------------------ splash & artillery

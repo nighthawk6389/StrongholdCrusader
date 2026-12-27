@@ -1,4 +1,4 @@
-import { Block, type GameMap } from './map';
+import { Block, Tile, type GameMap } from './map';
 
 /** 8 neighbour directions: E, SE, S, SW, W, NW, N, NE (in +x / +z grid space). */
 export const DIR_X = [1, 1, 0, -1, -1, -1, 0, 1] as const;
@@ -20,65 +20,50 @@ export const AT_GOAL = -1;
 /** Extra cost for routing through an enemy structure in breach mode (≈ "how far would you walk around"). */
 const BREACH_COST = 16;
 
-/** Binary min-heap keyed by float priority, storing int payloads. */
-class MinHeap {
-  private keys: Float32Array;
-  private vals: Int32Array;
+/** Every step costs at least this much, so nodes this close together in distance can be taken in any order. */
+const RING = 1;
+/** More rings than the dearest single step is long (breaching, climbing). */
+const RINGS = 64;
+
+/** Nodes waiting to be looked at, in rings by distance from the goal: much less work than keeping them sorted. */
+class Rings {
+  private readonly lists: Int32Array[] = [];
+  private readonly sizes = new Int32Array(RINGS);
+  /** The ring being emptied, and how far through it we are. */
+  ring = 0;
+  private at = 0;
   size = 0;
-  lastKey = 0;
 
-  /** The smallest key in it. */
+  push(dist: number, node: number): void {
+    const r = Math.floor(dist / RING) % RINGS;
+    let l = this.lists[r];
+    const k = this.sizes[r]++;
+    if (!l) l = this.lists[r] = new Int32Array(64);
+    else if (k >= l.length) {
+      l = new Int32Array(l.length * 2);
+      l.set(this.lists[r]);
+      this.lists[r] = l;
+    }
+    l[k] = node;
+    this.size++;
+  }
+
+  /** Nothing left in here is nearer the goal than this. */
   get top(): number {
-    return this.size > 0 ? this.keys[0] : Infinity;
-  }
-
-  constructor(capacity: number) {
-    this.keys = new Float32Array(capacity);
-    this.vals = new Int32Array(capacity);
-  }
-
-  push(key: number, val: number): void {
-    if (this.size >= this.keys.length) this.grow();
-    let i = this.size++;
-    while (i > 0) {
-      const p = (i - 1) >> 1;
-      if (this.keys[p] <= key) break;
-      this.keys[i] = this.keys[p];
-      this.vals[i] = this.vals[p];
-      i = p;
-    }
-    this.keys[i] = key;
-    this.vals[i] = val;
-  }
-
-  pop(): number {
-    const topVal = this.vals[0];
-    this.lastKey = this.keys[0];
-    const key = this.keys[--this.size];
-    const val = this.vals[this.size];
-    let i = 0;
+    if (this.size === 0) return Infinity;
     for (;;) {
-      const l = 2 * i + 1;
-      if (l >= this.size) break;
-      const r = l + 1;
-      const c = r < this.size && this.keys[r] < this.keys[l] ? r : l;
-      if (this.keys[c] >= key) break;
-      this.keys[i] = this.keys[c];
-      this.vals[i] = this.vals[c];
-      i = c;
+      const r = this.ring % RINGS;
+      if (this.at < this.sizes[r]) return this.ring * RING;
+      this.sizes[r] = 0;
+      this.at = 0;
+      this.ring++;
     }
-    this.keys[i] = key;
-    this.vals[i] = val;
-    return topVal;
   }
 
-  private grow(): void {
-    const k = new Float32Array(this.keys.length * 2);
-    k.set(this.keys);
-    const v = new Int32Array(this.vals.length * 2);
-    v.set(this.vals);
-    this.keys = k;
-    this.vals = v;
+  /** The next one from the nearest ring (call `top` first). */
+  pop(): number {
+    this.size--;
+    return this.lists[this.ring % RINGS][this.at++];
   }
 }
 
@@ -114,6 +99,16 @@ interface Ground {
   enter: Float32Array;
 }
 
+/** On real ground people keep to the road where there is one, and go round steep slopes rather than over them. */
+function roughness(map: GameMap, x: number, z: number, i: number): number {
+  if (map.tiles[i] === Tile.Road) return 0;
+  const w1 = map.width + 1;
+  const h = map.heights;
+  const v = z * w1 + x;
+  const steep = Math.max(Math.abs(h[v] - h[v + w1 + 1]), Math.abs(h[v + 1] - h[v + w1]));
+  return 0.12 + (map.brush[i] ? 0.1 : 0) + (steep > 0.35 ? (steep - 0.35) * 0.9 : 0);
+}
+
 function readGround(map: GameMap, team: number, breach: boolean): Ground {
   const w = map.width;
   const h = map.height;
@@ -129,7 +124,7 @@ function readGround(map: GameMap, team: number, breach: boolean): Ground {
       if (breach && isBreachable(map, i, team)) {
         enter[i] = BREACH_COST;
         ok = true;
-      }
+      } else if (map.relief && ok) enter[i] = roughness(map, x, z, i);
       const pi = (z + 1) * pw + x + 1;
       pass[pi] = ok ? 1 : 0;
       pass[pn + pi] = map.deck[i] === 1 ? 1 : 0;
@@ -160,7 +155,9 @@ export class FlowField {
   private readonly climb: boolean;
   private readonly dists: Float32Array;
   private readonly dirs: Int8Array;
-  private readonly heap = new MinHeap(512);
+  private readonly heap = new Rings();
+  /** Nodes whose way on has been looked at. */
+  private readonly done: Uint8Array;
   private readonly pOff = [0, 0, 0, 0, 0, 0, 0, 0];
   private readonly tOff = [0, 0, 0, 0, 0, 0, 0, 0];
   /** Ropes this side has up: the node at the other end of each, by node. */
@@ -181,6 +178,7 @@ export class FlowField {
     this.pn = this.pw * (map.height + 2);
     this.dists = new Float32Array(2 * n).fill(Infinity);
     this.dirs = new Int8Array(2 * n).fill(UNKNOWN);
+    this.done = new Uint8Array(2 * n);
     this.stairs = !spec.ground;
     this.climb = !!spec.climb;
     for (let d = 0; d < 8; d++) {
@@ -207,7 +205,7 @@ export class FlowField {
   /** How far it is from this node to the goal; Infinity if there's no way. */
   distAt(node: number): number {
     // Every step costs something, so once all that's left to look at is further away, this is final.
-    if (this.heap.top < this.dists[node]) this.spread(node);
+    if (this.dists[node] > this.heap.ring * RING && this.heap.top < this.dists[node]) this.spread(node);
     return this.dists[node];
   }
 
@@ -219,12 +217,13 @@ export class FlowField {
 
   /** Spread out until this node's distance is final. */
   private spread(until: number): void {
-    const { heap, dists: dist, n, w, pw, pn, pOff, tOff, stairs, climb, ropes, map } = this;
+    const { heap, dists: dist, done, n, w, pw, pn, pOff, tOff, stairs, climb, ropes, map } = this;
     const { pass, enter } = this.ground;
     while (heap.top < dist[until]) {
       const cur = heap.pop();
-      const d0 = heap.lastKey;
-      if (d0 > dist[cur]) continue;
+      if (done[cur]) continue;
+      done[cur] = 1;
+      const d0 = dist[cur];
       const layer = cur >= n ? 1 : 0;
       const tile = cur - layer * n;
       const cx = tile % w;

@@ -1,5 +1,6 @@
 import { isOpponentKey, type Difficulty, type OpponentKey } from '../sim/ai';
-import { isMapKey, type MapKey } from '../sim/maps';
+import type { MapSize } from '../sim/country';
+import { isCountryKey, isMapKey, type MapKey } from '../sim/maps';
 import { isMissionKey, type MissionKey } from '../sim/missions';
 import type { GameMode } from '../sim/scenario';
 
@@ -10,6 +11,8 @@ export interface MatchSetup {
   seed: number;
   opponent: OpponentKey;
   map: MapKey;
+  /** How big: the big maps only. */
+  size?: MapSize;
   /** Commander's Trail stage (0-based), or null outside the trail. */
   trail: number | null;
   /** Which mission (mission mode only). */
@@ -100,7 +103,7 @@ export const TRAIL: TrailStage[] = [
 ];
 
 /** URL parameters that pick a match (everything else in the address is kept when switching). */
-export const MATCH_PARAMS = ['mode', 'difficulty', 'seed', 'ai', 'map', 'trail', 'mission', 'campaign'];
+export const MATCH_PARAMS = ['mode', 'difficulty', 'seed', 'ai', 'map', 'size', 'trail', 'mission', 'campaign'];
 
 const TRAIL_KEY = 'siege-trail';
 
@@ -147,6 +150,7 @@ export function setupFromParams(params: URLSearchParams): MatchSetup | null {
     seed: Number(params.get('seed')) || DEFAULT_SEED,
     opponent: isOpponentKey(ai) ? ai : 'sarge',
     map: isMapKey(map) ? map : 'basin',
+    ...(isCountryKey(map) && params.get('size') === 'huge' ? { size: 'huge' as const } : {}),
     trail: null,
     ...(mode === 'mission' && isMissionKey(mission) ? { mission } : {}),
     ...(mode === 'mission' && params.get('campaign') === '1' ? { campaign: true } : {}),
@@ -169,7 +173,10 @@ export function setupQuery(s: MatchSetup): string {
   if (s.mode === 'skirmish') {
     p.set('difficulty', s.difficulty);
     if (s.opponent !== 'sarge') p.set('ai', s.opponent);
+  }
+  if (s.mode === 'skirmish' || s.mode === 'hold' || s.mode === 'sandbox') {
     if (s.map !== 'basin') p.set('map', s.map);
+    if (s.size === 'huge') p.set('size', 'huge');
   }
   if (s.seed !== DEFAULT_SEED) p.set('seed', String(s.seed));
   return p.toString();
@@ -179,6 +186,7 @@ export function setupQuery(s: MatchSetup): string {
 export function sameMatch(a: MatchSetup, b: MatchSetup): boolean {
   if (a.mode !== b.mode || a.seed !== b.seed) return false;
   if (a.mode === 'mission') return a.mission === b.mission && a.difficulty === b.difficulty && !a.campaign === !b.campaign;
+  if (a.map !== b.map || (a.size ?? 'large') !== (b.size ?? 'large')) return false;
   if (a.mode !== 'skirmish') return true;
-  return a.difficulty === b.difficulty && a.opponent === b.opponent && a.map === b.map && a.trail === b.trail;
+  return a.difficulty === b.difficulty && a.opponent === b.opponent && a.trail === b.trail;
 }

@@ -1,13 +1,15 @@
-import type { DesertMapSpec } from './map';
+import { COUNTRY, COUNTRY_KEYS, layCountry, type CountryKey, type MapSize } from './country';
+import { generateDesertMap, type DesertMapSpec, type GameMap } from './map';
 
 /**
- * Skirmish maps. Every one is mirrored west–east so both commanders start with the same ground:
+ * The classic skirmish maps (the big ones are in `country.ts`). Every one is mirrored west–east so both commanders start with the same ground:
  * bases sit at (28, 64) and (100, 64) on a 128×128 map. Only the west half is described here.
  */
-export type MapKey = 'basin' | 'dunes' | 'pass' | 'oilfields' | 'ruins' | 'flats';
+export type ClassicKey = 'basin' | 'dunes' | 'pass' | 'oilfields' | 'ruins' | 'flats';
+export type MapKey = ClassicKey | CountryKey;
 
 export interface MapInfo {
-  key: MapKey;
+  key: ClassicKey;
   name: string;
   blurb: string;
   spec(seed: number, bases: { x: number; z: number }[]): DesertMapSpec;
@@ -15,7 +17,7 @@ export interface MapInfo {
 
 const clearings = (bases: { x: number; z: number }[]) => bases.map((b) => ({ x: b.x, z: b.z, r: 15 }));
 
-export const MAPS: Record<MapKey, MapInfo> = {
+export const MAPS: Record<ClassicKey, MapInfo> = {
   basin: {
     key: 'basin',
     name: 'Oasis Basin',
@@ -207,8 +209,27 @@ export const MAPS: Record<MapKey, MapInfo> = {
   },
 };
 
-export const MAP_KEYS = Object.keys(MAPS) as MapKey[];
+export const MAP_KEYS = Object.keys(MAPS) as ClassicKey[];
+
+export function isCountryKey(k: string | null | undefined): k is CountryKey {
+  return !!k && (COUNTRY_KEYS as string[]).includes(k);
+}
 
 export function isMapKey(k: string | null | undefined): k is MapKey {
-  return !!k && k in MAPS;
+  return !!k && ((MAP_KEYS as string[]).includes(k) || isCountryKey(k));
+}
+
+/** What a map is called, and what to expect of it. */
+export function mapInfo(key: MapKey): { name: string; blurb: string } {
+  return isCountryKey(key) ? COUNTRY[key] : MAPS[key];
+}
+
+/** The ground for a match between two bases, and where they go. */
+export function layGround(key: MapKey, seed: number, size: MapSize): { map: GameMap; bases: [{ x: number; z: number }, { x: number; z: number }] } {
+  if (isCountryKey(key)) return layCountry(key, seed, size);
+  const bases: [{ x: number; z: number }, { x: number; z: number }] = [
+    { x: 28, z: 64 },
+    { x: 100, z: 64 },
+  ];
+  return { map: generateDesertMap(MAPS[key].spec(seed, bases)), bases };
 }

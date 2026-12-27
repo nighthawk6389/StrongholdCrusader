@@ -1,5 +1,5 @@
 import type { Post } from './awareness';
-import { beats, doorPosts, forwardPosts, gatePosts, outward } from './stations';
+import { beats, doorPosts, forwardPosts, gatePosts, highPosts, outward } from './stations';
 import { ringBlueprint, ringReserve, type Piece, type Side } from './blueprint';
 import { Tile } from './map';
 import type { Controller, Sim, SimEvent } from './sim';
@@ -1407,7 +1407,7 @@ export class AiCommander implements Controller {
       for (let tz = Math.max(0, hz - limit); tz < Math.min(map.height, hz + limit); tz++) {
         for (let tx = Math.max(0, hx - limit); tx < Math.min(map.width, hx + limit); tx++) {
           const tile = map.tileAt(tx, tz);
-          if (tile !== want && !(want === Tile.Rock && tile === Tile.Ruin)) continue;
+          if (tile !== want && !(want === Tile.Rock && (tile === Tile.Ruin || tile === Tile.Cliff))) continue;
           const d = Math.hypot(tx + 0.5 - hx, tz + 0.5 - hz);
           if (d < bestD && d > this.ring + 2) {
             bestD = d;
@@ -1653,6 +1653,8 @@ export class AiCommander implements Controller {
 
   /** Where soldiers wait between fights: gates, rounds, and forward positions in cover. Looked at again now and then. */
   private stations: Post[] = [];
+  /** Roofs and hilltops near home for the marksmen and machine guns (the big maps). */
+  private heights: Post[] = [];
   private stationsAt = -1e9;
 
   /** Nobody stands about: whoever has nothing to do goes to a post and keeps watch. */
@@ -1665,6 +1667,7 @@ export class AiCommander implements Controller {
       const gates = gatePosts(sim, this.owner, this.home, face);
       const rounds = beats(sim, this.owner, this.home, this.ring + (this.outer.length ? 4 : 0));
       const out = this.ring + (this.outer.length ? 7 : 3);
+      if (sim.map.relief) this.heights = highPosts(sim, this.owner, this.home, face, out, 44).slice(0, 5);
       this.stations = [
         ...gates.slice(0, 2),
         ...doorPosts(sim, this.owner).slice(0, 1),
@@ -1688,7 +1691,8 @@ export class AiCommander implements Controller {
     for (let i = 0; i < u.count; i++) if (u.alive[i] && u.owner[i] === this.owner && u.order[i] === Order.Patrol) taken.add(Math.round(u.patrolX[i] * 2) * 4096 + Math.round(u.patrolZ[i] * 2)).add(Math.round(u.goalX[i] * 2) * 4096 + Math.round(u.goalZ[i] * 2));
     for (const i of loose) {
       const t = UNIT_TYPES[u.kind[i]];
-      const p = this.stations.find((s) => !taken.has(key(s)) && (!s.beat || (u.kind[i] === UnitKind.Rifleman && !taken.has(Math.round(s.beat.x * 2) * 4096 + Math.round(s.beat.z * 2)))) && (!t.vehicle || !!t.artillery || Math.hypot(s.x - this.home.x, s.z - this.home.z) > this.ring + 3));
+      const high = u.kind[i] === UnitKind.Marksman || u.kind[i] === UnitKind.Gunner ? this.heights.find((s) => !taken.has(key(s))) : undefined;
+      const p = high ?? this.stations.find((s) => !taken.has(key(s)) && (!s.beat || (u.kind[i] === UnitKind.Rifleman && !taken.has(Math.round(s.beat.x * 2) * 4096 + Math.round(s.beat.z * 2)))) && (!t.vehicle || !!t.artillery || Math.hypot(s.x - this.home.x, s.z - this.home.z) > this.ring + 3));
       // The big guns stay behind the walls.
       if (!p || t.artillery) continue;
       taken.add(key(p));

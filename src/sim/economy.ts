@@ -1,5 +1,5 @@
 import { TICK_RATE, TICK_SEC } from './clock';
-import { Block, Tile } from './map';
+import { Block, Tile, type GameMap } from './map';
 import type { Sim } from './sim';
 import {
   FOOD_RES,
@@ -70,6 +70,24 @@ const ARRIVE_R = 1.25;
 /** Fraction of cost refunded on demolish. */
 const REFUND = 0.5;
 /** Where people with nothing to do spend their time. */
+/** What a quarry can dig stone out of. */
+const ROCKY = new Set<number>([Tile.Rock, Tile.Ruin, Tile.Cliff]);
+/** Buildings need ground no more uneven than this from corner to corner (the big maps). */
+const TOO_STEEP = 1.25;
+
+function unevenness(map: GameMap, tx: number, tz: number, w: number, h: number): number {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (let z = tz; z <= tz + h; z++) {
+    for (let x = tx; x <= tx + w; x++) {
+      const y = map.vertexHeight(x, z);
+      if (y < lo) lo = y;
+      if (y > hi) hi = y;
+    }
+  }
+  return hi - lo;
+}
+
 const HAUNTS = new Set<StructureKind>(['hub', 'hq', 'house', 'rations', 'market', 'depot']);
 const DEFENSE_KINDS: StructureKind[] = ['wall', 'tower', 'gate', 'stairs', 'guntower'];
 
@@ -236,6 +254,7 @@ export class Economy {
         if (r) return { ok: false, reason: r };
       }
     }
+    if (map.relief && !DEFENSE_KINDS.includes(kind) && unevenness(map, tx, tz, w, h) > TOO_STEEP) return { ok: false, reason: 'The ground is too steep' };
     if (this.enemiesOn(owner, tx, tz, w, h)) return { ok: false, reason: 'Enemies in the way' };
     const terr = this.territory(owner, tx + w / 2, tz + h / 2, kind);
     if (!terr.ok) return terr;
@@ -243,7 +262,7 @@ export class Economy {
       let rock = 0;
       for (let z = tz - 1; z <= tz + h; z++) {
         for (let x = tx - 1; x <= tx + w; x++) {
-          if (map.inBounds(x, z) && (map.tileAt(x, z) === Tile.Rock || map.tileAt(x, z) === Tile.Ruin)) rock++;
+          if (map.inBounds(x, z) && ROCKY.has(map.tileAt(x, z))) rock++;
         }
       }
       if (rock < 2) return { ok: false, reason: 'Must touch a rock outcrop or ruins' };

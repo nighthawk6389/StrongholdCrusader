@@ -5,9 +5,9 @@ import { Traps, WIRE_SLOW } from './traps';
 import { Economy } from './economy';
 import { AT_GOAL, CLIMB_BASE, DIR_X, DIR_Z, FlowFieldCache, SWITCH_LAYER, fieldKey } from './flowfield';
 import { Vision } from './vision';
-import { Block, type GameMap } from './map';
+import { Block, Tile, TOP_STEP, type GameMap } from './map';
 import { Rng } from './rng';
-import { STRUCTURE_DEFS, footprint, type ResId, type Structure, type StructureKind } from './structures';
+import { STRUCTURE_DEFS, footprint, structureTop, type ResId, type Structure, type StructureKind } from './structures';
 import { Awareness } from './awareness';
 import { Devices } from './devices';
 import { Habits } from './habits';
@@ -414,8 +414,10 @@ export class Sim {
           map.deckH[i] = def.deckH;
           if (kind === 'stairs' || kind === 'ramp') map.stairs[i] = 1;
         }
+        if (map.relief && (def.blocks || kind === 'gate')) map.top[i] = Math.round(structureTop(kind) / TOP_STEP);
       }
     }
+    if (map.relief) map.clearBrush(tx + w / 2, tz + h / 2, Math.hypot(w, h) / 2 + 0.3);
     // Paths only care about what blocks or lifts you: mines, wire and trenches leave them alone.
     if (changesPaths(kind)) map.version++;
     const door = this.economy.findDoor(tx, tz, w, h, owner);
@@ -439,6 +441,7 @@ export class Sim {
         map.deck[i] = 0;
         map.deckH[i] = 0;
         map.stairs[i] = 0;
+        map.top[i] = 0;
         map.structAt[i] = 0;
         map.structOwner[i] = 0;
       }
@@ -541,7 +544,20 @@ export class Sim {
 
   /** How well unit i can move right now: pinned down, caught in wire or still getting up (1 = freely). */
   footing(i: number): number {
-    return (this.units.suppressed[i] > 0 ? 0.6 : 1) * (this.traps.onEnemyWire(i) ? WIRE_SLOW : 1) * this.tactics.footing(i);
+    return (this.units.suppressed[i] > 0 ? 0.6 : 1) * (this.traps.onEnemyWire(i) ? WIRE_SLOW : 1) * this.tactics.footing(i) * (this.map.relief ? this.going(i) : 1);
+  }
+
+  /** Real ground: roads are quick, tall grass and climbing are slow. */
+  private going(i: number): number {
+    const { map, units: u } = this;
+    if (u.layer[i] === 1) return 1;
+    const tile = map.idx(Math.floor(u.x[i]), Math.floor(u.z[i]));
+    const { vehicle } = UNIT_TYPES[u.kind[i]];
+    const pace = map.tiles[tile] === Tile.Road ? (vehicle ? 1.25 : 1.1) : map.brush[tile] ? 0.85 : 1;
+    const v = Math.hypot(u.vx[i], u.vz[i]);
+    if (v < 0.3) return pace;
+    const up = map.heightAt(u.x[i] + (u.vx[i] / v) * 0.6, u.z[i] + (u.vz[i] / v) * 0.6) - map.heightAt(u.x[i], u.z[i]);
+    return up > 0 ? pace * Math.max(0.6, 1 - up * 0.7) : pace;
   }
 
   /** Advance unit i one tick toward its destination. */

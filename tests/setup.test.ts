@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SEED, TRAIL, sameMatch, setupFromParams, setupQuery, trailSetup, type MatchSetup } from '../src/game/setup';
 import { PERSONALITIES } from '../src/sim/ai';
-import { MAPS } from '../src/sim/maps';
+import { isMapKey } from '../src/sim/maps';
 
 const parse = (q: string): MatchSetup | null => setupFromParams(new URLSearchParams(q));
 
@@ -32,7 +32,7 @@ describe('match setup in the URL', () => {
     let last = 0;
     for (const s of TRAIL) {
       expect(PERSONALITIES[s.opponent]).toBeDefined();
-      expect(MAPS[s.map]).toBeDefined();
+      expect(isMapKey(s.map)).toBe(true);
       expect(rank[s.difficulty]).toBeGreaterThanOrEqual(last);
       last = rank[s.difficulty];
     }

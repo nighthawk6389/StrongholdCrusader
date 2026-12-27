@@ -151,6 +151,28 @@ export function forwardPosts(sim: Sim, owner: number, c: Point, face: number, n:
   return out;
 }
 
+/**
+ * Roofs and hilltops out beyond the walls (on maps that have them) from which scopes and machine guns can watch the
+ * ground in front of a base: the ones toward the enemy first, one each.
+ */
+export function highPosts(sim: Sim, owner: number, c: Point, face: number, from: number, to: number): Post[] {
+  const { map } = sim;
+  const [fx, fz] = [Math.sin(face), Math.cos(face)];
+  const out: (Post & { score: number })[] = [];
+  for (const l of map.lookouts) {
+    const [dx, dz] = [l.x - c.x, l.z - c.z];
+    const d = Math.hypot(dx, dz);
+    const ahead = (dx * fx + dz * fz) / (d || 1);
+    if (d < from || d > to || ahead < -0.2) continue;
+    // On a roof, the side toward the enemy.
+    const x = Math.floor(l.x + (l.layer ? fx * 0.8 : fx * 1.5)) + 0.5;
+    const z = Math.floor(l.z + (l.layer ? fz * 0.8 : fz * 1.5)) + 0.5;
+    if (!map.walkableAt(x, z, l.layer, owner)) continue;
+    out.push({ x, z, layer: l.layer, face: Math.atan2(dx + fx * d, dz + fz * d), scan: 0.9, score: ahead * 20 - Math.abs(d - (from + to) / 2) });
+  }
+  return out.sort((a, b) => b.score - a.score || a.x - b.x || a.z - b.z);
+}
+
 /** Who goes where: scopes and machine guns up high, everybody else as they come. */
 export function suited(kind: number, p: Post): number {
   if (UNIT_TYPES[kind].vehicle) return p.layer === 1 || p.beat ? 99 : 1;

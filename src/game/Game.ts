@@ -26,7 +26,7 @@ import { getSettings, onSettings } from './settings';
 import { TUTORIAL_STEPS, Tutorial } from './tutorial';
 import { Tips, type TipFacts } from './tips';
 import { useHud } from '../ui/store';
-import { MAPS } from '../sim/maps';
+import { mapInfo } from '../sim/maps';
 import { clearMission, missionSetup, missionTitle } from './missionProgress';
 import { MATCH_PARAMS, TRAIL, clearTrailStage, setupQuery, trailSetup, type MatchSetup } from './setup';
 import { DAYS, EDGE_INFO, isToday, KIT_INFO, loadCampaign, ROLES, missionOf, ordersFor, saveCampaign, settleDay, type Outcome } from './campaign';
@@ -314,6 +314,7 @@ export class Game implements GameActions {
       scenario = createScenario(mode, seed, difficulty, {
         opponent: setup.opponent,
         map: setup.map,
+        size: setup.size,
         veterans: veteransFor(setup.trail),
         mission: setup.mission ?? undefined,
         campaign: this.orders,
@@ -356,7 +357,7 @@ export class Game implements GameActions {
             difficulty: label,
             title: scenario.ai.personality.title,
             blurb: scenario.ai.personality.blurb,
-            map: MAPS[setup.map].name,
+            map: mapInfo(setup.map).name,
           }
         : null,
       trail: setup.trail !== null ? { stage: setup.trail, title: TRAIL[setup.trail].title, next: null } : null,
@@ -476,13 +477,14 @@ export class Game implements GameActions {
         seed: this.seed,
         opponent: this.setup.opponent,
         map: this.setup.map,
+        size: this.setup.size,
         trail: this.setup.trail,
         mission: this.setup.mission ?? null,
         campaign: this.setup.campaign,
         label: `Day ${info.day + 1} · ${formatHour(info.hour)}`,
         savedAt: Date.now(),
       },
-      save: saveSim(this.sim, this.mode, this.seed, this.difficulty, { opponent: this.setup.opponent, map: this.setup.map, mission: this.setup.mission ?? undefined, campaign: this.orders }),
+      save: saveSim(this.sim, this.mode, this.seed, this.difficulty, { opponent: this.setup.opponent, map: this.setup.map, size: this.setup.size, mission: this.setup.mission ?? undefined, campaign: this.orders }),
       view: { x: rts.target.x, z: rts.target.z, yaw: rts.yaw, dist: rts.dist, speed: this.speed },
       groups: [...this.groups],
       begin: this.pending ?? undefined,

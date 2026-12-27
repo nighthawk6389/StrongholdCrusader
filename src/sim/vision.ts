@@ -1,6 +1,6 @@
 import type { Difficulty } from './ai';
 import { TICK_SEC } from './clock';
-import { Block, Tile } from './map';
+import { Block, Tile, TOP_STEP } from './map';
 import type { Sim } from './sim';
 import { STRUCTURE_DEFS, maxHp, structureTop, upgradeMul, type Structure } from './structures';
 import { UNIT_TYPES } from './unitTypes';
@@ -82,6 +82,25 @@ const ROCK_TOP = 1.6;
 const EYE = 0.85;
 const TARGET_H = [0.7, 0.45, 0.2];
 
+// Real ground (the big maps): by day a side sees what somebody on it has a clear view of, no more.
+/** How much further than at night in the light a lookout sees by day. */
+const FAR_DAY = 2.4;
+/** Heads up: what of somebody has to show (by posture), and of a vehicle. */
+const SHOWS = [0.85, 0.6, 0.26];
+const VEHICLE_SHOWS = 1;
+/** Out of sight, a side still knows where somebody is for this long (seconds). */
+const LINGER = 0.9;
+/** How close you have to be to see somebody in tall grass: standing still, walking, running; upright, kneeling, lying. */
+const BRUSH_SIGHT = [
+  [7, 4, 2.6],
+  [10, 6.5, 4.5],
+  [15, 9, 6],
+];
+/** Looking down into it from this much higher, half as far again. */
+const BRUSH_ABOVE = 2.2;
+/** Steps a look is checked in (coarser than a bullet's). */
+const LOOK_STEP = 0.5;
+
 export interface Flare {
   x: number;
   z: number;
@@ -96,6 +115,9 @@ interface Observer {
   nv: number;
   /** Thermal cameras ignore stealth. */
   thermal?: boolean;
+  /** Height of the eyes (the big maps only), and whether they look straight down. */
+  y: number;
+  above?: boolean;
 }
 
 /** Somebody (or something) that can catch sight of special forces. */
@@ -143,6 +165,9 @@ export class Vision {
   readonly light: Float32Array;
   /** seen[team][unit] = 1 when `team` currently detects `unit`. */
   readonly seen: Uint8Array[] = [];
+  /** On real ground: how much longer `team` keeps track of a unit it has lost sight of (looks). */
+  readonly linger: Uint8Array[] = [];
+  private readonly lastEye: Int32Array[] = [];
   readonly flares: Flare[] = [];
   /** notice[team][unit]: how far `team` is toward spotting a stealthy unit (1 = seen; a little more = being tracked). */
   readonly notice: Float32Array[] = [];
@@ -165,12 +190,15 @@ export class Vision {
     for (let t = 0; t <= 8; t++) {
       this.seen.push(new Uint8Array(MAX_UNITS));
       this.notice.push(new Float32Array(MAX_UNITS));
+      this.linger.push(new Uint8Array(sim.map.relief ? MAX_UNITS : 0));
+      this.lastEye.push(new Int32Array(sim.map.relief ? MAX_UNITS : 0));
     }
   }
 
   onSpawn(i: number): void {
     if (i < 0) return;
     for (const n of this.notice) n[i] = 0;
+    if (this.sim.map.relief) for (const n of this.linger) n[i] = 0;
     this.eye[i] = -2;
     this.reveal[i] = 0;
   }
@@ -312,6 +340,7 @@ export class Vision {
     const steps = Math.ceil(Math.hypot(dx, dz) / 0.35);
     const y0 = map.heightAt(x0, z0) + h0;
     const y1 = map.heightAt(x1, z1) + h1;
+    if (map.relief) return map.clearLine(x0, y0, z0, x1, y1, z1);
     const own = Math.floor(z0) * map.width + Math.floor(x0);
     const there = Math.floor(z1) * map.width + Math.floor(x1);
     for (let k = 1; k < steps; k++) {
@@ -329,6 +358,7 @@ export class Vision {
   /** How far up whatever stands on a tile is in the way (0 = nothing there). */
   obstacle(tile: number): number {
     const { map } = this.sim;
+    if (map.relief) return map.top[tile] * TOP_STEP;
     const b = map.blocked[tile];
     if (b === Block.Terrain) return map.tiles[tile] === Tile.Water ? 0 : ROCK_TOP;
     if (b !== Block.Structure && b !== Block.Gate) return 0;
@@ -349,7 +379,13 @@ export class Vision {
       if (!map.inBounds(Math.floor(x), Math.floor(z))) return t - 0.35;
       const g = map.heightAt(x, z);
       const tile = Math.floor(z) * map.width + Math.floor(x);
-      const top = tile === own ? 0 : this.obstacle(tile);
+      let top = tile === own ? 0 : this.obstacle(tile);
+      if (map.relief) {
+        if (map.deck[tile] && t < 2.6 && map.onRoof(own, x0, y0, z0)) top = 0;
+        if ((g + 0.55 - y0) / t < steepest) return t - 0.35;
+        steepest = Math.max(steepest, (g + top - y0) / t);
+        continue;
+      }
       if (top > 0) steepest = Math.max(steepest, (g + top - y0) / t);
       // (Somebody standing there, about chest high.)
       if ((g + 0.55 - y0) / t < steepest) return t - 0.35;
@@ -431,6 +467,30 @@ export class Vision {
     return speed > 0.3 || this.sim.tied(j) ? 1 : 0;
   }
 
+  /** How far off somebody whose eyes are `h` above (x, z) sees unit j in tall grass or crops (no limit outside them). */
+  private inGrass(j: number, x: number, z: number, h: number): number {
+    const { map, units: u } = this.sim;
+    if (!map.relief || u.layer[j] === 1 || !map.inBrush(u.x[j], u.z[j])) return Infinity;
+    const t = UNIT_TYPES[u.kind[j]];
+    if (t.vehicle || t.fly) return Infinity;
+    const above = map.heightAt(x, z) + h - map.heightAt(u.x[j], u.z[j]) > BRUSH_ABOVE;
+    return BRUSH_SIGHT[this.pace(j)][u.posture[j]] * (above ? 1.5 : 1);
+  }
+
+  /** On real ground: can this lookout make out unit j where it is? `range`: how far they see in this light. */
+  private makesOut(o: Observer, j: number, range: number, y: number): boolean {
+    const u = this.sim.units;
+    const dx = Math.abs(o.x - u.x[j]);
+    const dz = Math.abs(o.z - u.z[j]);
+    if (dx > range || dz > range) return false;
+    const d = Math.hypot(dx, dz);
+    if (d > range) return false;
+    if (o.above) return o.thermal || d <= this.inGrass(j, o.x, o.z, 9);
+    const { map } = this.sim;
+    if (d > this.inGrass(j, o.x, o.z, o.y - map.heightAt(o.x, o.z))) return false;
+    return map.clearLine(o.x, o.y, o.z, u.x[j], y, u.z[j], LOOK_STEP);
+  }
+
   /** How close stealthy unit j can come to a watcher from any side, seen or not, before they're heard. */
   earshotOf(w: Watcher, j: number): number {
     if (!w.senses) return 0;
@@ -455,7 +515,8 @@ export class Vision {
     // The dark hides people; standing in a light doesn't, but somebody still has to be looking.
     const hide = 1 - (1 - this.stealthOf(j) * (moving ? 1 : 0.7)) * dark;
     const { haze } = this.sim;
-    const far = w.sight * (lit + dark * w.nv) * hide * low * (1 + (DAY_SIGHT - 1) * this.sim.cycle.daylight) * haze;
+    const far = Math.min(w.sight * (lit + dark * w.nv) * hide * low * (1 + (DAY_SIGHT - 1) * this.sim.cycle.daylight) * haze, this.inGrass(j, w.x, w.z, w.h));
+    if (far < 4 && u.posture[j] !== Posture.Stand && this.sim.map.inBrush(u.x[j], u.z[j])) return far * w.reach;
     return (w.senses ? Math.hypot(far, CLOSE[this.pace(j)] * CLOSE_LOW[u.posture[j]] * (0.5 + 0.5 * haze)) : far) * w.reach;
   }
 
@@ -530,10 +591,12 @@ export class Vision {
   private computeDetection(): void {
     const sim = this.sim;
     const u = sim.units;
+    const { map } = sim;
+    const { relief } = map;
     const daylight = sim.cycle.daylight;
     // In broad daylight lookouts see across the whole map (as in classic castle RTS);
     // the night rules fade in through dusk.
-    const dayBoost = 1 + 5 * smoothstep(0.55, 1, daylight);
+    const dayBoost = 1 + (relief ? FAR_DAY - 1 : 5) * smoothstep(0.55, 1, daylight);
 
     const teams = new Set<number>();
     for (let i = 0; i < u.count; i++) if (u.alive[i]) teams.add(u.owner[i]);
@@ -549,19 +612,21 @@ export class Vision {
       for (let i = 0; i < u.count; i++) {
         if (!u.alive[i] || u.owner[i] !== team) continue;
         const t = UNIT_TYPES[u.kind[i]];
-        observers.push({ x: u.x[i], z: u.z[i], sight: t.sight * (1 + 0.12 * Math.min(u.elev[i], 3)), nv: t.nightVision, thermal: t.thermal });
+        const y = relief ? map.heightAt(u.x[i], u.z[i]) + u.elev[i] + (t.vehicle ? 1.2 : EYE) : 0;
+        observers.push({ x: u.x[i], z: u.z[i], sight: t.sight * (1 + 0.12 * Math.min(u.elev[i], 3)), nv: t.nightVision, thermal: t.thermal, y, above: t.fly > 0 });
       }
       for (const s of sim.structures) {
         if (s.owner !== team) continue;
         const def = STRUCTURE_DEFS[s.kind];
         const cx = s.tx + s.w / 2;
         const cz = s.tz + s.h / 2;
-        if (def.sight) observers.push({ x: cx, z: cz, sight: def.sight, nv: 0.35 });
+        if (def.sight) observers.push({ x: cx, z: cz, sight: def.sight, nv: 0.35, y: relief ? map.heightAt(cx, cz) + structureTop(s.kind) + 0.5 : 0 });
         if (def.sensor && (s.powered || def.sensor.kind === 'dogs')) {
           sensors.push({ x: cx, z: cz, range: def.sensor.range, dogs: def.sensor.kind === 'dogs' });
         }
       }
 
+      const eyes = relief ? spread(observers) : observers;
       for (let j = 0; j < u.count; j++) {
         if (!u.alive[j] || u.owner[j] === team || sim.devices.hidden(j)) continue;
         const x = u.x[j];
@@ -582,7 +647,17 @@ export class Vision {
             }
           }
         }
-        if (!found && !sneaky) {
+        if (relief && !found && !sneaky) {
+          const y = map.heightAt(x, z) + u.elev[j] + (t.fly ? 0.2 : t.vehicle ? VEHICLE_SHOWS : SHOWS[u.posture[j]]);
+          const at = this.lastEye[team];
+          const sees = (o: Observer): boolean => this.makesOut(o, j, o.sight * (lit + dark * o.nv) * (o.thermal ? 1 : stealth) * dayBoost, y);
+          if (at[j] < eyes.length && sees(eyes[at[j]])) found = true;
+          for (let k = 0; k < eyes.length && !found; k++) {
+            if (!sees(eyes[k])) continue;
+            found = true;
+            at[j] = k;
+          }
+        } else if (!found && !sneaky) {
           for (const o of observers) {
             const range = o.sight * (lit + dark * o.nv) * (o.thermal ? 1 : stealth) * dayBoost;
             if (Math.abs(o.x - x) <= range && Math.abs(o.z - z) <= range && Math.hypot(o.x - x, o.z - z) <= range) {
@@ -600,6 +675,14 @@ export class Vision {
           }
         }
         if (sneaky) found = this.suspect(team, j, (watchers ??= this.watchers(team)), found);
+        else if (relief) {
+          const n = this.linger[team];
+          if (found) n[j] = Math.round(LINGER / (VISION_TICKS * TICK_SEC));
+          else if (n[j] > 0) {
+            n[j]--;
+            found = true;
+          }
+        }
         if (found) seen[j] = 1;
       }
     }
@@ -609,4 +692,15 @@ export class Vision {
 function smoothstep(e0: number, e1: number, x: number): number {
   const t = Math.min(Math.max((x - e0) / (e1 - e0), 0), 1);
   return t * t * (3 - 2 * t);
+}
+
+/** People standing together see much the same: one pair of eyes, the best, for every couple of tiles. */
+function spread(all: readonly Observer[]): Observer[] {
+  const at = new Map<number, Observer>();
+  for (const o of all) {
+    const key = (Math.floor(o.x / 2) * 512 + Math.floor(o.z / 2)) * 64 + (o.above ? 63 : Math.max(0, Math.min(62, Math.round(o.y * 1.5) + 8)));
+    const other = at.get(key);
+    if (!other || o.sight * (1 + o.nv) > other.sight * (1 + other.nv) || (o.thermal && !other.thermal)) at.set(key, o);
+  }
+  return [...at.values()];
 }

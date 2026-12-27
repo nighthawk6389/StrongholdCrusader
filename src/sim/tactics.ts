@@ -1534,7 +1534,8 @@ export class Tactics {
         const d = Math.hypot(px - x, pz - z);
         if (d > reachOut + 0.5) continue;
         const c = this.cover.from(px, pz, ex, ez);
-        const score = c * 3 - d * 0.5;
+        // Looking down on them is worth a few steps more.
+        const score = c * 3 - d * 0.5 + (map.relief ? Math.max(-0.6, Math.min(0.6, (map.heightAt(px, pz) - map.heightAt(x, z)) * 0.5)) : 0);
         if (score <= bestScore) continue;
         const tile = tz * map.width + tx;
         const reach = Math.hypot(ex - px, ez - pz);

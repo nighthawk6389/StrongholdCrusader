@@ -4,7 +4,8 @@ import { Res } from './structures';
 import { serves, type Veteran } from './service';
 import { UnitKind } from './unitTypes';
 import { AiCommander, DIFFICULTY, PERSONALITIES, isOpponentKey, type Difficulty, type OpponentKey } from './ai';
-import { MAPS, isMapKey, type MapKey } from './maps';
+import type { MapSize } from './country';
+import { MAPS, isCountryKey, isMapKey, layGround, type MapKey } from './maps';
 import { ringBlueprint, type Side } from './blueprint';
 import { createMission, isMissionKey, type CampaignOrders, type MissionKey } from './missions';
 import { campPosts, doorPosts, forwardPosts, gatePosts, manPosts } from './stations';
@@ -20,6 +21,8 @@ export type GameMode = 'sandbox' | 'hold' | 'skirmish' | 'tutorial' | 'mission';
 export interface MatchOptions {
   opponent?: OpponentKey;
   map?: MapKey;
+  /** How big (the big maps only). */
+  size?: MapSize;
   /** Soldiers who come along from the last Commander's Trail battle: they take the place of the starting riflemen. */
   veterans?: Veteran[];
   mission?: MissionKey;
@@ -126,12 +129,12 @@ function stockUp(sim: Sim, owner: number, extra = { timber: 0, concrete: 0, fund
   eco.stock[Res.Rifle] = 2;
 }
 
-/** 1v1 against an AI commander on a mirrored map. */
+/** 1v1 against an AI commander. */
 function createSkirmish(seed: number, difficulty: Difficulty, opts: MatchOptions): Scenario {
-  const playerBase = { x: 28, z: 64 };
-  const enemyBase = { x: 100, z: 64 };
-  const mapKey = isMapKey(opts.map) ? opts.map : 'basin';
-  const map = generateDesertMap(MAPS[mapKey].spec(seed, [playerBase, enemyBase]));
+  const {
+    map,
+    bases: [playerBase, enemyBase],
+  } = layGround(isMapKey(opts.map) ? opts.map : 'basin', seed, opts.size ?? 'large');
   const sim = new Sim({ map, seed, startSec: 45 });
   sim.vision.wits = { ...WITS[difficulty] };
   const personality = PERSONALITIES[isOpponentKey(opts.opponent) ? opts.opponent : 'sarge'];
@@ -211,9 +214,12 @@ export function createScenario(mode: GameMode, seed = 1337, difficulty: Difficul
     const { sim, base, foe } = createMission(isMissionKey(opts.mission) ? opts.mission : 'blackout', difficulty, opts.campaign);
     return { sim, mode, ai: null, player: PLAYER, playerBase: base, enemyBase: foe };
   }
-  const playerBase = { x: 28, z: 64 };
-  const enemyBase = { x: 100, z: 70 };
-  const map = generateDesertMap({
+  const country = isCountryKey(opts.map) ? layGround(opts.map, seed, opts.size ?? 'large') : null;
+  const [playerBase, enemyBase] = country?.bases ?? [
+    { x: 28, z: 64 },
+    { x: 100, z: 70 },
+  ];
+  const map = country?.map ?? generateDesertMap({
     width: 128,
     height: 128,
     seed,

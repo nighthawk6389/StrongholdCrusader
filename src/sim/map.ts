@@ -10,6 +10,12 @@ export const Tile = {
   Oil: 4,
   /** Ruined concrete: blocks movement and bullets (cover); quarries can salvage it. */
   Ruin: 5,
+  /** Ground too steep to climb. Counts as rock for quarries. */
+  Cliff: 6,
+  /** Dirt track or asphalt: the quickest way to walk and drive. */
+  Road: 7,
+  /** What a house or a wreck stands on. */
+  Yard: 8,
 } as const;
 export type TileType = (typeof Tile)[keyof typeof Tile];
 
@@ -30,6 +36,12 @@ export const Layer = {
   Deck: 1,
 } as const;
 
+/** How far back from the edge of a roof somebody can still shoot over it, and be seen from below. */
+export const ROOF_LEAN = 2.6;
+const ROOF_EDGE = 1.3;
+/** Nothing on any map reaches higher than this. */
+export const SKY = 14;
+
 export interface Oasis {
   x: number;
   z: number;
@@ -47,6 +59,34 @@ export interface Tree {
   /** 0 = date palm (oases), 1 = acacia (groves). */
   kind: 0 | 1;
 }
+
+/** A winding strip of water at one level. */
+export interface River {
+  pts: { x: number; z: number }[];
+  /** Half its width. */
+  r: number;
+  level: number;
+}
+
+/** Something standing on the map from the start, for drawing (its tiles say what it does to people). */
+export interface Prop {
+  kind: string;
+  /** Middle, in tiles. */
+  x: number;
+  z: number;
+  /** Quarter turns. */
+  turn: number;
+  /** 0..1, to tell copies apart. */
+  v: number;
+  /** Footprint before turning, for the kinds that come in sizes. */
+  w?: number;
+  h?: number;
+  /** Which of its neighbours it joins on to (walls). */
+  join?: number;
+}
+
+/** Heights in `GameMap.top` are kept in steps of this. */
+export const TOP_STEP = 0.05;
 
 export interface Clearing {
   x: number;
@@ -80,6 +120,21 @@ export class GameMap {
   readonly treeAt: Int32Array;
   /** Ropes hanging over the edges of walls: ways up and down for the side that put them there. */
   readonly ropes: Rope[] = [];
+  /**
+   * Real ground (the big maps): hills, walls and roofs decide who can see and shoot whom, so high ground and low
+   * walls count. On the classic maps shots and sight ignore the lie of the land.
+   */
+  relief = false;
+  /** How far up whatever stands on a tile reaches, in steps of TOP_STEP (0 = open). Only kept with `relief`. */
+  readonly top: Uint8Array;
+  /** 1 = tall grass, crops or scrub, which hide whoever is in them. */
+  readonly brush: Uint8Array;
+  /** Goes up when brush is cleared (so it's drawn again). */
+  brushVersion = 0;
+  readonly rivers: River[] = [];
+  readonly props: Prop[] = [];
+  /** Good places to look and shoot from (roofs, hilltops). */
+  readonly lookouts: { x: number; z: number; layer: number }[] = [];
   /** Incremented whenever passability changes (flow-field caches key off this). */
   version = 0;
   /** Look of the terrain (sand/rock colour shift), set by the map type. */
@@ -101,6 +156,66 @@ export class GameMap {
     this.stairs = new Uint8Array(n);
     this.structAt = new Int32Array(n);
     this.structOwner = new Uint8Array(n);
+    this.top = new Uint8Array(n);
+    this.brush = new Uint8Array(n);
+  }
+
+  /** Flatten or burn off the brush within `r` of a point. */
+  clearBrush(x: number, z: number, r: number): void {
+    let any = false;
+    for (let tz = Math.max(0, Math.floor(z - r)); tz <= Math.min(this.height - 1, Math.floor(z + r)); tz++) {
+      for (let tx = Math.max(0, Math.floor(x - r)); tx <= Math.min(this.width - 1, Math.floor(x + r)); tx++) {
+        const i = tz * this.width + tx;
+        if (!this.brush[i] || Math.hypot(tx + 0.5 - x, tz + 0.5 - z) > r) continue;
+        this.brush[i] = 0;
+        any = true;
+      }
+    }
+    if (any) this.brushVersion++;
+  }
+
+  /** Is anybody standing at (x, z) in tall grass or crops? */
+  inBrush(x: number, z: number): boolean {
+    const tx = Math.floor(x);
+    const tz = Math.floor(z);
+    return this.inBounds(tx, tz) && this.brush[tz * this.width + tx] === 1;
+  }
+
+  /**
+   * Is the straight line between two points in the air clear of the ground and everything on it? What stands on the
+   * tiles at either end doesn't count, nor, for somebody on a roof, do the few tiles of roof between them and its
+   * edge: they lean out over it, but somebody well back from the edge can't be seen from below.
+   */
+  clearLine(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, step = 0.35): boolean {
+    const { width: w, top, deck } = this;
+    const dx = x1 - x0;
+    const dz = z1 - z0;
+    const len = Math.hypot(dx, dz);
+    const steps = Math.ceil(len / step);
+    const own = Math.floor(z0) * w + Math.floor(x0);
+    const there = Math.floor(z1) * w + Math.floor(x1);
+    const roof0 = this.onRoof(own, x0, y0, z0);
+    const roof1 = this.onRoof(there, x1, y1, z1);
+    for (let k = 1; k < steps; k++) {
+      const t = k / steps;
+      const y = y0 + (y1 - y0) * t;
+      if (y > SKY) continue;
+      const x = x0 + dx * t;
+      const z = z0 + dz * t;
+      const g = this.heightAt(x, z);
+      if (y < g) return false;
+      const tile = Math.floor(z) * w + Math.floor(x);
+      const up = top[tile];
+      if (up === 0 || y >= g + up * TOP_STEP || tile === own || tile === there) continue;
+      if (deck[tile] && ((roof0 && len * t < ROOF_LEAN) || (roof1 && len * (1 - t) < ROOF_EDGE))) continue;
+      return false;
+    }
+    return true;
+  }
+
+  /** Is a point this high above a tile up on whatever roof or wall is there? */
+  onRoof(tile: number, x: number, y: number, z: number): boolean {
+    return this.deck[tile] === 1 && y >= this.heightAt(x, z) + this.deckH[tile] - 0.05;
   }
 
   /** Walkability for a unit of `team` on `layer`. */
@@ -119,7 +234,9 @@ export class GameMap {
   /** Does this tile stop bullets fired at ground level? (Rocks and structures; gates count as closed.) */
   blocksGroundFire(tx: number, tz: number): boolean {
     if (!this.inBounds(tx, tz)) return true;
-    const b = this.blocked[tz * this.width + tx];
+    const i = tz * this.width + tx;
+    if (this.relief) return this.top[i] * TOP_STEP > 0.7;
+    const b = this.blocked[i];
     return b === Block.Terrain || b === Block.Structure || b === Block.Gate;
   }
 

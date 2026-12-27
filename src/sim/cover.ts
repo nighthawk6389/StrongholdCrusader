@@ -1,5 +1,5 @@
 import { DIR_X, DIR_Z } from './flowfield';
-import { Block, Tile, type GameMap } from './map';
+import { Block, Tile, TOP_STEP, type GameMap } from './map';
 import type { Sim } from './sim';
 import { STRUCTURE_DEFS } from './structures';
 
@@ -10,6 +10,7 @@ export const BASE_REACH = 7;
 const DEAD_AHEAD = 1;
 const CORNER = 0.7;
 const TREE = 0.35;
+const BREAST_HIGH = 0.38;
 
 /** Which of the 8 neighbour directions (flow-field order: E, SE, S, SW, W, NW, N, NE) a vector points to. */
 export function octant(dx: number, dz: number): number {
@@ -50,6 +51,7 @@ export class Cover {
     const { map, solid } = this;
     const { width: w, height: h, blocked, tiles } = map;
     solid.fill(0);
+    if (map.relief) return this.rebuildRelief();
     for (let z = 0; z < h; z++) {
       for (let x = 0; x < w; x++) {
         const i = z * w + x;
@@ -62,6 +64,28 @@ export class Cover {
           const nz = z + DIR_Z[d];
           if (nx >= 0 && nz >= 0 && nx < w && nz < h) solid[nz * w + nx] |= 1 << ((d + 4) & 7);
         }
+      }
+    }
+  }
+
+  /** On real ground a bank or a low wall will do: anything that comes up to a kneeling soldier's chest. */
+  private rebuildRelief(): void {
+    const { map, solid } = this;
+    const { width: w, height: h, top } = map;
+    const mid = new Float32Array(w * h);
+    for (let z = 0; z < h; z++) for (let x = 0; x < w; x++) mid[z * w + x] = map.heightAt(x + 0.5, z + 0.5);
+    for (let z = 0; z < h; z++) {
+      for (let x = 0; x < w; x++) {
+        const i = z * w + x;
+        let s = 0;
+        for (let d = 0; d < 8; d++) {
+          const nx = x + DIR_X[d];
+          const nz = z + DIR_Z[d];
+          if (nx < 0 || nz < 0 || nx >= w || nz >= h) continue;
+          const n = nz * w + nx;
+          if (mid[n] + top[n] * TOP_STEP - mid[i] >= BREAST_HIGH) s |= 1 << d;
+        }
+        solid[i] = s;
       }
     }
   }
@@ -115,6 +139,7 @@ export class Cover {
 
   /** Can a shot fired along the ground from one point reach the other? (Same rules as soldiers' line of sight.) */
   clearShot(x0: number, z0: number, x1: number, z1: number): boolean {
+    if (this.map.relief) return this.map.clearLine(x0, this.map.heightAt(x0, z0) + 0.74, z0, x1, this.map.heightAt(x1, z1) + 0.6, z1);
     const { blocked, width: w } = this.map;
     const dx = x1 - x0;
     const dz = z1 - z0;

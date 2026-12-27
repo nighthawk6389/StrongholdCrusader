@@ -1,4 +1,5 @@
 import type { Difficulty, OpponentKey } from '../sim/ai';
+import type { MapSize } from '../sim/country';
 import type { MapKey } from '../sim/maps';
 import type { MissionKey } from '../sim/missions';
 import type { GameMode } from '../sim/scenario';
@@ -21,6 +22,7 @@ export interface SaveMeta {
   /** Skirmish opponent, map and trail stage (absent in older saves). */
   opponent?: OpponentKey;
   map?: MapKey;
+  size?: MapSize;
   trail?: number | null;
   mission?: MissionKey | null;
   campaign?: boolean;
@@ -50,6 +52,7 @@ export function metaSetup(m: SaveMeta): MatchSetup {
     seed: m.seed,
     opponent: m.opponent ?? 'sarge',
     map: m.map ?? 'basin',
+    ...(m.size ? { size: m.size } : {}),
     trail: m.trail ?? null,
     mission: m.mission ?? null,
     ...(m.campaign ? { campaign: true } : {}),
