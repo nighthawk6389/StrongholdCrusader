@@ -377,7 +377,8 @@ export class Combat {
   private bang(shooter: number, owner: number, x: number, z: number): void {
     const { sim } = this;
     const silenced = shooter >= 0 && UNIT_TYPES[sim.units.kind[shooter]].silenced;
-    if (shooter >= 0 && !silenced) sim.vision.reveal[shooter] = NOISE_SEC;
+    // (Heavy guns going off at the same moment cover it.)
+    if (shooter >= 0 && !silenced && sim.tick >= sim.awareness.din) sim.vision.reveal[shooter] = NOISE_SEC;
     sim.awareness.shot(shooter, owner, x, z, silenced);
   }
 

@@ -46,9 +46,17 @@ describe('briefings', () => {
     expect([count(storm, 'alarm'), count(storm, 'camera'), count(storm, 'tunnel'), count(storm, 'breaker'), count(storm, 'away')]).toEqual([3, 4, 2, 1, 1]);
     const convoy = open('convoy').map();
     expect([count(convoy, 'rock'), convoy.routes.length]).toEqual([1, 2]);
-    // The telephone box is the objective, so it's marked as that and nothing else.
-    const long = open('longshot', 'normal', 20).map();
-    expect([count(long, 'goal'), count(long, 'phone')]).toEqual([1, 0]);
+    // Somewhere to shoot from first; the telephone box is known about, and becomes the objective once that's done.
+    const hill = open('longshot', 'normal', 20);
+    const long = hill.map();
+    expect([count(long, 'perch'), count(long, 'goal'), count(long, 'phone')]).toEqual([3, 0, 1]);
+    const { units: u, mission: m } = hill.sim;
+    const [, hut] = m!.places;
+    [u.x[m!.vars.shot], u.z[m!.vars.shot], u.layer[m!.vars.shot], u.elev[m!.vars.shot]] = [hut.x, hut.z, 1, 1.55];
+    for (let t = 0; t < 60; t++) hill.sim.step();
+    expect(m!.stage).toBe(1);
+    const next = hill.map();
+    expect([count(next, 'goal'), count(next, 'phone')]).toEqual([1, 0]);
     const relief = open('relief').map();
     expect(relief.routes.map((r) => r.kind)).toEqual(['attack']);
   });

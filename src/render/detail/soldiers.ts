@@ -27,7 +27,7 @@ const HALF_RATE = 48;
 /** What each kind wears over the common model. */
 const GEAR: Record<number, string | null> = {
   [UnitKind.Rifleman]: null,
-  [UnitKind.Commander]: null,
+  [UnitKind.Commander]: 'gear6',
   [UnitKind.Civilian]: null,
   [UnitKind.Gunner]: 'gear1',
   [UnitKind.Marksman]: 'gear2',
@@ -129,7 +129,7 @@ export class CloseSoldiers {
     models: Map<string, THREE.BufferGeometry>,
     private view: LodView,
   ) {
-    this.crowd = new Crowd(models, [...PEOPLE, 'gear1', 'gear2', 'gear3', 'gear4', 'gear5']);
+    this.crowd = new Crowd(models, [...PEOPLE, 'gear1', 'gear2', 'gear3', 'gear4', 'gear5', 'gear6']);
   }
 
   /** The recordings have arrived: everyone moves by them from now on. */

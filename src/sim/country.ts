@@ -222,7 +222,7 @@ export function layCountry(key: CountryKey, seed: number, size: MapSize): Countr
   for (const s of c.sites) build(c, s);
   L.parapets();
   roads.forEach((r, k) => roadside(c, r, k));
-  scatter(c, recipe);
+  scatter(L, recipe);
   L.finish(c.bases[0], [c.bases[1], ...homes.flat(), ...c.sites]);
   L.map.tint = recipe.tint;
   L.map.paved = recipe.paved;
@@ -517,7 +517,7 @@ function some(L: Land, s: Site, n: number, f: (x: number, z: number) => boolean,
 }
 
 /** A house with its near corner here, steps up to the roof if there's room for them. */
-function home(L: Land, tx: number, tz: number, size: number, turn: number, floors: number, climb: number, margin = 1): boolean {
+export function home(L: Land, tx: number, tz: number, size: number, turn: number, floors: number, climb: number, margin = 1): boolean {
   const [a, b] = HOUSES[size];
   const [w, h] = turn & 1 ? [b, a] : [a, b];
   if (!L.open(tx - margin, tz - margin, w + margin * 2, h + margin * 2, 0.7)) return false;
@@ -656,6 +656,20 @@ function hamlet(c: Ctx, s: Site): void {
   some(L, s, 5, (x, z) => L.isFree(x, z) && (L.tree(x, z, 0), true));
 }
 
+/** One field: standing crops with paths between the rows (`upright`: running north to south), fruit trees, or stubble. */
+export function field(L: Land, x0: number, z0: number, w: number, h: number, kind: 'crop' | 'orchard' | 'cut', upright: boolean): void {
+  for (let z = z0; z < z0 + h; z++) {
+    for (let x = x0; x < x0 + w; x++) {
+      L.paint(x, z, Tile.Fertile, true);
+      const line = upright ? x - x0 : z - z0;
+      if (kind === 'crop' && line % 5 !== 4) L.grass(x, z);
+      else if (kind === 'orchard' && (x - x0) % 3 === 1 && (z - z0) % 3 === 1) L.tree(x, z, 1);
+      else if (kind === 'cut' && L.chance(0.07)) L.bit('hay', x, z);
+      else if (kind === 'orchard' && L.chance(0.2)) L.grass(x, z);
+    }
+  }
+}
+
 /** Fields in strips, a house and a barn. */
 function farm(c: Ctx, s: Site): void {
   const { L } = c;
@@ -665,17 +679,7 @@ function farm(c: Ctx, s: Site): void {
   some(L, s, 8, (x0, z0) => {
     const [w, h] = [L.whole(8, 14), L.whole(6, 11)];
     if (!L.open(x0, z0, w, h, 0.6)) return false;
-    const kind = L.pick(['crop', 'crop', 'orchard', 'cut', 'crop']);
-    for (let z = z0; z < z0 + h; z++) {
-      for (let x = x0; x < x0 + w; x++) {
-        L.paint(x, z, Tile.Fertile, true);
-        const line = rows ? x - x0 : z - z0;
-        if (kind === 'crop' && line % 5 !== 4) L.grass(x, z);
-        else if (kind === 'orchard' && (x - x0) % 3 === 1 && (z - z0) % 3 === 1) L.tree(x, z, 1);
-        else if (kind === 'cut' && L.chance(0.07)) L.bit('hay', x, z);
-        else if (kind === 'orchard' && L.chance(0.2)) L.grass(x, z);
-      }
-    }
+    field(L, x0, z0, w, h, L.pick(['crop', 'crop', 'orchard', 'cut', 'crop']), rows);
     // A wall along two sides of it, here and there fallen down.
     if (L.chance(0.75)) {
       L.line('mud', x0 - 1, z0 - 1, x0 + w, z0 - 1, 0.2);
@@ -976,8 +980,8 @@ function roadside(c: Ctx, line: Spot[], k: number): void {
 }
 
 /** Rock, scrub, trees and old walls over whatever is still empty. */
-function scatter(c: Ctx, recipe: Recipe): void {
-  const { L, W } = c;
+export function scatter(L: Land, recipe: Pick<Recipe, 'brush' | 'rocks' | 'trees'>): void {
+  const W = L.w;
   const area = (W * W) / 1000;
   const seed = L.seed;
   // Stony stretches and open ones, rather than the same everywhere.

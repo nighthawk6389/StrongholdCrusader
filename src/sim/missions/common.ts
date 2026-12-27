@@ -1,5 +1,5 @@
 import { ringBlueprint, type Side } from '../blueprint';
-import type { DesertMapSpec } from '../map';
+import type { DesertMapSpec, GameMap } from '../map';
 import type { Sim } from '../sim';
 import type { Structure, StructureKind } from '../structures';
 import type { Mission } from './mission';
@@ -37,7 +37,8 @@ export interface MissionScript {
   /** The ground, where you start, and where they are. */
   base: Point;
   foe: Point;
-  map(seed: number): DesertMapSpec;
+  /** (Laid out by hand on real ground, or in the old way from a list.) */
+  map(seed: number): DesertMapSpec | GameMap;
   /** Lay out bases and troops (once, when the mission is created). */
   setUp(m: Mission, sim: Sim): void;
   update(m: Mission, sim: Sim): void;

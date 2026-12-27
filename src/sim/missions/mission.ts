@@ -45,6 +45,8 @@ export interface MissionStatus {
   /** Something worth timing: the wind, the guns. `good`: now is the moment. */
   note: { text: string; good: boolean } | null;
   marker: Point | null;
+  /** Other places that would do (somewhere to shoot from). */
+  places: Point[];
   bonus: { text: string; state: BonusState }[];
 }
 
@@ -67,6 +69,7 @@ export class Mission implements Controller {
   /** Named groups of units still alive. */
   groups: Record<string, number[]> = {};
   marker: Point | null = null;
+  places: Point[] = [];
   note: MissionStatus['note'] = null;
   timer: number | null = null;
   /** Something learnt on the way that belongs with the instructions. */
@@ -155,6 +158,7 @@ export class Mission implements Controller {
       mood: this.alarm ? 'alarm' : this.mood,
       note: this.note ?? this.shiftNote(sim),
       marker: this.marker,
+      places: this.places,
       bonus: this.info.bonus.map((text, i) => ({ text, state: this.bonus[i] })),
     };
   }

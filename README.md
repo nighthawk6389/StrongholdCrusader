@@ -47,11 +47,14 @@ world (high quality only). `?scale=1` turns off the adaptive resolution. `?seed=
   what to watch for, and a map with everything known (tap the mission's name or press **M** to read it again). Every new
   stage is a checkpoint: lose, and you can start again from there. Their guards have lives of their own: they smoke,
   talk, nod off at night and change shifts at the whistle. Watch them for a while, and move when they aren't looking.
+  Who is the colonel, and which camp holds the officer, is different every time you start.
   - **Blackout**: over the wall by rope at night, kill the power, then lead the assault through the dark.
   - **Hold for Relief**: dig in, man the gun tower while three attacks break on your wall, then go for their guns.
   - **Homecoming**: find a captured officer by drone, break the lock on foot, and cover the way home from above.
-  - **The Long Shot**: three men dressed as one colonel. Tap the telephone line to learn which, then shoot while their
-    own battery drowns it out.
+  - **The Long Shot**: three men dressed as one colonel. Find a roof to shoot from (three good ones, or any other with a
+    view), creep round behind the camp to learn which man is real, take one shot while their own battery drowns it out, and
+    get away before the search party finds you. The first mission on the same kind of ground as the big maps: a village,
+    a river bed, crops, a bluff.
   - **Turncoat Guns**: free eight prisoners inside a fort, turn its gun towers round and hold it until morning.
   - **Eye of the Storm**: cross open desert by day between gusts of sand, blind the cameras, blow up a radar.
   - **Dead Man's Road**: a convoy and two passes. Bring the rock down on one, mine the other.

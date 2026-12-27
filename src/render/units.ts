@@ -22,7 +22,7 @@ function soldierParts(): { team: THREE.BufferGeometry; gear: THREE.BufferGeometr
   ]);
   const head = (): THREE.BufferGeometry => box(0.18, 0.18, 0.18, 0, 0.94, 0, COLORS.skin);
   const band = (): THREE.BufferGeometry => box(0.2, 0.05, 0.02, 0, 0.97, 0.1, 0x1c1c1c);
-  // One gear set per soldier type: [rifleman/commander, machine gunner, marksman, engineer]
+  // One gear set per soldier type (see GEAR_VARIANT).
   const gear = [
     merge([head(), box(0.26, 0.28, 0.12, 0, 0.68, -0.17, COLORS.pack), box(0.05, 0.07, 0.62, 0.08, 0.76, 0.32, COLORS.rifle), band()]),
     merge([
@@ -65,6 +65,15 @@ function soldierParts(): { team: THREE.BufferGeometry; gear: THREE.BufferGeometr
       box(0.13, 0.13, 0.12, 0.15, 0.95, 0.5, 0x2a2a28),
       box(0.07, 0.07, 0.5, -0.06, 0.78, -0.26, 0x6a5a3a),
       band(),
+    ]),
+    // Commander: a rifleman's kit and an officer's cap.
+    merge([
+      head(),
+      box(0.26, 0.28, 0.12, 0, 0.68, -0.17, COLORS.pack),
+      box(0.05, 0.07, 0.62, 0.08, 0.76, 0.32, COLORS.rifle),
+      box(0.28, 0.05, 0.29, 0, 1.075, 0.01, 0x5c211b),
+      box(0.38, 0.07, 0.38, 0, 1.13, 0.01, 0xd3bf8c),
+      box(0.22, 0.02, 0.1, 0, 1.045, 0.18, 0x17171a),
     ]),
   ];
   const leg = merge([
@@ -215,7 +224,7 @@ function civilianParts(): { shirt: THREE.BufferGeometry; heads: THREE.BufferGeom
 /** Which gear mesh each unit kind wears. */
 const GEAR_VARIANT: Record<number, number> = {
   [UnitKind.Rifleman]: 0,
-  [UnitKind.Commander]: 0,
+  [UnitKind.Commander]: 6,
   [UnitKind.Gunner]: 1,
   [UnitKind.Marksman]: 2,
   [UnitKind.Engineer]: 3,
@@ -299,8 +308,7 @@ export class UnitRenderer {
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
     const cap = MAX_UNITS;
     this.team = new THREE.InstancedMesh(parts.team, mat, cap);
-    // (The commander shares the rifleman's plain gear; the shaped models give him his own.)
-    this.gear = [...parts.gear, parts.gear[0]].map((g) => new THREE.InstancedMesh(g, mat, cap));
+    this.gear = parts.gear.map((g) => new THREE.InstancedMesh(g, mat, cap));
     this.legL = new THREE.InstancedMesh(parts.leg, mat, cap);
     this.legR = new THREE.InstancedMesh(parts.leg, mat, cap);
     for (const im of [this.team, ...this.gear, this.legL, this.legR]) {
@@ -605,7 +613,7 @@ export class UnitRenderer {
         }
       } else if (body) {
         this.team.setMatrixAt(n, this.trunk);
-        const g = isCmd && this.shaped ? 6 : (GEAR_VARIANT[kind] ?? 0);
+        const g = GEAR_VARIANT[kind] ?? 0;
         this.gear[g].setMatrixAt(gearN[g]++, this.trunk);
         this.team.setColorAt(n, this.col.setHex(isCmd ? COMMANDER_TINT[owner] : TEAM_COLORS[owner] ?? 0xffffff));
         if (kind === UnitKind.Operator) this.col.multiplyScalar(0.45), this.team.setColorAt(n, this.col);

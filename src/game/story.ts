@@ -100,7 +100,7 @@ export function scene(c: Campaign): Scene {
         ...mourn,
         control('The fortress is ours. Haldric was not in it. He left the night before, with two men dressed as himself.'),
         control(has('papers') ? "They ran so fast that they left their papers. One is a bill from the colonel's driver, unpaid. We paid it. There will be no car." : 'They burned every paper in the building before we got to it. All we know is where he went.'),
-        vale('He is in a camp behind their guns. There is an old tower to the west of it with a good view. I need two people, and one shot.'),
+        vale('He is in a camp in front of their guns. There is a village on the rise to the west of it, with nobody left in it. I need two people, a good roof, and one shot.'),
         squad('At which of the three?'),
         vale('That is what the telephone is for.'),
       ],

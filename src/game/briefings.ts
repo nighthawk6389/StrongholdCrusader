@@ -112,15 +112,18 @@ export const BRIEFINGS: Record<MissionKey, BriefingText> = {
   },
   longshot: {
     situation:
-      'A colonel is in that camp tonight, with two doubles in the same cap. Shoot the wrong man and he is gone. So an operator taps their telephone line behind the camp to learn which is which, and a marksman on the old tower does the rest while their own guns drown it out.',
-    have: ['One operator, on the ground by the old tower', 'One marksman, already up on it. Switch between them whenever you like'],
+      'A colonel is in that camp tonight, with two doubles in the same cap. Shoot the wrong man and he is gone. The marksman finds somewhere with a view: the village west of the camp is empty, there is a hut on the bluff to the north, and a water tank in the fields to the south. The operator taps the telephone line behind the camp to learn which man is which. Then one shot, while their own guns drown it out.',
+    have: ['One marksman and one operator, in the ruins west of the village. Switch between them whenever you like', 'Three good places to shoot from. Any other roof with a view will do as well'],
     watch: [
+      'One of theirs is on the best roof in the village, and a pair walks up and down the road below it',
       'Two alarm boxes, and a camera that faces east from the back of the camp',
-      'A pair walks along the back, close to the telephone box, another along the south side',
+      'A pair walks along the back, close to the telephone box, another along the south side, and one looks into the river bed in the north',
       'If the alarm goes up, or a double dies, the colonel runs for the car on the east side',
+      'After the shot they send men to look for you, sooner if they heard it',
     ],
     tips: [
-      'Go wide round the south of the camp with the operator, and tap the line while the pair walks away',
+      'The tall house is closest, but you have to deal with the man on it. The hut and the tank cost nothing but distance',
+      'Two hidden ways round for the operator: the dry river bed in the north, the ditch and the crops in the south. Go slowly in long grass and crouch near people',
       'The call tells you how many men the real one has at his side. Count them through the scope',
       'Their howitzers fire about every seventeen seconds. Shoot then, and nobody hears it',
     ],
@@ -147,7 +150,7 @@ export const BRIEFINGS: Record<MissionKey, BriefingText> = {
 
 // ------------------------------------------------------------------ the map
 
-export type MarkKind = 'you' | 'goal' | 'away' | 'alarm' | 'breaker' | 'tunnel' | 'camera' | 'gun' | 'fuel' | 'rock' | 'phone' | 'maybe' | 'force';
+export type MarkKind = 'you' | 'goal' | 'away' | 'alarm' | 'breaker' | 'tunnel' | 'camera' | 'gun' | 'fuel' | 'rock' | 'phone' | 'maybe' | 'force' | 'perch';
 
 export interface Mark {
   kind: MarkKind;
@@ -186,6 +189,7 @@ export const MARKS: Record<MarkKind, { letter: string; name: string }> = {
   phone: { letter: 'L', name: 'Telephone line' },
   maybe: { letter: '?', name: 'Could be here' },
   force: { letter: '▲', name: 'More of yours, later' },
+  perch: { letter: 'S', name: 'Good place to shoot from' },
 };
 
 export const ROUTE_NAMES: Record<Route['kind'], string> = { rounds: 'Pairs on their rounds', road: 'Their road', attack: 'Where they attack from' };
@@ -208,7 +212,7 @@ const EXTRA: Record<MissionKey, { marks?: (Mark & { until?: number })[]; routes?
       { kind: 'road', points: [{ x: 108, z: 65 }, { x: 88, z: 66 }, { x: 80, z: 90 }, { x: 66, z: 91.5 }, { x: 52, z: 88 }, { x: 28, z: 72 }, { x: 12, z: 66 }] },
     ],
   },
-  longshot: { marks: [{ kind: 'away', x: 26, z: 88 }] },
+  longshot: { marks: [{ kind: 'away', x: 15, z: 108 }] },
   turncoat: {
     routes: [
       { kind: 'attack', points: [{ x: 55, z: 60 }, { x: 72, z: 60 }] },
@@ -256,11 +260,12 @@ export function briefingMap(sim: Sim, key: MissionKey, difficulty: string, playe
   }
   for (const x of EXTRA[key].marks ?? []) if (x.until === undefined || stage < x.until) add(x.kind, x.x, x.z);
   if (guessing) for (const c of m.sites) add('maybe', c.x, c.z);
-  else if (key === 'longshot' && stage < 2) {
+  else if (key === 'longshot' && stage < 3) {
     for (const i of m.group('officers')) add('maybe', u.x[i], u.z[i]);
   }
+  for (const p of m.places) add('perch', p.x, p.z);
   const target = m.status(sim).marker;
-  if (target && !guessing && !(key === 'convoy' && stage === 0) && !marks.some((o) => o.kind === 'away' && Math.hypot(o.x - target.x, o.z - target.z) < 3)) {
+  if (target && !guessing && !(key === 'convoy' && stage === 0) && !marks.some((o) => (o.kind === 'away' || o.kind === 'perch') && Math.hypot(o.x - target.x, o.z - target.z) < 3)) {
     marks.push({ kind: key === 'homecoming' && stage === 2 ? 'away' : 'goal', x: target.x, z: target.z });
   } else if (!target && m.stage < 0) for (const g of goals(sim, key)) add('goal', g.x, g.z);
 
@@ -299,7 +304,7 @@ export function briefingMap(sim: Sim, key: MissionKey, difficulty: string, playe
 
 /** What it's about, before the mission has said so itself (it hasn't begun yet). */
 function goals(sim: Sim, key: MissionKey): { x: number; z: number }[] {
-  const kind = { blackout: 'generator', storm: 'radar', longshot: 'junction', turncoat: 'cell', relief: 'hq', homecoming: null, convoy: null }[key];
+  const kind = { blackout: 'generator', storm: 'radar', longshot: null, turncoat: 'cell', relief: 'hq', homecoming: null, convoy: null }[key];
   const s = kind && sim.structures.find((o) => o.kind === kind && (key === 'relief' || o.owner === ENEMY));
   return s ? [{ x: s.tx + s.w / 2, z: s.tz + s.h / 2 }] : [];
 }

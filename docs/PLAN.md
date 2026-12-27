@@ -684,7 +684,14 @@ docs/
     exactly as before. Saves keep the seed, not the ground. Drawing: `props.ts` and `detail/scenery.ts` (models), `brush.ts`,
     `sight.ts` (what your side can see, as a texture every material reads), rivers in `terrain.ts` and `detail/oasis.ts`.
     The menu lays the chosen map out in a worker (`mapPreview.ts`, `MapPicker.tsx`). The campaign and the missions stay on
-    their own hand-made ground for now.
+    their own hand-made ground, apart from the first of the next item.
+23. **Missions on real ground**, one at a time. Done: **The Long Shot** (`src/sim/missions/longshotGround.ts`, laid by hand
+    with the tools in `land.ts` and `field`/`home`/`scatter` from `country.ts`). A script's `map()` may now return a finished
+    `GameMap` instead of a recipe. Also for all missions: chance (`MatchOptions.luck`, kept in the save) decides anew each
+    time one is started. Before, the seed was fixed, so the colonel was always the same man and the captured officer always
+    in the same camp. `sim.vision.glass` lets a marksman make people out on lit ground as far as the rifle reaches; a shot
+    under cover of the guns no longer gives the shooter away; officers wear caps. Next, if this one is liked: Blackout,
+    Eye of the Storm and Turncoat Guns gain most from it, then Homecoming, Dead Man's Road and Hold for Relief.
 
 ---
 

@@ -211,6 +211,8 @@ export class Vision {
 
   /** Ordinary soldiers who are keeping their heads down for now: hidden by the same rules as special forces. */
   readonly quiet = new Set<number>();
+  /** Marksmen with time to look through the scope: they make out people on lit ground as far off as they can shoot. */
+  readonly glass = new Set<number>();
 
   /** Does unit i play by the rules for special forces (seen only by somebody who has them in view)? */
   sneaks(i: number): boolean {
@@ -346,7 +348,14 @@ export class Vision {
       if (!u.alive[i] || u.owner[i] !== team) continue;
       const t = UNIT_TYPES[u.kind[i]];
       const y = relief ? map.heightAt(u.x[i], u.z[i]) + u.elev[i] + (t.vehicle ? 1.2 : EYE) : 0;
-      out.push({ x: u.x[i], z: u.z[i], sight: t.sight * (1 + 0.12 * Math.min(u.elev[i], 3)), nv: t.nightVision, thermal: t.thermal, y, above: t.fly > 0 });
+      let sight = t.sight * (1 + 0.12 * Math.min(u.elev[i], 3));
+      let nv = t.nightVision;
+      if (this.glass.has(i) && t.range > sight) {
+        // (No further than before into the dark.)
+        nv *= sight / t.range;
+        sight = t.range;
+      }
+      out.push({ x: u.x[i], z: u.z[i], sight, nv, thermal: t.thermal, y, above: t.fly > 0 });
     }
     for (const s of sim.structures) {
       const def = STRUCTURE_DEFS[s.kind];

@@ -11,8 +11,8 @@ import { UNIT_TYPES, UnitKind } from '../src/sim/unitTypes';
 const PLAYER = 1;
 const ENEMY = 2;
 
-function play(key: MissionKey, difficulty: 'easy' | 'normal' | 'hard' = 'normal'): { sim: Sim; m: Mission; log: SimEvent[]; run: (sec: number) => void } {
-  const { sim } = createScenario('mission', 1, difficulty, { mission: key });
+function play(key: MissionKey, difficulty: 'easy' | 'normal' | 'hard' = 'normal', luck = 0): { sim: Sim; m: Mission; log: SimEvent[]; run: (sec: number) => void } {
+  const { sim } = createScenario('mission', 1, difficulty, { mission: key, luck });
   const log: SimEvent[] = [];
   const run = (sec: number): void => {
     for (let t = 0; t < sec * 20 && !sim.result; t++) {
@@ -55,6 +55,15 @@ describe('missions', () => {
       expect(sim.result).toBeNull();
       if (key === 'blackout' || key === 'homecoming' || key === 'longshot' || key === 'turncoat') expect(sim.cycle.daylight).toBeLessThan(0.05);
     }
+  });
+
+  it('Homecoming: which camp the hostages are in changes from one game to the next', () => {
+    const where = [1, 2, 3, 4, 5, 6].map((luck) => {
+      const { sim } = createScenario('mission', 1, 'normal', { mission: 'homecoming', luck });
+      expect(sim.structures.filter((s) => s.kind === 'cell')).toHaveLength(1);
+      return sim.mission!.vars.site;
+    });
+    expect(new Set(where).size).toBe(3);
   });
 
   it('stay dark however long they take', () => {
@@ -404,38 +413,108 @@ describe('missions', () => {
 
   describe('The Long Shot', () => {
     const colonelOf = (m: Mission): number => m.vars.colonel;
+    const lucky = (luck: number): Sim => createScenario('mission', 1, 'normal', { mission: 'longshot', luck }).sim;
+    /** Put the marksman up in one of the good places, and give them time to settle. */
+    const perch = (sim: Sim, at: { x: number; z: number }): void => {
+      const u = sim.units;
+      const shot = sim.mission!.vars.shot;
+      u.x[shot] = u.px[shot] = at.x;
+      u.z[shot] = u.pz[shot] = at.z;
+      u.layer[shot] = u.goalLayer[shot] = 1;
+      u.elev[shot] = sim.map.deckH[sim.map.idx(Math.floor(at.x), Math.floor(at.z))];
+      for (let t = 0; t < 60; t++) sim.step();
+    };
+    /** Aim at somebody through the scope and pull the trigger once. */
+    const shoot = (sim: Sim, target: number): void => {
+      const u = sim.units;
+      const shot = sim.mission!.vars.shot;
+      const dx = u.x[target] - u.x[shot];
+      const dz = u.z[target] - u.z[shot];
+      const feet = (i: number): number => sim.map.heightAt(u.x[i], u.z[i]) + u.elev[i];
+      const pitch = Math.atan2(feet(target) + 0.7 - feet(shot) - 0.8, Math.hypot(dx, dz));
+      sim.enqueue({ type: 'control', owner: PLAYER, id: shot, mx: 0, mz: 0, yaw: Math.atan2(dx, dz), pitch, aim: true, fire: true, single: true });
+      sim.step();
+    };
 
-    it('tapping the line says which one, and a shot under the guns goes unheard', () => {
+    it('three places to shoot from: each can be walked up to, and shows at least two of the three officers', () => {
+      const start = lucky(1);
+      for (const p of start.mission!.places) {
+        const sim = lucky(1);
+        const m = sim.mission!;
+        const u = sim.units;
+        for (let t = 0; t < 20; t++) sim.step();
+        const shot = m.vars.shot;
+        kill(sim, m.group('guards').filter((g) => u.x[g] < 90));
+        sim.enqueue({ type: 'move', owner: PLAYER, ids: [shot], x: p.x, z: p.z, layer: 1 });
+        for (let t = 0; t < 1200 && m.stage === 0; t++) sim.step();
+        expect(m.stage).toBe(1);
+        expect(u.layer[shot]).toBe(1);
+        expect(Math.hypot(u.x[shot] - p.x, u.z[shot] - p.z)).toBeLessThan(1.5);
+        for (let t = 0; t < 20; t++) sim.step();
+        const seen = m.group('officers').filter((o) => sim.vision.seen[PLAYER][o]);
+        expect(seen.length).toBeGreaterThanOrEqual(2);
+      }
+      expect(start.mission!.places).toHaveLength(3);
+    });
+
+    it('both ways round for the operator are open on foot', () => {
+      for (const way of [[[60, 63], [90, 64], [118, 61]], [[62, 98], [96, 97], [125, 97], [132, 77]]]) {
+        const sim = lucky(1);
+        const m = sim.mission!;
+        const u = sim.units;
+        for (let t = 0; t < 20; t++) sim.step();
+        const op = m.group('pair').find((i) => i !== m.vars.shot)!;
+        kill(sim, m.group('guards'));
+        m.alarm = false;
+        for (const [x, z] of way) {
+          sim.enqueue({ type: 'move', owner: PLAYER, ids: [op], x, z });
+          for (let t = 0; t < 900 && Math.hypot(u.x[op] - x, u.z[op] - z) > 1.2; t++) sim.step();
+          expect(Math.hypot(u.x[op] - x, u.z[op] - z)).toBeLessThan(1.3);
+        }
+      }
+    });
+
+    it('who the colonel is changes from one game to the next, and not when you go back a stage', () => {
+      const which = (sim: Sim): number => sim.mission!.group('officers').indexOf(colonelOf(sim.mission!));
+      expect(new Set([1, 2, 3, 4, 5, 6, 7, 8].map((n) => which(lucky(n)))).size).toBe(3);
+      const sim = lucky(2);
+      const again = loadSim(JSON.parse(JSON.stringify(saveSim(sim, 'mission', 1, 'normal', { mission: 'longshot', luck: 2 })))).sim;
+      expect(which(again)).toBe(which(sim));
+      expect(again.structures.map((s) => s.id)).toEqual(sim.structures.map((s) => s.id));
+    });
+
+    it('tapping the line says which one, and one shot under the guns does it without being heard', () => {
       const { sim, m, run } = play('longshot');
       run(1);
       const u = sim.units;
       const [shot, op] = m.group('pair');
       expect(u.kind[shot]).toBe(UnitKind.Marksman);
-      expect(u.layer[shot]).toBe(1);
       // Exactly one of the three has as many men with him as the message says.
       const near = (o: number): number => m.group('guards').filter((g) => u.leader[g] === o || (u.leader[g] < 0 && Math.hypot(u.x[g] - u.x[o], u.z[g] - u.z[o]) < 1.8)).length;
       expect(m.group('officers').map(near).sort()).toEqual([0, 1, 2]);
       expect(near(colonelOf(m))).toBe(m.vars.men);
+      perch(sim, m.places[1]);
+      expect(m.stage).toBe(1);
       // Once the man on that side has turned his back.
       const box = sim.structures.find((s) => s.kind === 'junction')!;
-      const beat = m.group('guards').find((g) => Math.abs(u.x[g] - 98) < 1)!;
-      for (let k = 0; k < 400 && !(u.z[beat] > box.tz + 5 && u.vz[beat] > 1); k++) run(0.05);
+      const beat = m.group('guards').find((g) => Math.abs(u.x[g] - 120) < 1 && u.z[g] < 92)!;
+      for (let k = 0; k < 800 && !(u.z[beat] > box.tz + 5 && u.vz[beat] > 1); k++) run(0.05);
       beside(sim, op, box);
       hands(sim, op, run);
       run(0.5);
-      expect(m.stage).toBe(1);
+      expect(m.stage).toBe(2);
       expect(m.alarm).toBe(false);
       expect(m.status(sim).text).toContain(['nobody', 'one man', 'two men'][m.vars.men]);
       // Wait for the battery.
       for (let k = 0; k < 400 && !m.status(sim).note?.good; k++) run(0.05);
       expect(m.status(sim).note?.good).toBe(true);
-      sim.awareness.shot(shot, PLAYER, u.x[shot], u.z[shot], false);
       run(0.5);
-      const heard = m.group('guards').filter((i) => sim.awareness.level[i] === 2).length;
-      expect(heard).toBe(0);
-      sim.combat.damageUnit(colonelOf(m), 1e6, shot, true);
+      shoot(sim, colonelOf(m));
       run(0.2);
-      expect(m.stage).toBe(2);
+      expect(u.alive[colonelOf(m)]).toBe(0);
+      expect(sim.vision.reveal[shot]).toBe(0);
+      expect(m.vars.heard).toBeUndefined();
+      expect(m.stage).toBe(3);
       expect(m.stars & 1).toBe(1);
       const at = m.status(sim).marker!;
       for (const i of m.group('pair')) {
@@ -445,6 +524,40 @@ describe('missions', () => {
       }
       run(0.5);
       expect(sim.result?.result).toBe('victory');
+      expect(m.stars).toBe(7);
+    });
+
+    it('a shot they hear brings a search party sooner, and it comes to where you fired from', () => {
+      const came = (loud: boolean): { at: number; near: number } => {
+        const sim = lucky(3);
+        const m = sim.mission!;
+        const u = sim.units;
+        for (let t = 0; t < 20; t++) sim.step();
+        const [spot] = m.places.slice(1);
+        perch(sim, spot);
+        for (let k = 0; k < 900 && sim.tick < sim.awareness.din === loud; k++) sim.step();
+        for (let t = 0; t < 10; t++) sim.step();
+        shoot(sim, colonelOf(m));
+        for (let t = 0; t < 4; t++) sim.step();
+        expect(m.stage).toBe(3);
+        const from = sim.tick;
+        // (Nobody left there to find.)
+        for (const i of m.group('pair')) [u.x[i], u.z[i], u.layer[i], u.elev[i]] = [15, 60, 0, 0];
+        let at = 0;
+        let near = 99;
+        for (let t = 0; t < 2400 && !sim.result; t++) {
+          sim.step();
+          const men = m.group('hunters');
+          if (men.length && !at) at = (sim.tick - from) / 20;
+          for (const i of men) near = Math.min(near, Math.hypot(u.x[i] - m.vars.fromX, u.z[i] - m.vars.fromZ));
+        }
+        return { at, near };
+      };
+      const heard = came(true);
+      const unheard = came(false);
+      expect(heard.at).toBeLessThan(12);
+      expect(unheard.at).toBeGreaterThan(30);
+      expect(Math.max(heard.near, unheard.near)).toBeLessThan(6);
     });
 
     it('the wrong man down, and the colonel runs for his car and is gone', () => {
@@ -465,7 +578,31 @@ describe('missions', () => {
       expect(m.vars.inCar).toBe(1);
       kill(sim, m.group('car'));
       run(0.2);
-      expect(m.stage).toBe(2);
+      expect(m.stage).toBe(3);
+    });
+
+    it('does not move on (or make a place to start again from) while they are after somebody', () => {
+      // Right beside the man on the tall house's roof.
+      const sim = lucky(1);
+      const m = sim.mission!;
+      for (let t = 0; t < 20; t++) sim.step();
+      perch(sim, m.places[0]);
+      expect(m.mood).not.toBe('quiet');
+      expect(m.stage).toBe(0);
+    });
+
+    it('goes on without the marksman, and without the operator', () => {
+      for (const left of ['shot', 'op'] as const) {
+        const { sim, m, run } = play('longshot');
+        run(1);
+        kill(sim, m.group('pair').filter((i) => (i === m.vars.shot) === (left === 'op')));
+        run(2);
+        expect(sim.result).toBeNull();
+        expect(m.stage).toBe(left === 'op' ? 1 : 0);
+        if (left === 'shot') perch(sim, m.places[1]);
+        run(1);
+        expect(m.stage).toBe(left === 'op' ? 1 : 2);
+      }
     });
   });
 
@@ -508,11 +645,11 @@ describe('missions', () => {
 
   it('save and load in the middle, and carry on exactly the same', () => {
     for (const key of MISSION_KEYS) {
-      const a = play(key, 'hard');
+      const a = play(key, 'hard', 3);
       a.run(8);
       if (key === 'blackout') a.sim.damageStructure(a.sim.structures.find((s) => s.owner === ENEMY && s.kind === 'generator')!, 1e9);
       a.run(2);
-      const b = loadSim(JSON.parse(JSON.stringify(saveSim(a.sim, 'mission', 1, 'hard', { mission: key })))).sim;
+      const b = loadSim(JSON.parse(JSON.stringify(saveSim(a.sim, 'mission', 1, 'hard', { mission: key, luck: 3 })))).sim;
       expect(b.mission).toBe(b.controllers.find((c) => c === b.mission));
       expect(b.mission!.status(b)).toEqual(a.m.status(a.sim));
       for (let t = 0; t < 300; t++) {

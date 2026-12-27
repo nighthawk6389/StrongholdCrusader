@@ -26,6 +26,8 @@ export interface MatchOptions {
   /** Soldiers who come along from the last Commander's Trail battle: they take the place of the starting riflemen. */
   veterans?: Veteran[];
   mission?: MissionKey;
+  /** What chance has decided for this mission (who is where); the same number, the same mission. */
+  luck?: number;
   /** The mission is a day of a campaign. */
   campaign?: CampaignOrders;
 }
@@ -211,7 +213,7 @@ export function createScenario(mode: GameMode, seed = 1337, difficulty: Difficul
   if (mode === 'skirmish') return createSkirmish(seed, difficulty, opts);
   if (mode === 'tutorial') return createTutorial(seed);
   if (mode === 'mission') {
-    const { sim, base, foe } = createMission(isMissionKey(opts.mission) ? opts.mission : 'blackout', difficulty, opts.campaign);
+    const { sim, base, foe } = createMission(isMissionKey(opts.mission) ? opts.mission : 'blackout', difficulty, opts.campaign, opts.luck);
     return { sim, mode, ai: null, player: PLAYER, playerBase: base, enemyBase: foe };
   }
   const {

@@ -28,7 +28,7 @@ import { Tips, type TipFacts } from './tips';
 import { useHud } from '../ui/store';
 import { mapInfo } from '../sim/maps';
 import { clearMission, missionSetup, missionTitle } from './missionProgress';
-import { MATCH_PARAMS, TRAIL, clearTrailStage, setupQuery, trailSetup, type MatchSetup } from './setup';
+import { DEFAULT_SEED, MATCH_PARAMS, TRAIL, clearTrailStage, setupQuery, trailSetup, type MatchSetup } from './setup';
 import { DAYS, EDGE_INFO, isToday, KIT_INFO, loadCampaign, ROLES, missionOf, ordersFor, saveCampaign, settleDay, type Outcome } from './campaign';
 import { keepVeterans, veteranRank, veteransFor } from './veterans';
 import { RANKS, rankFor, rankedName, serves, type Veteran } from '../sim/service';
@@ -223,6 +223,8 @@ export class Game implements GameActions {
   readonly seed: number;
   /** Campaign: who and what came along on this mission. */
   private readonly orders: CampaignOrders | undefined;
+  /** Missions: what chance decided this time (kept with the save, so going back a stage doesn't change it). */
+  private readonly luck: number | undefined;
   private readonly dayInfo: MissionHud['campaign'];
   /** What this match is (mode, opponent, map, trail stage). */
   readonly setup: MatchSetup;
@@ -310,6 +312,7 @@ export class Game implements GameActions {
     const day = setup.campaign ? loadCampaign() : null;
     this.orders = (scenario && resume?.save.opts?.campaign) || (day ? ordersFor(day) : undefined);
     this.dayInfo = this.describeDay(this.orders, setup.mission);
+    this.luck = scenario ? resume?.save.opts?.luck : mode !== 'mission' ? undefined : seed !== DEFAULT_SEED ? seed : 1 + Math.floor(Math.random() * 1e6);
     if (!scenario) {
       scenario = createScenario(mode, seed, difficulty, {
         opponent: setup.opponent,
@@ -318,6 +321,7 @@ export class Game implements GameActions {
         veterans: veteransFor(setup.trail),
         mission: setup.mission ?? undefined,
         campaign: this.orders,
+        luck: this.luck,
       });
     }
     this.setup = { ...setup, difficulty, seed };
@@ -485,7 +489,7 @@ export class Game implements GameActions {
         label: `Day ${info.day + 1} · ${formatHour(info.hour)}`,
         savedAt: Date.now(),
       },
-      save: saveSim(this.sim, this.mode, this.seed, this.difficulty, { opponent: this.setup.opponent, map: this.setup.map, size: this.setup.size, mission: this.setup.mission ?? undefined, campaign: this.orders }),
+      save: saveSim(this.sim, this.mode, this.seed, this.difficulty, { opponent: this.setup.opponent, map: this.setup.map, size: this.setup.size, mission: this.setup.mission ?? undefined, campaign: this.orders, luck: this.luck }),
       view: { x: rts.target.x, z: rts.target.z, yaw: rts.yaw, dist: rts.dist, speed: this.speed },
       groups: [...this.groups],
       begin: this.pending ?? undefined,
@@ -2132,6 +2136,19 @@ export class Game implements GameActions {
       }
     }
     const goal = sim.mission?.status(sim).marker;
+    for (const p of sim.mission?.places ?? []) {
+      if (goal && Math.hypot(p.x - goal.x, p.z - goal.z) < 2) continue;
+      const [gx, gz] = [p.x * sx, p.z * sz];
+      ctx.strokeStyle = '#ffc65c';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(gx, gz - 3.6);
+      ctx.lineTo(gx + 3.6, gz);
+      ctx.lineTo(gx, gz + 3.6);
+      ctx.lineTo(gx - 3.6, gz);
+      ctx.closePath();
+      ctx.stroke();
+    }
     if (goal) {
       const [gx, gz] = [goal.x * sx, goal.z * sz];
       ctx.fillStyle = '#ffc65c';

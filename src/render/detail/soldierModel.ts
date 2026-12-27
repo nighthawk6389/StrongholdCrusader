@@ -585,7 +585,8 @@ function rifle(): Geo[] {
 
 /**
  * What sets each kind of soldier apart, worn on top of the common model. Index matches the unit
- * renderer's gear variants: 1 machine gunner, 2 marksman, 3 engineer, 4 operator, 5 anti-tank.
+ * renderer's gear variants: 1 machine gunner, 2 marksman, 3 engineer, 4 operator, 5 anti-tank,
+ * 6 officer.
  */
 export function buildGear(variant: number): Geo {
   const out: Geo[] = [];
@@ -639,6 +640,22 @@ export function buildGear(variant: number): Geo {
       chest(turned(rod(0.057, 0.057, 0.05, 0, 0, k * 0.42, 18), 0.02, 1.33, -0.34, 0, Math.PI / 2, 0.95), HARD);
       chest(turned(rod(0.052, 0.052, 0.03, 0, 0, k * 0.16, 18), 0.02, 1.33, -0.34, 0, Math.PI / 2, 0.95), STRAP);
     }
+  } else if (variant === 6) {
+    // An officer's peaked cap, wide enough to go over the helmet.
+    const round = (profile: [number, number][], p: Paint): void => {
+      const g = new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), 28);
+      g.deleteAttribute('uv');
+      g.scale(1, 1, 1.17);
+      // (Higher in front.)
+      const v = g.getAttribute('position');
+      for (let i = 0; i < v.count; i++) if (v.getY(i) > 1.77) v.setY(i, v.getY(i) + 0.11 * v.getZ(i));
+      g.computeVertexNormals();
+      head(g.translate(0, 0, -0.008), p);
+    };
+    round([[0.129, 1.682], [0.132, 1.72], [0.133, 1.768]], { color: 0x5c211b, mat: Mat.Nylon });
+    round([[0.133, 1.764], [0.155, 1.79], [0.168, 1.812], [0.164, 1.832], [0.13, 1.85], [0.06, 1.858], [0.0005, 1.859]], { color: 0xd3bf8c, mat: Mat.Nylon });
+    head(slab(0.19, 0.01, 0.095, 0.004, 0, 1.679, 0.185, 0.42), HARD);
+    head(slab(0.042, 0.042, 0.012, 0.005, 0, 1.732, 0.152), { color: 0xd9a93a, mat: Mat.Metal });
   }
   return merged(out);
 }

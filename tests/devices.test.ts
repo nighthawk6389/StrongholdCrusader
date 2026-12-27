@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { TICK_RATE } from '../src/sim/clock';
 import { GameMap, Tile } from '../src/sim/map';
-import { loadSim, saveSim } from '../src/sim/save';
+import { SAVE_VERSION, loadSim, saveSim, stillGood } from '../src/sim/save';
 import { createScenario, ENEMY, PLAYER } from '../src/sim/scenario';
 import { Sim, type SimEvent } from '../src/sim/sim';
 import type { Structure, StructureKind } from '../src/sim/structures';
@@ -206,5 +206,9 @@ describe('things to use', () => {
     expect(() => loadSim({ ...save, v: 3 })).not.toThrow();
     expect(() => loadSim({ ...save, v: 2 })).toThrow();
     expect(() => loadSim({ ...save, v: 3, mode: 'mission', opts: { mission: 'relief' } })).toThrow();
+    // The Long Shot has been moved to other ground since; the others are as they were.
+    expect(stillGood({ v: 4, mode: 'mission', opts: { mission: 'longshot' } })).toBe(false);
+    expect(stillGood({ v: 4, mode: 'mission', opts: { mission: 'relief' } })).toBe(true);
+    expect(stillGood({ v: SAVE_VERSION, mode: 'mission', opts: { mission: 'longshot' } })).toBe(true);
   });
 });

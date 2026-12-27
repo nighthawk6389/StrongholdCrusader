@@ -1,4 +1,5 @@
 import type { Difficulty } from './ai';
+import type { MissionKey } from './missions';
 import { createScenario, type GameMode, type MatchOptions, type Scenario } from './scenario';
 import type { Sim } from './sim';
 
@@ -11,9 +12,15 @@ import type { Sim } from './sim';
  */
 
 /** Bump when a change to the sim's state would make older saves restore wrongly (they're then discarded). */
-export const SAVE_VERSION = 4;
-/** Older saves that still work, except for missions: those have been rewritten since. */
+export const SAVE_VERSION = 5;
+/** Older saves that still work: battles from this version on, missions from the version they were last rewritten in. */
 const STILL_GOOD = 3;
+const REWRITTEN: Partial<Record<MissionKey, number>> = { longshot: 5 };
+
+export function stillGood(save: Pick<SimSave, 'v' | 'mode' | 'opts'>): boolean {
+  const since = save.mode !== 'mission' ? STILL_GOOD : (REWRITTEN[save.opts?.mission ?? 'blackout'] ?? 4);
+  return save.v <= SAVE_VERSION && save.v >= since;
+}
 
 export interface SimSave {
   v: number;
@@ -217,7 +224,7 @@ export function saveSim(sim: Sim, mode: GameMode, seed: number, difficulty: Diff
 
 /** Rebuild the scenario and restore the saved state into it. Throws on an incompatible save. */
 export function loadSim(save: SimSave): Scenario {
-  if (save.v !== SAVE_VERSION && !(save.v === STILL_GOOD && save.mode !== 'mission')) throw new Error(`Save version ${save.v} is not supported`);
+  if (!stillGood(save)) throw new Error(`Save version ${save.v} is not supported`);
   const scenario = createScenario(save.mode, save.seed, save.difficulty, save.opts ?? {});
   const sim = scenario.sim;
   const data = save.sim as { economy?: { players?: { $m?: [number, unknown][] } } };

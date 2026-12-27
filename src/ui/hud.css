@@ -2593,6 +2593,13 @@ kbd {
 .brief-mark.force circle {
   fill: #3f6fd8;
 }
+.brief-mark.perch circle {
+  fill: #cfe0ff;
+  stroke: #1d2c4d;
+}
+.brief-mark.perch text {
+  fill: #1d2c4d;
+}
 .brief-mark.you .dot {
   fill: #fff;
   stroke: none;

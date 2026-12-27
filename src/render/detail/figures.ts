@@ -139,6 +139,11 @@ export function figureGear(): THREE.BufferGeometry[] {
     make(8, (k) => {
       head(k, 0xb5a272);
       hold(k);
+      // A peaked cap over the helmet.
+      k.cyl(S.Cloth, 0x5c211b, 0.137, 0.132, 0.055, 0, 0.99, -0.002);
+      k.cyl(S.Cloth, 0xd3bf8c, 0.178, 0.14, 0.05, 0, 1.042, -0.002);
+      k.cyl(S.Cloth, 0xd3bf8c, 0.12, 0.177, 0.034, 0, 1.084, -0.002);
+      k.box(S.Paint, 0x17171a, 0.17, 0.012, 0.085, 0, 0.958, 0.162, { rx: 0.35 });
       // Commander: map case, radio with a long whip aerial and a gold pennant.
       k.box(S.Paint, 0x4d5238, 0.2, 0.26, 0.09, 0, 0.7, -0.16);
       k.box(S.Paint, 0x2f3226, 0.16, 0.05, 0.095, 0, 0.8, -0.16);

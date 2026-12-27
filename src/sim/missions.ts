@@ -1,5 +1,5 @@
 import type { Difficulty } from './ai';
-import { generateDesertMap } from './map';
+import { GameMap, generateDesertMap } from './map';
 import type { MissionInfo, MissionKey, Point } from './missions/common';
 import { Mission, SCRIPTS } from './missions/mission';
 import type { CampaignOrders } from './missions/orders';
@@ -19,9 +19,10 @@ export function isMissionKey(k: unknown): k is MissionKey {
 }
 
 /** Build a mission: its map, both sides, and the director that runs it. */
-export function createMission(key: MissionKey, difficulty: Difficulty, orders?: CampaignOrders): { sim: Sim; base: Point; foe: Point } {
+export function createMission(key: MissionKey, difficulty: Difficulty, orders?: CampaignOrders, luck = 0): { sim: Sim; base: Point; foe: Point } {
   const { info, base, foe, map } = SCRIPTS[key];
-  const sim = new Sim({ map: generateDesertMap(map(info.seed)), seed: info.seed, startSec: 150 });
+  const ground = map(info.seed);
+  const sim = new Sim({ map: ground instanceof GameMap ? ground : generateDesertMap(ground), seed: info.seed + luck * 7919, startSec: 150 });
   sim.vision.wits = { ...WITS[difficulty] };
   sim.economy.player(1);
   sim.economy.player(2);

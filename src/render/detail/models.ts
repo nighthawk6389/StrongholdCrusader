@@ -46,6 +46,7 @@ export const CLOSE_NAMES: string[] = [
   'gear3',
   'gear4',
   'gear5',
+  'gear6',
   ...PEOPLE,
 ];
 
