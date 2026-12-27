@@ -1297,7 +1297,11 @@ function ResultOverlay({ game }: { game: GameActions }) {
         {!campaign && <RollCallList roll={result.roll} />}
         <MissionOutcome win={win} />
         {day && <DayChanges report={day.report} />}
-        {campaign && !win && <p className="small">Nobody is lost until the day is won. Try it again, or take other people.</p>}
+        {campaign && !win && (
+          <p className="small">
+            {mission === 'eve' ? 'You can try the night again, or leave the two behind and start the siege with what they managed to break.' : 'Nobody is lost until the day is won. Try it again, or take other people.'}
+          </p>
+        )}
         {mode === 'tutorial' && win && (
           <p className="small">You know the basics. The Commander's Trail is next: eight commanders, each tougher than the last.</p>
         )}
@@ -1312,7 +1316,7 @@ function ResultOverlay({ game }: { game: GameActions }) {
         )}
         <div className="row end">
           <Btn onClick={() => game.restart()}>Main menu</Btn>
-          {campaign && !win && <Btn onClick={() => game.toCampaign()}>Back to the squad</Btn>}
+          {campaign && !win && (mission === 'eve' ? <Btn onClick={() => game.goOn()}>Go on to the siege without them</Btn> : <Btn onClick={() => game.toCampaign()}>Back to the squad</Btn>)}
           {campaign && win ? (
             <Btn className="primary" onClick={() => game.toCampaign()}>
               {day?.next ? `Next: ${day.next}` : day ? 'The way home' : 'Back to the squad'}

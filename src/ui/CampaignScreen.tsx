@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   checkPicks,
+  dayLabel,
   DAYS,
   EDGE_INFO,
   gearAllowed,
@@ -8,6 +9,7 @@ import {
   KIT_INFO,
   kitFor,
   missionOf,
+  nightRows,
   placesFor,
   ROLES,
   type Campaign,
@@ -41,6 +43,7 @@ export function DayChanges({ report }: { report: DayReport }) {
   if (report.found.length) rows.push({ key: 'found', cls: 'good', head: 'Found alive', text: list(report.found) });
   if (report.joined.length) rows.push({ key: 'joined', cls: 'good', head: 'Joined you', text: list(report.joined) });
   if (report.rose.length) rows.push({ key: 'rose', cls: 'good', head: 'Promoted', text: report.rose.map((r) => `${soldierName(r.who)}, now ${RANKS[r.rank].name}`).join('; ') });
+  for (const r of report.night ? nightRows(report.night) : []) rows.push({ key: r.key, cls: r.good ? 'won' : 'warn', head: r.name, text: r.text });
   for (const k of report.edge) rows.push({ key: k, cls: 'won', head: EDGE_INFO[k].name, text: EDGE_INFO[k].text });
   if (!dead.length && !missing.length) rows.unshift({ key: 'all', cls: 'good', head: 'Everyone came back', text: 'Nobody from your squad was lost.' });
   return (
@@ -109,7 +112,8 @@ export function CampaignScreen({
     change({ ...picks, men: [...picks.men.filter((w) => w !== out), who] });
   };
   const toggleKit = (k: KitKey): void => change({ ...picks, kit: picks.kit.includes(k) ? picks.kit.filter((x) => x !== k) : [...picks.kit, k] });
-  const helps = key ? c.edge.filter((e) => EDGE_INFO[e].on.includes(key)) : [];
+  const helps = key ? c.edge.filter((e) => EDGE_INFO[e].on.includes(key)).map((e) => ({ key: e as string, good: true, name: EDGE_INFO[e].name, text: EDGE_INFO[e].text })) : [];
+  if (key === 'fort' && c.night) helps.push(...nightRows(c.night));
   const allowed = gearAllowed(c);
   const roles = key ? ROLES.map((r) => ({ ...r, places: placesFor(key, r.kind), men: c.squad.filter((m) => m.kind === r.kind).sort((a, b) => b.xp - a.xp || a.who - b.who) })) : [];
   const needed = roles.filter((r) => r.places > 0);
@@ -124,10 +128,10 @@ export function CampaignScreen({
               {DIFF[c.difficulty]} · {c.squad.length} in the squad
             </span>
           </div>
-          <ol className="campaign-days" aria-label="The seven days">
+          <ol className="campaign-days" aria-label="The days">
             {DAYS.map((k, d) => (
               <li key={k} className={d < c.day ? 'done' : d === c.day ? 'now' : ''} aria-current={d === c.day ? 'step' : undefined}>
-                <span className="day-num">Day {d + 1}</span>
+                <span className="day-num">{d ? dayLabel(d) : 'Night before'}</span>
                 <span className="day-name">{d <= c.day ? missionTitle(k) : ''}</span>
                 {d < c.day && <Stars bits={c.stars[d] ?? 0} />}
               </li>
@@ -147,7 +151,7 @@ export function CampaignScreen({
             </dl>
             {c.last && (
               <>
-                <h3>{over ? 'The last day' : 'Yesterday'}</h3>
+                <h3>{over ? 'The last day' : c.day === 1 ? 'Last night' : 'Yesterday'}</h3>
                 <DayChanges report={c.last} />
               </>
             )}
@@ -158,7 +162,7 @@ export function CampaignScreen({
                 <h3>Home</h3>
                 <p className="campaign-names">{c.squad.length ? list([...c.squad].sort((a, b) => b.xp - a.xp)) : 'Nobody.'}</p>
                 <h3>Bonus goals</h3>
-                <p>{c.stars.reduce((n, b) => n + starCount(b), 0)} of 21</p>
+                <p>{c.stars.reduce((n, b) => n + starCount(b), 0)} of {DAYS.length * 3}</p>
               </>
             ) : (
               <>
@@ -204,12 +208,12 @@ export function CampaignScreen({
                 </div>
                 {helps.length > 0 && (
                   <>
-                    <h3>Won earlier, and it helps today</h3>
+                    <h3>{key === 'fort' ? 'What last night did for today' : 'Won earlier, and it helps today'}</h3>
                     <dl className="day-changes">
                       {helps.map((e) => (
-                        <div key={e} className="won">
-                          <dt>{EDGE_INFO[e].name}</dt>
-                          <dd>{EDGE_INFO[e].text}</dd>
+                        <div key={e.key} className={e.good ? 'won' : 'warn'}>
+                          <dt>{e.name}</dt>
+                          <dd>{e.text}</dd>
                         </div>
                       ))}
                     </dl>
@@ -221,7 +225,7 @@ export function CampaignScreen({
               <>
                 <h3>{over ? 'Not home' : 'Lost so far'}</h3>
                 <p className="campaign-names muted">
-                  {c.lost.map((l) => `${nameOf(l)} (${roleOf(l.kind)}, day ${l.day + 1}${l.how === 'missing' ? ', missing' : ''})`).join(', ')}
+                  {c.lost.map((l) => `${nameOf(l)} (${roleOf(l.kind)}, ${dayLabel(l.day).toLowerCase()}${l.how === 'missing' ? ', missing' : ''})`).join(', ')}
                 </p>
               </>
             )}
@@ -247,13 +251,19 @@ export function CampaignScreen({
             </>
           ) : (
             <button type="button" className="btn primary" onClick={onGo}>
-              Day {c.day + 1}: {missionTitle(key)}
+              {c.day ? `${dayLabel(c.day)}: ${missionTitle(key)}` : `Set out: ${missionTitle(key)}`}
             </button>
           )}
         </footer>
       </div>
     </div>
   );
+}
+
+/** Where you are in it: "Day 3 of 7: Homecoming". */
+export function whenText(c: Campaign): string {
+  const key = missionOf(c);
+  return key ? `${c.day ? `${dayLabel(c.day)} of ${DAYS.length - 1}` : dayLabel(0)}: ${missionTitle(key)}` : '';
 }
 
 /** The campaign's page in the menu: what it is, and starting it, going on, or starting again. */
@@ -267,15 +277,15 @@ export function CampaignPage({ campaign: c, onOpen, onNew }: { campaign: Campaig
       {c && !again && (
         <>
           <p>
-            <b>{key ? `Day ${c.day + 1} of ${DAYS.length}: ${missionTitle(key)}` : 'You finished it.'}</b> {DIFF[c.difficulty]} difficulty, {c.squad.length} in the squad
+            <b>{key ? whenText(c) : 'You finished it.'}</b> {DIFF[c.difficulty]} difficulty, {c.squad.length} in the squad
             {c.lost.length ? `, ${c.lost.length} lost` : ''}.
           </p>
           <div className="page-go">
             <button type="button" className="plate" onClick={onOpen}>
-              {key ? (c.day ? `Go on with day ${c.day + 1}` : 'Go on with day 1') : 'Look back'}
+              {key ? (c.day ? `Go on with ${dayLabel(c.day).toLowerCase()}` : 'Go on') : 'Look back'}
             </button>
             <button type="button" className="linkish" onClick={() => setAgain(true)}>
-              Start again from day 1
+              Start again from the beginning
             </button>
           </div>
         </>
@@ -293,7 +303,7 @@ export function CampaignPage({ campaign: c, onOpen, onNew }: { campaign: Campaig
           {again && <p className="page-warn">This replaces the campaign you have now, and everyone in it.</p>}
           <div className="page-go">
             <button type="button" className="plate" onClick={() => onNew(diff)}>
-              {again ? 'Start again from day 1' : 'Start the campaign'}
+              {again ? 'Start again from the beginning' : 'Start the campaign'}
             </button>
             {again && (
               <button type="button" className="linkish" onClick={() => setAgain(false)}>

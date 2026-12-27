@@ -57,6 +57,8 @@ const CUT_SEC = 1.6;
 const PUSH_SEC = 0.55;
 
 export class Ropes {
+  /** How long a rope hangs there after the last one used it. */
+  stay = STAY_TICKS;
   /** Rope each soldier is on (0 = none), how far up, how far over the edge (0..1), and which way they're going. */
   readonly on = new Int32Array(MAX_UNITS);
   readonly h = new Float32Array(MAX_UNITS);
@@ -143,7 +145,7 @@ export class Ropes {
       noticed: false,
       cut: 0,
     };
-    r.until = r.ready + STAY_TICKS;
+    r.until = r.ready + this.stay;
     this.list.push(r);
     map.version++;
     this.throwing[i] = r.ready;
@@ -361,7 +363,7 @@ export class Ropes {
       this.on[i] = 0;
       return;
     }
-    r.until = tick + STAY_TICKS;
+    r.until = tick + this.stay;
     const control = u.order[i] === Order.Control;
     let v = control ? this.wish[i] : this.way[i];
     if (Math.abs(v) < 0.2) v = 0;

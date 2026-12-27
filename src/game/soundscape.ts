@@ -161,7 +161,7 @@ export class Soundscape {
         return;
       }
     }
-    if (sim.mission || sim.cycle.daylight > 0.2 || this.clock < this.nextBark) return;
+    if (sim.scripted || sim.cycle.daylight > 0.2 || this.clock < this.nextBark) return;
     this.nextBark = this.clock + 45 + Math.random() * 90;
     const a = Math.random() * Math.PI * 2;
     audio.play('dog', { x: L.x + Math.sin(a) * L.range * 3, z: L.z + Math.cos(a) * L.range * 3 }, L, 1);

@@ -37,6 +37,8 @@ const JOBS: Partial<Record<StructureKind, Job>> = {
   generator: { verb: 'Shut it down', doing: 'Shutting it down', sec: 2.6 },
   gate: { verb: 'Open the gate', doing: 'Opening the gate', sec: 3.4 },
 };
+/** A gate somebody has asked you to leave something in (see `rigs`). */
+const RIG: Job = { verb: 'Hide a charge', doing: 'Hiding a charge in the hinges', sec: 4 };
 /** The same things when they're your own. */
 const OWN: Partial<Record<StructureKind, Job>> = {
   gate: { verb: 'Shut the gate', doing: 'Shutting the gate', sec: 2.4 },
@@ -63,6 +65,8 @@ const OUT_SEC = 90;
 const MEND_SEC = 150;
 const FUSE_SEC = 5;
 const DRUMS = { damage: 260, radius: 3.4, structDamage: 420 };
+/** What a charge hidden in a gate does to whoever stands next to it. */
+const HIDDEN = { damage: 160, radius: 3, structDamage: 200 };
 /** Drums this close go up as well. */
 const CHAIN = 3.2;
 /** How far somebody who knows about you will run for the alarm. */
@@ -105,6 +109,10 @@ export class Devices {
   readonly pairs = new Map<number, number>();
   /** Rigged rock faces: the tiles that end up under them. */
   readonly falls = new Map<number, number[]>();
+  /** Gates to hide a charge in: whether it's in there yet. */
+  readonly rigs = new Map<number, boolean>();
+  /** How long a fuse burns. */
+  fuseSec = FUSE_SEC;
   /** Burning fuses: device → the tick it goes off. */
   readonly fuses = new Map<number, number>();
   /** Sides whose breaker is thrown (until which tick), and sides whose alarm has gone off (since when). */
@@ -188,7 +196,7 @@ export class Devices {
     if (s.kind === 'drums') return this.fuses.has(s.id) ? null : job;
     if (mine) return (s.kind === 'gate' && this.gates.has(s.id)) || (s.kind === 'breaker' && this.dark(s.owner)) ? OWN[s.kind]! : null;
     if (s.owner === 0) return null;
-    if (s.kind === 'gate') return this.gates.has(s.id) ? null : job;
+    if (s.kind === 'gate') return this.rigs.get(s.id) === false ? RIG : this.gates.has(s.id) ? null : job;
     if (s.kind === 'breaker') return this.dark(s.owner) ? null : job;
     if (s.kind === 'alarm') return this.raised.has(s.owner) ? null : job;
     if (s.kind === 'guntower' || s.kind === 'mortar') return this.manned(s) ? null : job;
@@ -267,7 +275,9 @@ export class Devices {
     const id = this.on[i];
     if (id < 0) return TRUCK;
     const s = id ? this.sim.structureById(id) : undefined;
-    return (s && (s.owner === this.sim.units.owner[i] && OWN[s.kind] ? OWN[s.kind] : JOBS[s.kind])) ?? null;
+    if (!s) return null;
+    const mine = s.owner === this.sim.units.owner[i];
+    return (mine && OWN[s.kind] ? OWN[s.kind] : !mine && this.rigs.get(s.id) === false ? RIG : JOBS[s.kind]) ?? null;
   }
 
   // ------------------------------------------------------------------ gates
@@ -337,8 +347,20 @@ export class Devices {
     return false;
   }
 
+  /** The charge hidden in this gate goes off. */
+  blow(s: Structure, owner: number): void {
+    if (!this.rigs.get(s.id)) return;
+    const { sim } = this;
+    const [x, z] = [s.tx + s.w / 2, s.tz + s.h / 2];
+    this.rigs.delete(s.id);
+    sim.combat.blast(x, z, sim.map.heightAt(x, z) + 0.6, -1, HIDDEN);
+    sim.emit({ type: 'explosion', x, z, owner });
+    if (s.hp > 0) sim.damageStructure(s, 1e9, true);
+  }
+
   /** The building is gone. */
   gone(s: Structure): void {
+    this.rigs.delete(s.id);
     this.gates.delete(s.id);
     this.sides.delete(s.id);
   }
@@ -413,13 +435,17 @@ export class Devices {
       case 'hatch':
         return this.enter(i, s);
       case 'drums':
-        this.fuses.set(s.id, sim.tick + FUSE_SEC * TICK_RATE);
+        this.fuses.set(s.id, sim.tick + this.fuseSec * TICK_RATE);
         return tell('fuse');
       case 'charges':
         this.fall(s);
         return tell('rockfall');
       case 'gate':
         if (s.owner !== owner) {
+          if (this.rigs.get(s.id) === false) {
+            this.rigs.set(s.id, true);
+            return tell('rigged');
+          }
           this.openGate(s);
           sim.awareness.noise(owner, s.tx + s.w / 2, s.tz + s.h / 2, GATE_NOISE * Math.min(1, sim.awareness.hush));
           return tell('gateOpen');
@@ -458,7 +484,7 @@ export class Devices {
 
   private breakIt(s: Structure): void {
     const light = !!LAMPS[s.kind] || s.kind === 'generator';
-    this.out.set(s.id, (light || s.kind === 'alarm') && !this.sim.mission ? this.sim.tick + MEND_SEC * TICK_RATE : Infinity);
+    this.out.set(s.id, (light || s.kind === 'alarm') && !this.sim.scripted ? this.sim.tick + MEND_SEC * TICK_RATE : Infinity);
     if (light) this.sim.economy.allocatePower();
   }
 
@@ -622,7 +648,7 @@ export class Devices {
     this.raised.set(owner, sim.tick);
     this.scare.set(owner, { x: hx, z: hz });
     const u = sim.units;
-    const carries = sim.mission ? Infinity : ALARM_CARRIES;
+    const carries = sim.scripted ? Infinity : ALARM_CARRIES;
     const minds = sim.awareness.minds.has(owner);
     for (let j = 0; j < u.count; j++) if (u.alive[j] && u.owner[j] === owner && minds && Math.hypot(u.x[j] - x, u.z[j] - z) < carries) sim.awareness.alarm(j, hx, hz, 10 + ((j * 7) % 25));
     sim.emit({ type: 'siren', owner, x, z });
@@ -782,7 +808,7 @@ export class Devices {
         pick('alarm', 'alarm', (i) => awareness.level[i] === Alert.Alarmed && awareness.reactAt[i] === 0 && (tick - awareness.since[i]) * TICK_SEC > sim.vision.wits.think && u.suppressed[i] <= 0, RUN);
       }
       const calm = (i: number): boolean => (minds ? awareness.level[i] < Alert.Alarmed && u.order[i] !== Order.Move : this.free(i, owner));
-      const missed = sim.mission ? 0 : MISSED_SEC * TICK_RATE;
+      const missed = sim.scripted ? 0 : MISSED_SEC * TICK_RATE;
       if (this.dark(owner) && this.blackout.get(owner)! - tick < OUT_SEC * TICK_RATE - missed) pick('breaker', 'power', calm, minds ? 40 : HANDY);
       if (this.gates.size) pick('gate', 'gate', calm, minds ? 40 : HANDY, (s) => tick - (this.gates.get(s.id) ?? tick) > MISSED_SEC * TICK_RATE && !this.contested(s, owner, GATE_CLEAR));
     }
@@ -829,7 +855,7 @@ export class Devices {
     }
     if (this.errands.length) this.runErrands();
     if (tick % 10 === 7) this.sendErrands();
-    if (!sim.mission && tick % 10 === 2) {
+    if (!sim.scripted && tick % 10 === 2) {
       this.listen();
       if (this.raised.size) this.settle();
     }

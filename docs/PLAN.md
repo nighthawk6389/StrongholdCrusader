@@ -692,6 +692,12 @@ docs/
     in the same camp. `sim.vision.glass` lets a marksman make people out on lit ground as far as the rifle reaches; a shot
     under cover of the guns no longer gives the shooter away; officers wear caps. Next, if this one is liked: Blackout,
     Eye of the Storm and Turncoat Guns gain most from it, then Homecoming, Dead Man's Road and Hold for Relief.
+24. **Each campaign chapter a siege**, one at a time, for the user to judge before the rest follow. Done: chapter one, in
+    two missions on one piece of ground (`src/sim/missions/fortGround.ts`, `fort.ts`; `info.chapter` keeps them out of the
+    list of single missions). `eve` is the night inside the fort; `fort` sets `battle`, which makes it a normal battle
+    against an `AiCommander` that happens to have a script beside it (`sim.scripted` is false: the rules of a battle apply).
+    What the night did travels as campaign edges (`dark`, `charge`, `burnt`) and `CampaignOrders.night` (guards taken
+    down, alarm). A lost night still leads to the siege. Campaigns saved before this move along by a day (`v: 2`).
 
 ---
 

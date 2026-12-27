@@ -1,4 +1,4 @@
-import type { Difficulty } from './ai';
+import { AiCommander, PERSONALITIES, type Difficulty } from './ai';
 import { GameMap, generateDesertMap } from './map';
 import type { MissionInfo, MissionKey, Point } from './missions/common';
 import { Mission, SCRIPTS } from './missions/mission';
@@ -7,11 +7,13 @@ import { Sim } from './sim';
 import { WITS } from './vision';
 
 export type { MissionInfo, MissionKey } from './missions/common';
-export type { CampaignOrders, EdgeKey, KitKey } from './missions/orders';
+export type { CampaignOrders, EdgeKey, KitKey, Night } from './missions/orders';
 export { Mission } from './missions/mission';
 export type { MissionStatus, MissionViewKind, Mood } from './missions/mission';
 
 export const MISSION_KEYS = Object.keys(SCRIPTS) as MissionKey[];
+/** Those that can be played by themselves. */
+export const SINGLE_KEYS = MISSION_KEYS.filter((k) => !SCRIPTS[k].info.chapter);
 export const MISSIONS = Object.fromEntries(MISSION_KEYS.map((k) => [k, SCRIPTS[k].info])) as Record<MissionKey, MissionInfo>;
 
 export function isMissionKey(k: unknown): k is MissionKey {
@@ -19,8 +21,8 @@ export function isMissionKey(k: unknown): k is MissionKey {
 }
 
 /** Build a mission: its map, both sides, and the director that runs it. */
-export function createMission(key: MissionKey, difficulty: Difficulty, orders?: CampaignOrders, luck = 0): { sim: Sim; base: Point; foe: Point } {
-  const { info, base, foe, map } = SCRIPTS[key];
+export function createMission(key: MissionKey, difficulty: Difficulty, orders?: CampaignOrders, luck = 0): { sim: Sim; ai: AiCommander | null; base: Point; foe: Point } {
+  const { info, base, foe, map, battle } = SCRIPTS[key];
   const ground = map(info.seed);
   const sim = new Sim({ map: ground instanceof GameMap ? ground : generateDesertMap(ground), seed: info.seed + luck * 7919, startSec: 150 });
   sim.vision.wits = { ...WITS[difficulty] };
@@ -29,6 +31,8 @@ export function createMission(key: MissionKey, difficulty: Difficulty, orders?: 
   const mission = new Mission(key, difficulty, { ...base }, { ...foe }, orders);
   sim.mission = mission;
   sim.controllers.push(mission);
+  const ai = battle ? new AiCommander(2, 1, { ...foe }, PERSONALITIES[battle], difficulty) : null;
+  if (ai) sim.controllers.push(ai);
   mission.setUp(sim);
-  return { sim, base: { ...base }, foe: { ...foe } };
+  return { sim, ai, base: { ...base }, foe: { ...foe } };
 }

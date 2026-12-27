@@ -24,6 +24,7 @@ interface Searchlight {
   head: THREE.Group;
   beam: THREE.Mesh;
   halo: THREE.Sprite;
+  lens: THREE.Mesh;
 }
 
 /** A soft round glow (white centre fading out), shared by every lamp halo. */
@@ -861,7 +862,7 @@ export class StructureRenderer {
       beam.renderOrder = 5;
       head.add(housing, lens, beam, lens.userData.halo as THREE.Sprite);
       root.add(head);
-      this.searchlights.push({ id: s.id, head, beam, halo: lens.userData.halo as THREE.Sprite });
+      this.searchlights.push({ id: s.id, head, beam, lens, halo: lens.userData.halo as THREE.Sprite });
     } else if (s.kind === 'guntower') {
       const gun = new THREE.Mesh(
         cached('hmg', () =>
@@ -1076,6 +1077,7 @@ export class StructureRenderer {
       sl.head.rotation.y = this.sim.vision.beamAngle(s);
       sl.beam.visible = s.powered && lightsOn > 0.02;
       sl.halo.visible = sl.beam.visible;
+      sl.lens.material = s.powered ? this.lampMaterial : this.lampOff;
     }
     for (const g of this.guns) {
       const s = this.sim.structureById(g.id);

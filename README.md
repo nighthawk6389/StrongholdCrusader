@@ -32,7 +32,11 @@ world (high quality only). `?scale=1` turns off the adaptive resolution. `?seed=
   you build an economy, wall in, man the walls, train a soldier, set rations and taxes, light up for the night and
   storm an enemy outpost. Each step completes when you do it (or skip it). A card shows the current step; on small
   phones it tucks away while a panel is open.
-- **Campaign, Seven Days East:** the seven missions as one story, with one squad of named soldiers. Before each day you
+- **Campaign, Seven Days East:** one story, with one squad of named soldiers. It opens with a castle in two halves: at
+  night two operators break into Old Sarge's fort and choose what to spoil (the generator, the west gate, the stores),
+  and the next day you build a camp down the road and lay siege to that same fort, with whatever they broke still
+  broken, every guard they took down missing, and more men on the walls if the alarm went off. Then the other missions
+  follow in story order. Before each day you
   hear how things stand, pick who goes and what they carry; soldiers from other units fill the places left over. Whoever
   falls is gone, whoever is badly hurt sits a day out, survivors from other units ask to join, and people lost far from
   home may turn up again. Bonus goals change later days: take the convoy's command truck and you know where their

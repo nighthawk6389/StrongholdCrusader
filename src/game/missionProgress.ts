@@ -1,4 +1,4 @@
-import { MISSION_KEYS, MISSIONS, type MissionKey } from '../sim/missions';
+import { MISSION_KEYS, MISSIONS, SINGLE_KEYS, type MissionKey } from '../sim/missions';
 import type { Difficulty } from '../sim/ai';
 import { DEFAULT_SEED, type MatchSetup } from './setup';
 
@@ -35,7 +35,7 @@ export function clearMission(key: MissionKey, stars: number): void {
 export const starCount = (bits: number): number => (bits & 1) + ((bits >> 1) & 1) + ((bits >> 2) & 1);
 
 export function nextMission(key: MissionKey): MissionKey | null {
-  return MISSION_KEYS[MISSION_KEYS.indexOf(key) + 1] ?? null;
+  return SINGLE_KEYS[SINGLE_KEYS.indexOf(key) + 1] ?? null;
 }
 
 export function missionSetup(key: MissionKey, difficulty: Difficulty): MatchSetup {

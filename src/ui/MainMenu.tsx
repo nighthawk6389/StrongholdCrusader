@@ -13,9 +13,9 @@ import { SettingsPanel } from './SettingsPanel';
 import { AboutPanel } from './AboutPanel';
 import { missionProgress, missionSetup, missionTitle } from '../game/missionProgress';
 import { tutorialDone } from '../game/tutorial';
-import { DAYS, missionOf, type Campaign } from '../game/campaign';
+import { missionOf, type Campaign } from '../game/campaign';
 import { CAMPAIGN_TITLE } from '../game/story';
-import { CampaignPage } from './CampaignScreen';
+import { CampaignPage, whenText } from './CampaignScreen';
 import { MissionsPage } from './MissionUi';
 import { MenuBackdrop } from './MenuBackdrop';
 import { Icon } from './icons';
@@ -252,9 +252,9 @@ export function MainMenu({
 
   const main: Record<typeof door, { label: string; sub: string; go: () => void }> = {
     continue: { label: 'Continue', sub: saved ? `${savedText(saved)}, saved ${agoText(saved.savedAt)}` : '', go: onContinue },
-    campaign: { label: 'Continue the campaign', sub: today ? `Day ${campaign.day + 1} of ${DAYS.length}: ${missionTitle(today)}` : '', go: onCampaign },
+    campaign: { label: 'Continue the campaign', sub: campaign ? whenText(campaign) : '', go: onCampaign },
     training: { label: 'Start training', sub: 'New here? It takes about ten minutes.', go: () => onStart(TRAINING) },
-    begin: { label: 'Start the campaign', sub: 'Seven days, one squad, and no reinforcements.', go: () => open('campaign') },
+    begin: { label: 'Start the campaign', sub: 'Seven days, one squad. It starts with a break-in.', go: () => open('campaign') },
   };
   const first = main[door];
 

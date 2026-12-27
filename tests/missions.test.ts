@@ -44,7 +44,7 @@ function hands(sim: Sim, i: number, run: (sec: number) => void): void {
 
 describe('missions', () => {
   it('each start in the right view, with a plan and three bonus goals', () => {
-    const view: Record<MissionKey, string> = { blackout: 'foot', relief: 'command', homecoming: 'drone', storm: 'foot', convoy: 'command', longshot: 'foot', turncoat: 'foot' };
+    const view: Record<MissionKey, string> = { eve: 'foot', fort: 'command', blackout: 'foot', relief: 'command', homecoming: 'drone', storm: 'foot', convoy: 'command', longshot: 'foot', turncoat: 'foot' };
     for (const key of MISSION_KEYS) {
       const { sim, m, log, run } = play(key);
       run(1);
@@ -53,7 +53,7 @@ describe('missions', () => {
       expect(s.stages).toBe(m.plan.length);
       expect(s.bonus.map((b) => b.state)).toEqual(['open', 'open', 'open']);
       expect(sim.result).toBeNull();
-      if (key === 'blackout' || key === 'homecoming' || key === 'longshot' || key === 'turncoat') expect(sim.cycle.daylight).toBeLessThan(0.05);
+      if (key === 'eve' || key === 'blackout' || key === 'homecoming' || key === 'longshot' || key === 'turncoat') expect(sim.cycle.daylight).toBeLessThan(0.05);
     }
   });
 

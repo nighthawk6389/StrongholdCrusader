@@ -41,6 +41,48 @@ export const BRIEFINGS: Record<MissionKey, BriefingText> = {
     ],
     quiet: true,
   },
+  eve: {
+    situation:
+      'Tomorrow you take this fort. Tonight you decide what it will be like. The fort stands on the road, with a gate on every side, and tomorrow you will come from the west. Three things in there are worth your time: the generator, the west gate and the stores. Do one and go home, or stay for all three.',
+    have: ['Two operators with silenced rifles, ropes, night vision and a charge each', 'One more charge, small enough to hide in the hinges of a gate', 'The night: it gets light at five'],
+    watch: [
+      'Two alarm boxes in the yard. If one of them rings, more men come up the road before morning',
+      'Guards on their rounds outside the north and south walls. Let them go past before you climb',
+      'Machine gunners on the western towers. They look down the road',
+      'If you are still inside when it gets light, everybody can see you',
+    ],
+    tips: [
+      'Two ways in: the river bed comes out right under the north wall, the ditch and the orchards lead to the south side',
+      'There is a wind tonight, so they hear only half of what they otherwise would, and most of them have their backs to what they are guarding',
+      'Generator: switch it off by hand. Then every lamp in the fort is out, the ones on the west gate too, so it pays to start here',
+      'Gate: you hide the charge from the inside, behind the barracks. Nothing happens to it until you say so tomorrow',
+      'Stores: set a fuse to the fuel drums beside them. It burns for a minute, and then nobody in the fort is asleep any more. So keep that for last',
+      'Every guard you take down tonight is one less on the wall tomorrow',
+    ],
+    quiet: true,
+  },
+  fort: {
+    situation:
+      'Your camp is down the road from the fort, and Old Sarge knows it. You have until dark to build and train in peace, more or less. Then comes the first night, and in the morning the head of the column with armor. You win when their HQ is down or their Commander is dead. You lose if either happens to you.',
+    have: [
+      'A camp with the basics, some money and materials, and everything on the build menu',
+      '10 riflemen, 2 machine gunners, 2 marksmen, 2 engineers, a rocket soldier and 2 operators',
+      'On the second morning: a tank or two, and more soldiers',
+    ],
+    watch: [
+      'His walls are finished; yours are not. His first attack comes around nightfall',
+      'If your HQ falls or your Commander dies, it is over',
+    ],
+    tips: [
+      'Food, a quarry and a scrap yard come first. Without them the barracks soon stands still',
+      'The village half-way has roofs that look a long way down the road',
+      'If his generator is broken, the first night is your best chance: the whole west wall is dark',
+      'If there is a charge in the west gate, bring everybody close first. The hole is only a surprise once',
+      'If there is none, your two operators can still climb in at night and open a gate from the inside',
+      'His stores are in the north-west corner. Take them whole and you will have more to work with on the days after',
+    ],
+    quiet: false,
+  },
   relief: {
     situation:
       'Your outpost sits on the only road west, and they want it before our relief column gets here. You have ninety seconds to dig in. Then they come three times, harder each time. When the column arrives, their howitzers open up from the east, and somebody has to go out and silence them.',
@@ -192,7 +234,7 @@ export const MARKS: Record<MarkKind, { letter: string; name: string }> = {
   perch: { letter: 'S', name: 'Good place to shoot from' },
 };
 
-export const ROUTE_NAMES: Record<Route['kind'], string> = { rounds: 'Pairs on their rounds', road: 'Their road', attack: 'Where they attack from' };
+export const ROUTE_NAMES: Record<Route['kind'], string> = { rounds: 'Guards on their rounds', road: 'Their road', attack: 'Where they attack from' };
 
 const KINDS: Partial<Record<string, MarkKind>> = { alarm: 'alarm', breaker: 'breaker', hatch: 'tunnel', camera: 'camera', guntower: 'gun', mortar: 'gun', drums: 'fuel', charges: 'rock', junction: 'phone' };
 
@@ -204,6 +246,8 @@ const EXTRA: Record<MissionKey, { marks?: (Mark & { until?: number })[]; routes?
       { kind: 'attack', points: [{ x: 98, z: 64 }, { x: 60, z: 64 }] },
     ],
   },
+  eve: { marks: [{ kind: 'away', x: 88, z: 52 }] },
+  fort: {},
   homecoming: {},
   storm: { marks: [{ kind: 'away', x: 74, z: 26 }] },
   convoy: {
@@ -263,11 +307,13 @@ export function briefingMap(sim: Sim, key: MissionKey, difficulty: string, playe
   else if (key === 'longshot' && stage < 3) {
     for (const i of m.group('officers')) add('maybe', u.x[i], u.z[i]);
   }
-  for (const p of m.places) add('perch', p.x, p.z);
-  const target = m.status(sim).marker;
+  // (Three things to do in any order, and a way out: all of them are on the map from the start.)
+  const free = key === 'eve';
+  if (!free) for (const p of m.places) add('perch', p.x, p.z);
+  const target = free ? null : m.status(sim).marker;
   if (target && !guessing && !(key === 'convoy' && stage === 0) && !marks.some((o) => (o.kind === 'away' || o.kind === 'perch') && Math.hypot(o.x - target.x, o.z - target.z) < 3)) {
     marks.push({ kind: key === 'homecoming' && stage === 2 ? 'away' : 'goal', x: target.x, z: target.z });
-  } else if (!target && m.stage < 0) for (const g of goals(sim, key)) add('goal', g.x, g.z);
+  } else if (!target && (free || m.stage < 0)) for (const g of goals(sim, key)) add('goal', g.x, g.z);
 
   // What you're after is marked as that, whatever else it is.
   const goal = marks.filter((o) => o.kind === 'goal');
@@ -304,7 +350,14 @@ export function briefingMap(sim: Sim, key: MissionKey, difficulty: string, playe
 
 /** What it's about, before the mission has said so itself (it hasn't begun yet). */
 function goals(sim: Sim, key: MissionKey): { x: number; z: number }[] {
-  const kind = { blackout: 'generator', storm: 'radar', longshot: null, turncoat: 'cell', relief: 'hq', homecoming: null, convoy: null }[key];
+  if (key === 'eve') {
+    const m = sim.mission!;
+    return m.goal.slice(0, 3).flatMap((id, k) => {
+      const s = m.bonus[k] === 'open' ? sim.structureById(id) : null;
+      return s ? [{ x: s.tx + s.w / 2, z: s.tz + s.h / 2 }] : [];
+    });
+  }
+  const kind = { blackout: 'generator', storm: 'radar', longshot: null, turncoat: 'cell', relief: 'hq', eve: null, fort: 'hq', homecoming: null, convoy: null }[key];
   const s = kind && sim.structures.find((o) => o.kind === kind && (key === 'relief' || o.owner === ENEMY));
   return s ? [{ x: s.tx + s.w / 2, z: s.tz + s.h / 2 }] : [];
 }

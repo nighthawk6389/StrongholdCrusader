@@ -307,6 +307,11 @@ export class Sim {
     this.cellNext = new Int32Array(this.units.alive.length).fill(-1);
   }
 
+  /** A mission with rules of its own (nothing mends, alarms carry everywhere), as opposed to a battle. */
+  get scripted(): boolean {
+    return this.mission !== null && !this.mission.battle;
+  }
+
   get timeSec(): number {
     return this.startSec + this.tick * TICK_SEC;
   }
@@ -839,7 +844,7 @@ export class Sim {
         for (const id of c.ids) if (owned(id)) u.stance[id] = c.holdFire ? STANCE_HOLD_FIRE : 0;
         break;
       case 'missionReady':
-        this.mission?.skip();
+        this.mission?.act(this);
         break;
       case 'run':
         this.tactics.runOn(c.ids.filter(owned));

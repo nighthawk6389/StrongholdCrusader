@@ -770,6 +770,11 @@ export class AiCommander implements Controller {
     ];
   }
 
+  /** Not ready to attack for this much longer (seconds). */
+  wait(sec: number): void {
+    this.nextAttackAt += sec;
+  }
+
   /** Called with the step's events before they're drained (see Sim.step). */
   observe(sim: Sim, events: readonly SimEvent[]): void {
     for (const e of events) {

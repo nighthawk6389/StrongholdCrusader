@@ -473,10 +473,10 @@ export class Vision {
         facing: u.heading[i],
         half: t.fly ? Math.PI : t.vehicle ? CREW_HALF : alert ? VIEW_ALERT : VIEW_HALF,
         // From up there a drone only picks special forces out of the ground clutter when it's nearly over them.
-        sight: t.fly && !sim.mission ? Math.min(t.sight, OVERHEAD) : t.sight * (1 + 0.12 * Math.min(u.elev[i], 3)),
+        sight: t.fly && !sim.scripted ? Math.min(t.sight, OVERHEAD) : t.sight * (1 + 0.12 * Math.min(u.elev[i], 3)),
         nv: t.nightVision,
         above: t.fly > 0,
-        keen: t.fly ? (sim.mission ? 12 : 1.2) : (alert === 2 ? 2 : alert ? 1.4 : 1) * keen * dull.keen,
+        keen: t.fly ? (sim.scripted ? 12 : 1.2) : (alert === 2 ? 2 : alert ? 1.4 : 1) * keen * dull.keen,
         senses: !t.fly && !t.vehicle,
         reach: t.fly ? 1 : reach * dull.reach,
         ears: Math.hypot(u.x[i] - u.px[i], u.z[i] - u.pz[i]) > 0.02 ? FOOTFALLS : dull.ears,
@@ -738,7 +738,7 @@ export class Vision {
             const d = Math.hypot(s.x - x, s.z - z);
             if (d > s.range) continue;
             // Outside missions, somebody creeping past isn't given away at once.
-            if (sneaky && !sim.mission) traced = Math.max(traced, scent(s, d, this.pace(j)));
+            if (sneaky && !sim.scripted) traced = Math.max(traced, scent(s, d, this.pace(j)));
             else found = true;
           }
         }

@@ -191,7 +191,7 @@ export interface MissionHud extends MissionStatus {
   /** The last stage that can be started again from its beginning (null = none yet). */
   checkpoint: { stage: number; title: string } | null;
   /** A day of the campaign: who of the squad is on it, their gear and what earlier days won. */
-  campaign: { day: number; squad: { role: string; names: string[] }[]; extras: { name: string; text: string }[] } | null;
+  campaign: { day: string; squad: { role: string; names: string[] }[]; extras: { name: string; text: string }[] } | null;
   /** From the soldier you control to the marker: tiles, and radians clockwise from where you're looking. */
   distance: number | null;
   bearing: number | null;

@@ -50,8 +50,9 @@ const FRESH = 0.8 * TICK_RATE;
 const EAGER = 1.15;
 /** Steps to walk before being given the next few. */
 const STRIDE = 3;
-/** Give up looking for a better way after this many places. */
-const MAX_LOOKED = 26_000;
+/** Give up looking for a better way after this many places. From the first number on, any way that gets there will do more and more. */
+const KEEN_LOOKED = 5_000;
+const MAX_LOOKED = 22_000;
 const SQRT2 = Math.SQRT2;
 
 // Scratch paper, shared and wiped before each use.
@@ -132,7 +133,7 @@ export class Quiet {
     const { sim } = this;
     const u = sim.units;
     this.trips.delete(i);
-    if (sim.mission || !sim.vision.sneaks(i) || !UNIT_TYPES[u.kind[i]].climber || u.order[i] !== Order.Move) return false;
+    if (sim.scripted || !sim.vision.sneaks(i) || !UNIT_TYPES[u.kind[i]].climber || u.order[i] !== Order.Move) return false;
     const trip: Trip = { x, z, layer, path: [], at: 0, to: -1, planned: 0, since: 0, waited: 0, low: false };
     // (Several sent at once: the others set off, and are told the way in a moment.)
     if (this.busy !== sim.tick && !this.plan(i, trip)) return false;
@@ -228,6 +229,7 @@ export class Quiet {
     mark[start] = stamp;
     push(start, guess(start));
     let looked = 0;
+    let thrift = 1;
     let found = false;
     while (heap.length) {
       const cur = pop();
@@ -238,6 +240,8 @@ export class Quiet {
         break;
       }
       if (++looked > MAX_LOOKED) break;
+      // (A place well watched from all sides: without this they'd look everywhere else first, and find nothing.)
+      if (looked > KEEN_LOOKED) thrift = Math.max(0.01, 1 - (looked - KEEN_LOOKED) / 4000);
       const layer = cur >= n ? 1 : 0;
       const t = cur - layer * n;
       const x = t % w;
@@ -250,7 +254,7 @@ export class Quiet {
         mark[node] = stamp;
         cost[node] = nc;
         from[node] = cur;
-        push(node, nc + guess(node));
+        push(node, nc * thrift + guess(node));
       };
       for (let d = 0; d < 8; d++) {
         const nx = x + DIR_X[d];

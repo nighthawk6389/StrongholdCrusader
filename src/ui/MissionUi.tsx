@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import type { GameActions } from '../game/Game';
 import { BRIEFINGS, LEVELS } from '../game/briefings';
 import { starCount, type MissionProgress } from '../game/missionProgress';
-import { MISSION_KEYS, MISSIONS, type MissionKey } from '../sim/missions';
+import { MISSIONS, SINGLE_KEYS, type MissionKey } from '../sim/missions';
 import { BriefingMap } from './BriefingMap';
 import { useHud, type MissionHud } from './store';
 
@@ -107,6 +107,11 @@ export function MissionCard({ game }: { game: GameActions }) {
           We're ready
         </button>
       )}
+      {m.action && (
+        <button type="button" className="btn mission-ready" onClick={() => game.missionReady()}>
+          {m.action}
+        </button>
+      )}
     </div>
   );
 }
@@ -137,7 +142,7 @@ export function Briefing({ game }: { game: GameActions }) {
       <div className="panel modal briefing" role="dialog" aria-label={`Briefing: ${m.name}`}>
         <div className="briefing-head">
           <h2>
-            {m.campaign ? `Day ${m.campaign.day}: ` : ''}
+            {m.campaign?.day ? `${m.campaign.day}: ` : ''}
             {m.name}
           </h2>
           <span className="muted">{MISSIONS[m.key].views}</span>
@@ -279,7 +284,7 @@ export function MissionOutcome({ win }: { win: boolean }) {
 export function MissionsPage({ progress, onPlay }: { progress: MissionProgress; onPlay: (key: MissionKey) => void }) {
   return (
     <div className="mission-list">
-      {MISSION_KEYS.map((k) => {
+      {SINGLE_KEYS.map((k) => {
         const bits = progress[k];
         return (
           <button key={k} type="button" className={`mission-entry ${bits !== undefined ? 'done' : ''}`} onClick={() => onPlay(k)}>

@@ -7,9 +7,10 @@ import type { Post } from '../awareness';
 import { STRUCTURE_DEFS, type StructureKind } from '../structures';
 import { UNIT_TYPES, UnitKind } from '../unitTypes';
 import { blackout } from './blackout';
-import { outfitFor, type CampaignOrders, type EdgeKey, type KitKey } from './orders';
+import { outfitFor, type CampaignOrders, type EdgeKey, type KitKey, type Night } from './orders';
 import { ENEMY, PLAYER, type MissionInfo, type MissionKey, type MissionScript, type Point } from './common';
 import { convoy } from './convoy';
+import { eve, fort } from './fort';
 import { homecoming } from './homecoming';
 import { longshot } from './longshot';
 import { relief } from './relief';
@@ -17,7 +18,7 @@ import { storm } from './storm';
 import { turncoat } from './turncoat';
 
 /** In the order they are offered. */
-export const SCRIPTS: Record<MissionKey, MissionScript> = { blackout, relief, homecoming, storm, convoy, longshot, turncoat };
+export const SCRIPTS: Record<MissionKey, MissionScript> = { blackout, relief, homecoming, storm, convoy, longshot, turncoat, eve, fort };
 
 /** How the player should be looking at the battle when a stage begins. */
 export type MissionViewKind = 'foot' | 'drone' | 'command';
@@ -37,6 +38,8 @@ export interface MissionStatus {
   timer: number | null;
   /** The stage can be started early. */
   skippable: boolean;
+  /** Something to be done once, whenever you like: what the button says. */
+  action: string | null;
   /** There is a base to run, or only traps to lay (null: it's troops only). */
   builds: 'base' | 'traps' | null;
   /** 0..1: how close somebody is to making you out, and what they know already (null = not sneaking). */
@@ -87,6 +90,10 @@ export class Mission implements Controller {
   readonly kit: KitKey[];
   readonly edge: EdgeKey[];
   readonly campaign: boolean;
+  /** How the night before went. */
+  readonly night: Night | null;
+  /** A battle like any other, with a commander on the other side, that happens to be part of a story. */
+  readonly battle: boolean;
 
   constructor(
     readonly key: MissionKey,
@@ -101,6 +108,8 @@ export class Mission implements Controller {
     this.others = [...(orders?.others ?? [])];
     this.kit = [...(orders?.kit ?? [])];
     this.edge = [...(orders?.edge ?? [])];
+    this.night = orders?.night ? { ...orders.night } : null;
+    this.battle = !!SCRIPTS[key].battle;
   }
 
   /** Won on an earlier day of the campaign. */
@@ -142,7 +151,6 @@ export class Mission implements Controller {
   }
 
   status(sim: Sim): MissionStatus {
-    void sim;
     const k = Math.max(0, this.stage);
     const s = this.script.stages[k];
     const sneaking = this.script.sneaking?.[k] !== undefined;
@@ -154,6 +162,7 @@ export class Mission implements Controller {
       timer: this.timer,
       builds: this.script.builds === 'traps' && k > 0 ? null : (this.script.builds ?? null),
       skippable: this.timer !== null && this.timer > 1 && !this.ready && !!this.script.builds && k === 0,
+      action: this.stage >= 0 ? (this.script.action?.(this, sim) ?? null) : null,
       exposure: sneaking ? (this.alarm ? 1 : Math.min(1, this.exposure)) : null,
       mood: this.alarm ? 'alarm' : this.mood,
       note: this.note ?? this.shiftNote(sim),
@@ -168,9 +177,10 @@ export class Mission implements Controller {
     return this.script.stages.map((s) => ({ title: s.title, text: s.text }));
   }
 
-  /** Don't wait for the clock. */
-  skip(): void {
-    if (this.script.builds && this.stage === 0) this.ready = true;
+  /** The button on the card: don't wait for the clock, or do what it says. */
+  act(sim: Sim): void {
+    if (this.script.act) this.script.act(this, sim);
+    else if (this.script.builds && this.stage === 0) this.ready = true;
   }
 
   // ------------------------------------------------------------------ running
@@ -179,7 +189,7 @@ export class Mission implements Controller {
     if (sim.result) return;
     const u = sim.units;
     for (const k of Object.keys(this.groups)) this.groups[k] = this.groups[k].filter((i) => u.alive[i] === 1);
-    this.watch(sim);
+    if (!this.battle) this.watch(sim);
     this.script.update(this, sim);
   }
 
@@ -334,6 +344,6 @@ export class Mission implements Controller {
       sim.service.taken = [...[...this.waiting, ...this.missing].map((v) => v.who), ...this.others];
     }
     this.script.setUp(this, sim);
-    sim.habits.startShifts();
+    if (!this.battle) sim.habits.startShifts();
   }
 }

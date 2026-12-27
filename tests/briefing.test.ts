@@ -57,6 +57,12 @@ describe('briefings', () => {
     expect(m!.stage).toBe(1);
     const next = hill.map();
     expect([count(next, 'goal'), count(next, 'phone')]).toEqual([1, 0]);
+    // The night in the fort: all three things to do, less those that are done.
+    const night = open('eve', 'normal', 20);
+    expect([count(night.map(), 'goal'), count(night.map(), 'away'), count(night.map(), 'perch')]).toEqual([3, 1, 0]);
+    night.sim.damageStructure(night.sim.structureById(night.sim.mission!.goal[0])!, 1e9);
+    for (let t = 0; t < 5; t++) night.sim.step();
+    expect(count(night.map(), 'goal')).toBe(2);
     const relief = open('relief').map();
     expect(relief.routes.map((r) => r.kind)).toEqual(['attack']);
   });
@@ -82,7 +88,7 @@ describe('briefings', () => {
   });
 
   it('patrols are drawn, except on Hard', () => {
-    for (const key of ['blackout', 'storm', 'turncoat', 'longshot'] as const) {
+    for (const key of ['eve', 'blackout', 'storm', 'turncoat', 'longshot'] as const) {
       const rounds = (d: Difficulty): number => open(key, d, 20).map().routes.filter((r) => r.kind === 'rounds').length;
       expect(rounds('easy')).toBeGreaterThan(1);
       expect(rounds('normal')).toBeGreaterThan(1);

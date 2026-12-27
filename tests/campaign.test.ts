@@ -17,12 +17,14 @@ import {
   settleDay,
   suggest,
   campaignSetup,
+  nightRows,
   type Campaign,
+  type DayKey,
   type Outcome,
 } from '../src/game/campaign';
 import { setupFromParams, setupQuery, sameMatch } from '../src/game/setup';
 import { scene } from '../src/game/story';
-import { MISSION_KEYS, type MissionKey } from '../src/sim/missions';
+import { MISSION_KEYS } from '../src/sim/missions';
 import { loadSim, saveSim } from '../src/sim/save';
 import { createScenario, ENEMY, PLAYER } from '../src/sim/scenario';
 import { soldierName } from '../src/sim/service';
@@ -33,7 +35,7 @@ const run = (sim: Sim, ticks: number): void => {
   for (let i = 0; i < ticks; i++) sim.step();
 };
 const start = (c: Campaign): Sim => createScenario('mission', 1, c.difficulty, { mission: missionOf(c)!, campaign: ordersFor(c) }).sim;
-const at = (key: MissionKey, over: Partial<Campaign> = {}): Campaign => ({ ...newCampaign(77, 'normal'), day: DAYS.indexOf(key), ...over });
+const at = (key: DayKey, over: Partial<Campaign> = {}): Campaign => ({ ...newCampaign(77, 'normal'), day: DAYS.indexOf(key), ...over });
 
 /** A day won, with everybody who went in one piece (except as told). */
 function won(c: Campaign, o: { stars?: number; dead?: number[]; hp?: Record<number, number>; strangers?: Outcome['alive'] } = {}): Campaign {
@@ -49,7 +51,8 @@ function won(c: Campaign, o: { stars?: number; dead?: number[]; hp?: Record<numb
 
 describe('campaign: the squad and the days', () => {
   it('covers every mission once and starts with a squad that fits, all with different surnames', () => {
-    expect([...DAYS].sort()).toEqual([...MISSION_KEYS].sort());
+    // (The Relief Column was its first day once. It's still there to play on its own.)
+    expect([...DAYS, 'relief'].sort()).toEqual([...MISSION_KEYS].sort());
     const c = newCampaign(5, 'normal');
     for (const r of ROLES) expect(c.squad.filter((m) => m.kind === r.kind).length).toBeLessThanOrEqual(r.room);
     const surnames = c.squad.map((m) => soldierName(m.who).split(' ').pop());
@@ -71,12 +74,12 @@ describe('campaign: the squad and the days', () => {
   });
 
   it('the dead stay dead, the badly hurt sit one day out, the rest gain experience', () => {
-    const c = newCampaign(9, 'normal');
+    const c = { ...newCampaign(9, 'normal'), day: 1 };
     const [a, b, d] = suggest(c).men;
     const next = won(c, { dead: [a], hp: { [b]: 0.2 } });
-    expect(next.day).toBe(1);
+    expect(next.day).toBe(2);
     expect(next.squad.some((m) => m.who === a)).toBe(false);
-    expect(next.lost).toEqual([expect.objectContaining({ who: a, how: 'killed', day: 0 })]);
+    expect(next.lost).toEqual([expect.objectContaining({ who: a, how: 'killed', day: 1 })]);
     expect(next.squad.find((m) => m.who === b)!.hurt).toBe(1);
     const before = c.squad.find((m) => m.who === d)!;
     expect(next.squad.find((m) => m.who === d)!).toMatchObject({ hurt: 0, battles: before.battles + 1, xp: before.xp + 1.5 });
@@ -88,7 +91,7 @@ describe('campaign: the squad and the days', () => {
   });
 
   it('survivors from other units join where the squad is short, three at most, never over the room there is', () => {
-    const c = newCampaign(9, 'normal');
+    const c = { ...newCampaign(9, 'normal'), day: 1 };
     const strangers = Array.from({ length: 12 }, (_, k) => ({ who: 60001 + k, kind: k < 8 ? UnitKind.Rifleman : UnitKind.Engineer, xp: k, kills: k, battles: 1, hp: 1 }));
     const next = won(c, { strangers });
     expect(next.last!.joined.length).toBe(2); // one rifleman and one engineer: then it's full
@@ -98,7 +101,7 @@ describe('campaign: the squad and the days', () => {
   });
 
   it('bonus goals win things for the days after, and a clear sky gets the wounded home', () => {
-    let c = won(at('relief'), { stars: 2 });
+    let c = won(at('fort'), { stars: 2 });
     expect(c.edge).toEqual(['stores']);
     c = won(c, { stars: 7 });
     expect(c.edge).toEqual(['stores', 'schedule', 'shortages']);
@@ -128,6 +131,27 @@ describe('campaign: the squad and the days', () => {
     expect(end.squad.some((m) => m.who === missing[0])).toBe(true);
   });
 
+  it('the night in the fort: what was broken, who was taken down and whether they rang goes along to the siege', () => {
+    const c = newCampaign(12, 'normal');
+    expect(missionOf(c)).toBe('eve');
+    expect(suggest(c).men.length).toBe(2);
+    const settle = (stars: number, night: { kills: number; alarm: boolean }, alive = true): Campaign =>
+      settleDay(c, { key: 'eve', stars, night, sent: suggest(c).men, alive: alive ? ordersFor(c).men.map((m) => ({ ...m, hp: 1 })) : [] });
+    const good = settle(5, { kills: 3, alarm: false });
+    expect(missionOf(good)).toBe('fort');
+    expect(good.edge).toEqual(['dark', 'burnt']);
+    expect(ordersFor(good).night).toEqual({ kills: 3, alarm: false });
+    expect(nightRows(good.night!).map((r) => [r.key, r.good])).toEqual([['kills', true], ['quiet', true]]);
+    // Nobody came back: the morning comes all the same, with what they got done.
+    const bad = settle(2, { kills: 0, alarm: true }, false);
+    expect(missionOf(bad)).toBe('fort');
+    expect(bad.edge).toEqual(['charge']);
+    expect(bad.lost.length).toBe(2);
+    expect(nightRows(bad.night!).map((r) => [r.key, r.good])).toEqual([['alarm', false]]);
+    // After the siege it's in the past.
+    expect(ordersFor(won(good)).night ?? null).toBeNull();
+  });
+
   it('there is something to say on every day, however it went', () => {
     for (const difficulty of ['easy', 'hard'] as const) {
       for (const stars of [0, 7]) {
@@ -139,7 +163,7 @@ describe('campaign: the squad and the days', () => {
           c = won(c, { stars, dead: stars ? [] : suggest(c).men.slice(0, 2) });
         }
         expect(scene(c).title).toBe('The road is open');
-        expect(c.stars.length).toBe(7);
+        expect(c.stars.length).toBe(8);
       }
     }
     // The whole squad gone: it still goes on, with others.
@@ -167,15 +191,31 @@ describe('campaign: in the browser', () => {
     c = { ...c, picks: suggest(c) };
     saveCampaign(c);
     expect(loadCampaign()).toEqual(c);
-    for (const bad of ['{oops', '5', '[]', '{"v":2}']) {
+    for (const bad of ['{oops', '5', '[]', '{"v":3}']) {
       data.set('siege-campaign', bad);
       expect(loadCampaign()).toBeNull();
     }
     data.set('siege-campaign', JSON.stringify({ v: 1, day: 99, squad: [{ who: 5, kind: 200 }, null, { who: 7, kind: UnitKind.Operator, xp: 1e9 }, { who: 7, kind: 0 }], lost: 'x', edge: ['nope', 'skies'] }));
     const mended = loadCampaign()!;
-    expect(mended.day).toBe(7);
+    expect(mended.day).toBe(DAYS.length);
     expect(mended.squad).toEqual([{ who: 7, kind: UnitKind.Operator, xp: 1000, kills: 0, battles: 0, hurt: 0 }]);
     expect(mended.edge).toEqual(['skies']);
+  });
+
+  it('one from before the fort was the first chapter carries on where it was', () => {
+    const c = won(at('homecoming'), { stars: 2, dead: [suggest(at('homecoming')).men[0]] });
+    // (What it looked like then: a day shorter, without the night.)
+    const old = { ...c, v: 1, day: c.day - 1, stars: [5, ...c.stars.slice(2)], lost: c.lost.map((l) => ({ ...l, day: l.day - 1 })), last: null };
+    data.set('siege-campaign', JSON.stringify(old));
+    const now = loadCampaign()!;
+    expect(missionOf(now)).toBe('storm');
+    expect(now.squad).toEqual(c.squad);
+    expect(now.lost).toEqual(c.lost);
+    expect(now.stars.length).toBe(now.day);
+    expect(scene(now).lines.length).toBeGreaterThan(2);
+    // One that had only just begun starts with the night.
+    data.set('siege-campaign', JSON.stringify({ ...newCampaign(4, 'easy'), v: 1 }));
+    expect(missionOf(loadCampaign()!)).toBe('eve');
   });
 
   it("the address says it's the campaign, and only today's mission counts", () => {
@@ -184,7 +224,7 @@ describe('campaign: in the browser', () => {
     const setup = setupFromParams(new URLSearchParams(setupQuery(campaignSetup(c)!)))!;
     expect(setup).toMatchObject({ mission: 'convoy', campaign: true });
     expect(isToday(setup)).toBe(true);
-    expect(isToday({ ...setup, mission: 'relief' })).toBe(false);
+    expect(isToday({ ...setup, mission: 'fort' })).toBe(false);
     expect(sameMatch(setup, { ...setup, campaign: undefined })).toBe(false);
     expect(isToday({ ...setup, campaign: undefined })).toBe(false);
   });
@@ -192,13 +232,9 @@ describe('campaign: in the browser', () => {
 
 describe('campaign: in the missions', () => {
   /** The first places go to the squad; every mission really has as many as PLACES says. */
-  const PUSH: Record<MissionKey, (sim: Sim) => void> = {
-    relief: (sim) => {
-      sim.mission!.ready = true;
-      run(sim, 5);
-      sim.mission!.vars.sent = 3;
-      for (const i of [...sim.mission!.group('attack')]) sim.combat.damageUnit(i, 1e6, -1);
-    },
+  const PUSH: Record<DayKey, (sim: Sim) => void> = {
+    eve: () => undefined,
+    fort: () => undefined,
     convoy: () => undefined,
     homecoming: (sim) => {
       const m = sim.mission!;
@@ -277,8 +313,8 @@ describe('campaign: in the missions', () => {
     const soft = start(at('storm', { picks: { men: [], kit: ['soles', 'gloves'] } }));
     expect(soft.outfit).toMatchObject({ owner: PLAYER, tread: 0.72, grip: 0.65 });
     // Supplies.
-    const rich = start(at('relief', { picks: { men: [], kit: ['supplies'] } }));
-    const poor = start(at('relief', { picks: { men: [], kit: [] } }));
+    const rich = start(at('fort', { picks: { men: [], kit: ['supplies'] } }));
+    const poor = start(at('fort', { picks: { men: [], kit: [] } }));
     expect(rich.economy.player(PLAYER).funds).toBe(poor.economy.player(PLAYER).funds + 250);
     // Dressings: patched up when the next stage begins.
     const [med] = [start(at('storm', { picks: { men: [], kit: ['dressings'] } }))];

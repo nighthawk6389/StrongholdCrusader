@@ -29,7 +29,7 @@ import { useHud } from '../ui/store';
 import { mapInfo } from '../sim/maps';
 import { clearMission, missionSetup, missionTitle } from './missionProgress';
 import { DEFAULT_SEED, MATCH_PARAMS, TRAIL, clearTrailStage, setupQuery, trailSetup, type MatchSetup } from './setup';
-import { DAYS, EDGE_INFO, isToday, KIT_INFO, loadCampaign, ROLES, missionOf, ordersFor, saveCampaign, settleDay, type Outcome } from './campaign';
+import { dayLabel, DAYS, EDGE_INFO, isToday, KIT_INFO, nightRows, loadCampaign, ROLES, missionOf, ordersFor, saveCampaign, settleDay, type Outcome } from './campaign';
 import { keepVeterans, veteranRank, veteransFor } from './veterans';
 import { RANKS, rankFor, rankedName, serves, type Veteran } from '../sim/service';
 import { DOZER_FILL_SEC } from '../sim/combat';
@@ -118,6 +118,7 @@ export interface GameActions {
   briefingMap(): BriefingMap;
   drawGround(ctx: CanvasRenderingContext2D, view: { x: number; z: number; w: number; h: number }): void;
   missionReady(): void;
+  goOn(): void;
   /** Campaign: back to the squad. */
   toCampaign(): void;
   playMission(key: MissionKey): void;
@@ -631,7 +632,7 @@ export class Game implements GameActions {
       this.missionTimer = 0.15;
       this.pushMission();
     }
-    audio.update(dt, { place: 'field', daylight: this.sim.cycle.daylight, mission: !!this.sim.mission, paused: this.paused, over: !!this.sim.result });
+    audio.update(dt, { place: 'field', daylight: this.sim.cycle.daylight, mission: this.sim.scripted, paused: this.paused, over: !!this.sim.result });
     audio.setWind(this.paused ? 0 : Math.max(0, 1 - this.sim.haze) * 0.4);
     const inControl = this.controlled >= 0 || this.controlledStruct >= 0;
     this.soundscape.update(dt, this.listener(), this.controlled, this.paused || this.sim.result ? 0 : this.speed * (this.slowMo && inControl ? 0.5 : 1));
@@ -804,12 +805,13 @@ export class Game implements GameActions {
   /** The people behind the result: the best soldier, who goes on to the next stage, and the ranked soldiers who fell. */
   /** Campaign: who set out, and what helps them (for the briefing). */
   private describeDay(o: CampaignOrders | undefined, key: MissionKey | null | undefined): MissionHud['campaign'] {
-    if (!o || !key) return null;
+    const d = DAYS.findIndex((k) => k === key);
+    if (!o || !key || d < 0) return null;
     const squad = ROLES.map((r) => ({ role: r.name, names: o.men.filter((v) => v.kind === r.kind).map((v) => rankedName(v.who, rankFor(v.xp))) })).filter((r) => r.names.length);
-    return { day: DAYS.indexOf(key) + 1, squad, extras: [...o.kit.map((k) => KIT_INFO[k]), ...o.edge.filter((e) => EDGE_INFO[e].on.includes(key)).map((e) => EDGE_INFO[e])] };
+    return { day: dayLabel(d), squad, extras: [...o.kit.map((k) => KIT_INFO[k]), ...o.edge.filter((e) => EDGE_INFO[e].on.includes(key)).map((e) => EDGE_INFO[e]), ...(o.night ? nightRows(o.night) : [])] };
   }
 
-  /** Campaign: the day is won. Write down what became of everybody, and what it has earned. */
+  /** Campaign: the day is won (or the night is over, whoever came back). Write down what became of everybody, and what it has earned. */
   private closeDay(): void {
     const c = loadCampaign();
     const m = this.sim.mission!;
@@ -820,10 +822,17 @@ export class Game implements GameActions {
       if (!u.alive[i] || u.owner[i] !== this.player || !serves(u.kind[i]) || !u.who[i]) continue;
       alive.push({ who: u.who[i], kind: u.kind[i], xp: u.xp[i], kills: u.kills[i], battles: u.battles[i], hp: u.hp[i] / UNIT_TYPES[u.kind[i]].hp });
     }
-    const next = settleDay(c, { key: m.key, stars: m.stars, alive, sent: m.sent });
+    const next = settleDay(c, { key: m.key, stars: m.stars, alive, sent: m.sent, night: m.key === 'eve' ? { kills: m.vars.kills ?? 0, alarm: m.alarm && !m.vars.late } : undefined });
     if (!saveCampaign(next)) this.toast("Couldn't save the campaign: this browser isn't letting the game store data", 6);
     const tomorrow = missionOf(next);
     setHud({ campaignDay: { report: next.last!, next: tomorrow && missionTitle(tomorrow) } });
+  }
+
+  /** Campaign: nobody came back from the night, but the morning comes all the same. */
+  goOn(): void {
+    clearCheckpoint();
+    this.closeDay();
+    this.toCampaign();
   }
 
   /** Campaign: back to the squad, to plan the day (again, or the next one). */
@@ -1358,6 +1367,7 @@ export class Game implements GameActions {
         audio.play('lock', e, near, 0.8);
         break;
       case 'tunnel':
+      case 'rigged':
         audio.play('lock', e, near, 0.4);
         break;
     }
@@ -1365,7 +1375,7 @@ export class Game implements GameActions {
 
   /** In a battle: what raiders did to you, or yours to them. */
   private tellRaid(e: Extract<SimEvent, { type: 'device' }>): void {
-    if (this.sim.mission) return;
+    if (this.sim.scripted) return;
     const s = this.sim.structureById(e.id);
     if (!s) return;
     const [home, mine] = [s.owner === this.player, e.owner === this.player];
@@ -1397,7 +1407,7 @@ export class Game implements GameActions {
           this.tellRaid(e);
           break;
         case 'siren':
-          if (this.sim.mission) break;
+          if (this.sim.scripted) break;
           if (e.owner === this.player) this.raiseAlert(e.x, e.z, 'Alarm! Enemies at your walls');
           else this.toast('Their alarm is ringing');
           break;
@@ -1749,7 +1759,7 @@ export class Game implements GameActions {
         this.renderer.fx.moveMarker(s.tx + s.w / 2, s.tz + s.h / 2);
         if (!again) {
           this.sim.enqueue({ type: 'useDevice', owner: this.player, ids, id: s.id });
-          if (s.kind === 'gate' && s.owner !== this.player && !this.sim.mission) this.toast('One of them sneaks in to open the gate', 3);
+          if (s.kind === 'gate' && s.owner !== this.player && !this.sim.scripted) this.toast('One of them sneaks in to open the gate', 3);
           return;
         }
       }
@@ -2165,11 +2175,11 @@ export class Game implements GameActions {
       ctx.fillRect(u.x[i] * sx - r / 2, u.z[i] * sz - r / 2, r, r);
     }
     // Things to be used: all of them in a mission, in a battle those your operators could go for.
-    const sneaking = !sim.mission && this.selected.size > 0 && [...this.selected].every((i) => sim.vision.sneaks(i));
-    if (sim.mission || sneaking) {
+    const sneaking = !sim.scripted && this.selected.size > 0 && [...this.selected].every((i) => sim.vision.sneaks(i));
+    if (sim.scripted || sneaking) {
       ctx.fillStyle = '#7fe6d2';
       for (const s of sim.structures) {
-        if (!sim.devices.works(s.id) || !(sim.devices.special(s.kind) || (sneaking && s.kind === 'gate'))) continue;
+        if (!sim.devices.works(s.id) || !(sim.devices.special(s.kind) || (sneaking && s.kind === 'gate') || sim.devices.rigs.get(s.id) === false)) continue;
         if (sneaking && (s.owner === this.player || s.owner === 0)) continue;
         const [dx, dz] = [(s.tx + s.w / 2) * sx, (s.tz + s.h / 2) * sz];
         ctx.beginPath();
@@ -2683,7 +2693,7 @@ export class Game implements GameActions {
     }
     const c = this.controlled;
     return {
-      mode: this.mode,
+      mode: sim.mission?.battle ? 'skirmish' : this.mode,
       view: hud.view,
       played: this.playedSec,
       phase: sim.cycle.phase,

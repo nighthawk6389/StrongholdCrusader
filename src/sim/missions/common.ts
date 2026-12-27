@@ -1,3 +1,4 @@
+import type { OpponentKey } from '../ai';
 import { ringBlueprint, type Side } from '../blueprint';
 import type { DesertMapSpec, GameMap } from '../map';
 import type { Sim } from '../sim';
@@ -12,7 +13,7 @@ export interface Point {
   z: number;
 }
 
-export type MissionKey = 'blackout' | 'relief' | 'homecoming' | 'storm' | 'convoy' | 'longshot' | 'turncoat';
+export type MissionKey = 'blackout' | 'relief' | 'homecoming' | 'storm' | 'convoy' | 'longshot' | 'turncoat' | 'eve' | 'fort';
 
 export interface MissionInfo {
   key: MissionKey;
@@ -23,6 +24,8 @@ export interface MissionInfo {
   /** Extra goals: one star each. */
   bonus: [string, string, string];
   seed: number;
+  /** One half of a chapter: only makes sense in the campaign. */
+  chapter?: boolean;
 }
 
 interface Stage {
@@ -46,6 +49,11 @@ export interface MissionScript {
   sneaking?: Record<number, string>;
   /** Stages with a base to run or things to build. */
   builds?: 'base' | 'traps';
+  /** A whole battle against this commander, by the rules of any other battle. */
+  battle?: OpponentKey;
+  /** Something you can do once, from the card: what it says on the button (null: not now), and doing it. */
+  action?(m: Mission, sim: Sim): string | null;
+  act?(m: Mission, sim: Sim): void;
 }
 
 /** Lays things out for one side. */

@@ -13,12 +13,25 @@ export interface CampaignOrders {
   others: number[];
   kit: KitKey[];
   edge: EdgeKey[];
+  /** How the night before a siege went. */
+  night?: Night | null;
+}
+
+/** Of those taken down in the night, this many at most are missed in the morning. */
+export const MISSED = 5;
+
+/** What the other side noticed of a night inside their walls. */
+export interface Night {
+  /** Guards taken out. */
+  kills: number;
+  /** The alarm went off. */
+  alarm: boolean;
 }
 
 export const KITS = ['plates', 'soles', 'gloves', 'charges', 'dressings', 'supplies'] as const;
 export type KitKey = (typeof KITS)[number];
 
-export const EDGES = ['stores', 'schedule', 'shortages', 'captain', 'skies', 'papers', 'leaderless'] as const;
+export const EDGES = ['stores', 'schedule', 'shortages', 'captain', 'skies', 'papers', 'leaderless', 'dark', 'charge', 'burnt'] as const;
 export type EdgeKey = (typeof EDGES)[number];
 
 /** What your soldiers wear and carry, as multipliers on what every soldier does. */
