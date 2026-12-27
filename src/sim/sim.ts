@@ -6,6 +6,7 @@ import { Economy } from './economy';
 import { AT_GOAL, CLIMB_BASE, DIR_X, DIR_Z, FlowFieldCache, SWITCH_LAYER, fieldKey } from './flowfield';
 import { Vision } from './vision';
 import { Block, Tile, TOP_STEP, type GameMap } from './map';
+import { Quiet } from './quiet';
 import { Rng } from './rng';
 import { STRUCTURE_DEFS, footprint, stepHeight, structureTop, type ResId, type Structure, type StructureKind } from './structures';
 import { Awareness } from './awareness';
@@ -256,6 +257,7 @@ export class Sim {
   readonly devices: Devices;
   readonly hands: Hands;
   readonly habits: Habits;
+  readonly quiet: Quiet;
   /** What one side's soldiers wear and carry (campaign missions). */
   outfit: Outfit = { ...PLAIN };
   director: WaveDirector | null = null;
@@ -300,6 +302,7 @@ export class Sim {
     this.devices = new Devices(this);
     this.hands = new Hands(this);
     this.habits = new Habits(this);
+    this.quiet = new Quiet(this);
     this.cellHead = new Int32Array(this.map.width * this.map.height).fill(-1);
     this.cellNext = new Int32Array(this.units.alive.length).fill(-1);
   }
@@ -458,6 +461,7 @@ export class Sim {
       const z = Math.floor(u.z[i]);
       if (x >= s.tx && z >= s.tz && x < s.tx + s.w && z < s.tz + s.h) u.layer[i] = 0;
     }
+    this.devices.gone(s);
     const idx = this.structures.indexOf(s);
     if (idx >= 0) this.structures.splice(idx, 1);
     this.structById.delete(s.id);
@@ -501,6 +505,7 @@ export class Sim {
     this.habits.onSpawn(id);
     this.ropes.onSpawn(id);
     this.devices.onSpawn(id);
+    this.quiet.onSpawn(id);
     this.hands.onSpawn(id);
     this.vision.onSpawn(id);
     return id;
@@ -674,6 +679,7 @@ export class Sim {
     this.habits.update();
     this.ropes.update();
     this.devices.update();
+    this.quiet.update();
     this.hands.update();
     this.updateMovement();
     this.drones.update();
@@ -703,6 +709,7 @@ export class Sim {
       const ids = c.ids.filter(owned);
       this.awareness.ordered(ids);
       this.devices.ordered(ids);
+      this.quiet.ordered(ids);
     }
     switch (c.type) {
       case 'move': {
@@ -1544,6 +1551,7 @@ export class Sim {
     this.awareness.hash(mix);
     this.ropes.hash(mix);
     this.devices.hash(mix);
+    this.quiet.hash(mix);
     this.hands.hash(mix);
     return h >>> 0;
   }

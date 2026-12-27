@@ -1,4 +1,4 @@
-import { Block, Tile, type GameMap } from './map';
+import { Block, GATE_OPEN, Tile, type GameMap } from './map';
 
 /** 8 neighbour directions: E, SE, S, SW, W, NW, N, NE (in +x / +z grid space). */
 export const DIR_X = [1, 1, 0, -1, -1, -1, 0, 1] as const;
@@ -9,8 +9,8 @@ const DIR_COST = [1, Math.SQRT2, 1, Math.SQRT2, 1, Math.SQRT2, 1, Math.SQRT2] as
 export const SWITCH_LAYER = 8;
 /** Direction codes CLIMB_BASE + d: a rope to the other layer of neighbour d (climbers bring their own; see Ropes). */
 export const CLIMB_BASE = 9;
-const CLIMB_UP_COST = 10;
-const CLIMB_DOWN_COST = 6;
+export const CLIMB_UP_COST = 10;
+export const CLIMB_DOWN_COST = 6;
 /** The same where a rope already hangs: that way is open to everyone on foot. */
 const ROPE_UP_COST = 7;
 const ROPE_DOWN_COST = 4;
@@ -120,7 +120,7 @@ function readGround(map: GameMap, team: number, breach: boolean): Ground {
     for (let x = 0; x < w; x++) {
       const i = z * w + x;
       const b = map.blocked[i];
-      let ok = b === Block.Free || (b === Block.Gate && map.gateOwner[i] === team);
+      let ok = b === Block.Free || (b === Block.Gate && (map.gateOwner[i] === team || map.gateOwner[i] === GATE_OPEN));
       if (breach && isBreachable(map, i, team)) {
         enter[i] = BREACH_COST;
         ok = true;

@@ -107,6 +107,8 @@ export function planBreaches(
     directMargin?: number;
     /** Cost per radian of going round the base (a big army at home makes long marches risky). */
     marchCost?: number;
+    /** Only gates (somebody inside is going to open one). */
+    gates?: boolean;
   },
 ): BreachPlan[] {
   const map = sim.map;
@@ -129,7 +131,7 @@ export function planBreaches(
     [0, -1],
   ];
   for (const s of sim.structures) {
-    if (s.owner !== enemy || !OPENABLE.has(s.kind)) continue;
+    if (s.owner !== enemy || !OPENABLE.has(s.kind) || (opts.gates && s.kind !== 'gate')) continue;
     const wx = s.tx + s.w / 2;
     const wz = s.tz + s.h / 2;
     for (const [dx, dz] of dirs) {

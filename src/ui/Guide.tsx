@@ -287,9 +287,25 @@ const SECTIONS: Section[] = [
           ['Sight.', 'In the dark you only see enemies who are close, lit or making noise. So do they.'],
           ['Light.', 'Floodlights watch one direction and searchlights sweep. Flares light up a spot for a while. Any lamp can be shot out, but somebody may hear it.'],
           ['Generators.', 'Destroy theirs and their lights go out. Guard yours.'],
-          ['Sensors and dogs', 'catch people who sneak.'],
+          ['Sensors and dogs', 'notice people who sneak, sooner the closer they come. Dogs smell them even when they lie still.'],
           ['SF Operators', 'have night vision, silenced guns, ropes for walls and one charge each.'],
           ['The night shift', 'keeps people working after dark, and they like you less for it.'],
+        ]}
+      />
+    ),
+  },
+  {
+    key: 'raid',
+    name: 'Night raids',
+    body: (touch) => (
+      <Points
+        list={[
+          ['Their gate', `opens from the inside. ${touch ? 'Tap' : 'Right-click'} it with only operators selected, and one of them goes: out of sight as far as possible, over the wall and to the gate. The others wait for your word.`],
+          ['Your army', 'waits outside in the dark, out of sight of the walls. When the gate opens, send everyone in. They run through and fight inside.'],
+          ['Before that,', 'cut the alarm box, so that nobody comes running, or throw the breaker: their lights stay off until somebody walks over and switches them on.'],
+          ['They do the same to you.', 'At night a commander may send operators to your breaker, your alarm and your gate, with an army waiting outside.'],
+          ['To stop them,', 'light the walls from inside, keep somebody by each gate, and put an Alarm Box, a sensor or a kennel where a wall is quiet.'],
+          ['An open gate', `is shut by hand. ${touch ? 'Tap' : 'Right-click'} it with a soldier selected, once no enemy is close to it.`],
         ]}
       />
     ),

@@ -929,6 +929,7 @@ export class Tactics {
     const { sim } = this;
     const u = sim.units;
     if (!sim.vision.sneaks(i) || !sim.awareness.holding(i)) return false;
+    if (sim.quiet.low(i)) return true;
     const l = u.order[i] === Order.Follow ? u.leader[i] : -1;
     if (l >= 0) {
       if (Math.hypot(u.x[l] - u.x[i], u.z[l] - u.z[i]) > 9) return false; // left behind: catch up

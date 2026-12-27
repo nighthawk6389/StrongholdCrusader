@@ -1,5 +1,5 @@
 import type { Post } from './awareness';
-import { beats, doorPosts, forwardPosts, gatePosts, highPosts, outward } from './stations';
+import { beats, doorPosts, fittingPosts, forwardPosts, gatePosts, highPosts, outward } from './stations';
 import { ringBlueprint, ringReserve, type Piece, type Side } from './blueprint';
 import { Tile } from './map';
 import type { Controller, Sim, SimEvent } from './sim';
@@ -120,6 +120,8 @@ export interface Personality {
     hire?: string[];
     /** Said when the chosen wall gives way and the troops pour through. */
     breach?: string[];
+    /** Said when their people have opened your gate from the inside. */
+    gate?: string[];
     /** Signature lines: once early on, then now and again in place of an attack line. */
     catchphrase?: string[];
     /** Named lead tank (see `namedTank`): first deployed, leading an attack, destroyed, replaced ({n} = "Second"…). */
@@ -150,6 +152,8 @@ interface Siege {
   angle: number;
   /** Strength (worth) when it set off. */
   strength: number;
+  /** Special forces who go over the wall and open `wall` (a gate) from the inside while the rest wait. */
+  inside?: number[];
 }
 
 const ORDINALS = ['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth', 'Seventh', 'Eighth', 'Ninth', 'Tenth'];
@@ -219,6 +223,7 @@ export const OLD_SARGE: Personality = {
     win: ['Good effort. Same time tomorrow?'],
     lose: ['Well... you earned it. Carry on.'],
     breach: ['Hole in the wall! Go, go, go!', "There's our door. Move!"],
+    gate: ['Your gate is open, kid. Somebody should have been watching it.'],
     catchphrase: ['Mind the wire, kid. Every time. Mind the wire.', 'Walls first. Coffee second.', 'Back in my day we dug these by hand.'],
   },
 };
@@ -271,6 +276,7 @@ export const JACKAL: Personality = {
     win: ['Too slow! Better luck next time.'],
     lose: ["Fine, fine. You're quicker than you look."],
     breach: ["Side door's open, boys!", 'Who needs the front gate?'],
+    gate: ['Look at that. They left it open for us.'],
     catchphrase: ["Knock knock. It's breakfast.", 'Fast in, faster out.', 'Never stay for the second course.'],
   },
 };
@@ -328,6 +334,7 @@ export const THE_ENGINEER: Personality = {
     win: ['Your defenses failed inspection.'],
     lose: ['Hm. I underestimated your load capacity.'],
     breach: ['Breach confirmed. Proceed in an orderly fashion.', 'Structural failure, exactly as calculated.'],
+    gate: ['A gate is only as strong as whoever stands behind it. Nobody did.'],
     catchphrase: ['Measure twice. Blow it up once.', 'Every structure has a weak point. I brought a list.', 'Mind the gap.'],
   },
 };
@@ -388,6 +395,7 @@ export const WARDEN: Personality = {
     win: ['Your sentence begins now.'],
     lose: ['The perimeter... has fallen.'],
     breach: ['The wall is open. Take the yard.', 'Breach on the flank. Advance.'],
+    gate: ['An unguarded gate. Unforgivable.'],
     catchphrase: ['Lights on. Nobody gets in.', 'Every wall is a promise. I keep mine.', 'Count is clear. Count is always clear.'],
   },
 };
@@ -444,6 +452,7 @@ export const THE_BROKER: Personality = {
     win: ['Pleasure doing business.'],
     lose: ['Fine. Name your price.'],
     breach: ["Door's open. Go collect.", 'Access granted. Bill them for the wall.'],
+    gate: ['Two people and one winch. Cheapest gate I ever bought.'],
     catchphrase: ['Everything has a price.', "It's not personal. It's billable.", 'Read the fine print. Oh, wait. There is none.'],
   },
 };
@@ -506,6 +515,7 @@ export const NIGHTSHADE: Personality = {
     win: ['Goodnight.'],
     lose: ['...the dawn came early.'],
     breach: ['Inside.', 'The wall is gone. So are we.'],
+    gate: ['Your gate is open. Did you hear it?', 'We let ourselves in. Now everybody can.'],
     catchphrase: ['Lights out.', "You won't hear the door.", 'We were never here.'],
   },
 };
@@ -563,6 +573,7 @@ export const DUCHESS_VARGA: Personality = {
     win: ['Another castle for the collection.'],
     lose: ['Hm. You may keep this one.'],
     breach: ['Through the gap, darling. Do keep up.', 'A door at last. How civilised.'],
+    gate: ['You left the gate open for me, darling. How thoughtful.'],
     catchphrase: ['Steel is patient, darling.', 'Rosie sends her regards.', 'I do so love the sound of treads in the morning.'],
     tankNew: ['Warm up the engine. Rosie wants to say hello.', 'Rosie is out of the garage. Do be nice to her.'],
     tankAttack: ['Here comes Rosie, darling. Do try to look surprised.', 'Rosie, dear, lead the way.', 'Make way for Rosie.'],
@@ -630,6 +641,7 @@ export const THE_QUARTERMASTER: Personality = {
     win: ['Account closed.'],
     lose: ['Audit complete. I appear to be insolvent.'],
     breach: ['Access acquired. Proceed per the manifest.', 'The wall has been... reallocated.'],
+    gate: ['Gate: open. Signed for by nobody. Typical.'],
     catchphrase: ['In triplicate, please.', 'Everything counted. Everything accounted for.', 'Supply wins wars. Sign here.'],
   },
 };
@@ -1322,6 +1334,7 @@ export class AiCommander implements Controller {
       { kind: 'floodlight', tx: hx - f * r, tz: hz, rot: -f * q },
       { kind: 'floodlight', tx: hx, tz: hz - r, rot: Math.PI },
       { kind: 'floodlight', tx: hx, tz: hz + r, rot: 0 },
+      { kind: 'alarm', tx: hx + f * 3, tz: hz + 1, rot: 0 },
     ];
     for (const k of kit) {
       const key = `${k.kind}@${k.tx},${k.tz}`;
@@ -1359,7 +1372,12 @@ export class AiCommander implements Controller {
       sx += u.x[i];
       sz += u.z[i];
     }
-    if (n === 0) return;
+    if (n === 0) {
+      // Nobody in sight, but the alarm has just gone: light up where they were.
+      const scare = sim.devices.scare.get(this.owner);
+      if (!scare || sim.tick - (sim.devices.raised.get(this.owner) ?? -1e9) > 200) return;
+      [n, sx, sz] = [1, scare.x, scare.z];
+    }
     this.lastFlareAt = sim.elapsed;
     sim.enqueue({ type: 'flare', owner: this.owner, x: sx / n, z: sz / n });
   }
@@ -1551,12 +1569,12 @@ export class AiCommander implements Controller {
           best = k;
         }
       }
-      // Night raiders keep a special-forces team on hand before anything else.
+      // Night raiders keep a special-forces team on hand before anything else; most of the others like to have a couple.
       const ops = byKind.get(UnitKind.Operator) ?? 0;
       if (
-        this.personality.nightOps &&
         this.difficulty !== 'easy' &&
-        ops < (this.difficulty === 'hard' ? 6 : 4) &&
+        ops < this.nightTeam &&
+        (this.personality.nightOps || army.length >= 6) &&
         !sim.economy.recruitBlocker(this.owner, UnitKind.Operator) &&
         p.funds >= UNIT_TYPES[UnitKind.Operator].funds + 5
       ) {
@@ -1570,9 +1588,10 @@ export class AiCommander implements Controller {
     for (const sg of this.sieges) {
       sg.ids = sg.ids.filter(mine);
       sg.feint = sg.feint.filter(mine);
+      if (sg.inside) sg.inside = sg.inside.filter(mine);
     }
     if (this.scout >= 0 && !mine(this.scout)) this.scout = -1;
-    const busy = new Set([...this.raidGroup, ...this.saboteurs, ...this.sieges.flatMap((sg) => [...sg.ids, ...sg.feint]), this.scout]);
+    const busy = new Set([...this.raidGroup, ...this.saboteurs, ...this.sieges.flatMap((sg) => [...sg.ids, ...sg.feint, ...(sg.inside ?? [])]), this.scout]);
     const free = army.filter(
       (i) => !this.garrison.has(i) && !busy.has(i) && !sim.combat.assault[i] && u.order[i] !== Order.Control && u.task[i] !== Task.Recruit,
     );
@@ -1613,7 +1632,9 @@ export class AiCommander implements Controller {
       return;
     }
     this.huntCommander(sim, free);
-    this.nightSabotage(sim, free);
+    const raid = this.raidTonight(sim, free);
+    // (With only a couple of operators, a gate matters more than a generator.)
+    if (!raid || free.filter((i) => u.kind[i] === UnitKind.Operator).length >= 4) this.nightSabotage(sim, free);
 
     // Attack when the field army is big enough (and has engineers if the enemy has walls).
     if (this.attackGroup.length === 0 && this.lastAttackLaunched && !this.reportedFailure) {
@@ -1626,6 +1647,15 @@ export class AiCommander implements Controller {
       }
     }
     if (this.sieges.length) this.manageSieges(sim);
+    if (raid && !this.sieges.length && free.length >= 6) {
+      // Whatever else is going on: in the dark, round the other side.
+      this.raidedNight = Math.floor(sim.timeSec / CYCLE_SEC);
+      const [size, next] = [this.attackSize, this.nextAttackAt];
+      this.launchAttack(sim, free, free.reduce((a, i) => a + worth(u.kind[i]), 0));
+      this.attackSize = size;
+      this.nextAttackAt = Math.max(next, sim.elapsed + this.tuning.attackGap * 0.5);
+      return;
+    }
     if (this.attackGroup.length > 0) {
       this.manageAssault(sim, free);
       return;
@@ -1651,6 +1681,29 @@ export class AiCommander implements Controller {
     this.launchAttack(sim, free, strength);
   }
 
+  /** The last night they came for a gate. */
+  private raidedNight = -1;
+
+  /** How many operators to keep on hand. */
+  private get nightTeam(): number {
+    const hard = this.difficulty === 'hard';
+    if (this.personality.nightOps) return hard ? 6 : 4;
+    return this.personality.mix[UnitKind.Operator] ? (hard ? 3 : 2) : 0;
+  }
+
+  /**
+   * Is this a night to have two operators open one of their gates from the inside, with whoever else there is waiting
+   * outside? Nightshade and everybody on Hard try it every night, the others every second one, and not the first.
+   */
+  private raidTonight(sim: Sim, free: readonly number[]): boolean {
+    const { cycle } = sim;
+    if (this.difficulty === 'easy' || cycle.phase !== 'night' || cycle.phaseT > 0.45) return false;
+    const night = Math.floor(sim.timeSec / CYCLE_SEC);
+    if (this.raidedNight === night || (!this.personality.nightOps && this.difficulty !== 'hard' && night % 2 === 0)) return false;
+    if (!sim.structures.some((s) => s.owner === this.enemy && s.kind === 'gate')) return false;
+    return free.filter((i) => sim.units.kind[i] === UnitKind.Operator).length >= 2;
+  }
+
   /** Where soldiers wait between fights: gates, rounds, and forward positions in cover. Looked at again now and then. */
   private stations: Post[] = [];
   /** Roofs and hilltops near home for the marksmen and machine guns (the big maps). */
@@ -1667,13 +1720,18 @@ export class AiCommander implements Controller {
       const gates = gatePosts(sim, this.owner, this.home, face);
       const rounds = beats(sim, this.owner, this.home, this.ring + (this.outer.length ? 4 : 0));
       const out = this.ring + (this.outer.length ? 7 : 3);
+      // Behind the walls: by the alarm, the breaker and the gates.
+      const inner = fittingPosts(sim, this.owner, this.home);
+      const inside = { easy: 0, normal: 2, hard: 3 }[this.difficulty];
       if (sim.map.relief) this.heights = highPosts(sim, this.owner, this.home, face, out, 44).slice(0, 5);
       this.stations = [
         ...gates.slice(0, 2),
         ...doorPosts(sim, this.owner).slice(0, 1),
+        ...inner.slice(0, inside),
         ...rounds.slice(3),
         ...forwardPosts(sim, this.owner, this.home, face, 28, out, out + 8),
         ...gates.slice(2),
+        ...inner.slice(inside),
         ...rounds.slice(0, 3),
       ];
     }
@@ -1863,7 +1921,10 @@ export class AiCommander implements Controller {
     const u = sim.units;
     const hq = sim.economy.hqOf(this.enemy);
     if (!hq) return;
-    let ids = [...free];
+    // Operators are for the night: by day they stay behind (unless nobody else can open a wall).
+    const dark = sim.cycle.phase === 'night' || sim.cycle.phase === 'dusk';
+    const spare = !dark && this.difficulty !== 'easy' && free.some((i) => u.kind[i] !== UnitKind.Operator && this.opener(sim, i));
+    let ids = spare ? free.filter((i) => u.kind[i] !== UnitKind.Operator) : [...free];
     // All in: far stronger than anything we've seen of them, and late enough to finish it.
     if (this.difficulty !== 'easy' && sim.elapsed > 600 && strength >= this.knownEnemy * 2 + 6 && this.garrison.size > 2) {
       const pulled = [...this.garrison].slice(2);
@@ -1884,8 +1945,11 @@ export class AiCommander implements Controller {
     const from = this.centroid(sim, main);
     this.mem.failures = this.mem.failures.filter((f) => sim.elapsed - f.at < 600);
     const prongs = this.difficulty === 'hard' && main.length >= 14 ? 2 : 1;
+    // In the dark, with people who can get over a wall: wait outside a gate while they open it from the inside.
+    const inside = this.gateTeam(sim, main);
     const plans = planBreaches(sim, this.owner, this.enemy, this.home, this.mem, {
-      max: prongs,
+      max: inside.length ? 1 : prongs,
+      gates: inside.length > 0,
       spread: 1.2,
       noise: this.difficulty === 'hard' ? 3 : 6,
       // Small raiding parties go in hard and fast; big armies can afford the long way round.
@@ -1894,7 +1958,7 @@ export class AiCommander implements Controller {
     if (plans.length) {
       // Share the wall-breakers out so every prong can open its own hole.
       const groups: number[][] = plans.map(() => []);
-      const ordered = [...main].sort((a, b) => Number(this.opener(sim, b)) - Number(this.opener(sim, a)) || a - b);
+      const ordered = main.filter((i) => !inside.includes(i)).sort((a, b) => Number(this.opener(sim, b)) - Number(this.opener(sim, a)) || a - b);
       ordered.forEach((id, k) => groups[k % groups.length].push(id));
       plans.forEach((plan, k) => {
         const g = groups[k];
@@ -1912,8 +1976,9 @@ export class AiCommander implements Controller {
           since: sim.elapsed,
           angle: plan.angle,
           strength: g.reduce((a, i) => a + worth(u.kind[i]), 0),
+          inside: inside.length ? inside : undefined,
         });
-        sim.enqueue({ type: 'move', owner: this.owner, ids: g, x: route[0].x, z: route[0].z });
+        sim.enqueue({ type: 'move', owner: this.owner, ids: [...g, ...inside], x: route[0].x, z: route[0].z });
       });
       return;
     }
@@ -1939,6 +2004,16 @@ export class AiCommander implements Controller {
       return;
     }
     this.assaultNow(sim, ids);
+  }
+
+  /** Two of those going, if it's dark and will stay dark long enough, who could open a gate for the rest. */
+  private gateTeam(sim: Sim, ids: readonly number[]): number[] {
+    const { cycle } = sim;
+    if (cycle.phase !== 'night' && cycle.phase !== 'dusk') return [];
+    if (cycle.phase === 'night' && cycle.phaseT > 0.6) return [];
+    const team = ids.filter((i) => sim.units.kind[i] === UnitKind.Operator).slice(0, 2);
+    // Somebody has to come through it.
+    return ids.length - team.length >= 3 ? team : [];
   }
 
   /** Units that can open a wall: charges, a dozer blade with charges left, a big gun. */
@@ -2004,14 +2079,21 @@ export class AiCommander implements Controller {
         this.lastBreachAngle = sg.angle;
         this.assaultNow(sim, sg.ids);
         if (sg.feint.length) this.assaultNow(sim, sg.feint);
+        if (sg.inside?.length) this.assaultNow(sim, sg.inside);
         done();
       };
+      // A way in is a way in, whoever left it open.
+      if (sg.phase === 'breach' && sim.devices.gates.has(sg.wall)) {
+        this.say(sim, sg.inside?.length ? 'gate' : 'breach');
+        storm();
+        continue;
+      }
       if (sg.phase === 'march') {
         const wp = sg.route[sg.leg];
         const there = sg.ids.filter((i) => Math.hypot(u.x[i] - wp.x, u.z[i] - wp.z) < 6).length;
         // Badly mauled on the way: pull back and live to try again (they fight back as they walk).
         if (now < sg.strength * 0.45) {
-          sim.enqueue({ type: 'move', owner: this.owner, ids: [...sg.ids, ...sg.feint], x: this.home.x, z: this.home.z + 2 });
+          sim.enqueue({ type: 'move', owner: this.owner, ids: [...sg.ids, ...sg.feint, ...(sg.inside ?? [])], x: this.home.x, z: this.home.z + 2 });
           this.nextAttackAt = Math.min(this.nextAttackAt, sim.elapsed + this.tuning.attackGap * 0.6);
           done();
           continue;
@@ -2021,7 +2103,7 @@ export class AiCommander implements Controller {
           sg.since = sim.elapsed;
           if (sg.leg < sg.route.length) {
             const next = sg.route[sg.leg];
-            sim.enqueue({ type: 'move', owner: this.owner, ids: sg.ids, x: next.x, z: next.z });
+            sim.enqueue({ type: 'move', owner: this.owner, ids: [...sg.ids, ...(sg.inside ?? [])], x: next.x, z: next.z });
             // On the last leg: the diversion hits the front gate now, drawing defenders away from the approach.
             if (sg.leg === sg.route.length - 1 && sg.feint.length) {
               sim.enqueue({ type: 'assault', owner: this.owner, ids: sg.feint, target: this.enemy });
@@ -2035,6 +2117,13 @@ export class AiCommander implements Controller {
             continue;
           }
           sg.phase = 'breach';
+          if (sg.inside?.length) {
+            // Quietly now. Nobody else shows themselves until it opens.
+            sim.enqueue({ type: 'useDevice', owner: this.owner, ids: [sg.inside[0]], id: sg.wall });
+            const breaker = sg.inside.length > 1 ? sim.structures.find((s) => s.owner === this.enemy && s.kind === 'breaker' && sim.devices.job(sg.inside![1], s)) : undefined;
+            if (breaker) sim.enqueue({ type: 'useDevice', owner: this.owner, ids: [sg.inside[1]], id: breaker.id });
+            continue;
+          }
           if (sg.feint.length) {
             sim.enqueue({ type: 'assault', owner: this.owner, ids: sg.feint, target: this.enemy });
             sg.feint = [];
@@ -2047,6 +2136,19 @@ export class AiCommander implements Controller {
       if (!this.enemyStructure(sim, sg.wall)) {
         this.say(sim, 'breach');
         storm();
+        continue;
+      }
+      if (sg.inside) {
+        const team = sg.inside;
+        if (team.length && sim.elapsed - sg.since < 70 && now >= sg.strength * 0.6) {
+          if (!team.some((i) => sim.devices.aimOf(i) === sg.wall)) sim.enqueue({ type: 'useDevice', owner: this.owner, ids: team, id: sg.wall });
+          continue;
+        }
+        // They didn't make it. The usual way, then.
+        sg.ids.push(...team);
+        sg.inside = undefined;
+        sg.since = sim.elapsed;
+        this.orderBreach(sim, sg, true);
         continue;
       }
       const openers = sg.ids.filter((i) => this.opener(sim, i));
@@ -2141,8 +2243,8 @@ export class AiCommander implements Controller {
   }
 
   /**
-   * Sneaky: once a night (Normal and up), special forces slip over the walls to blow up the enemy's
-   * generators (lights out), then gun towers, then the HQ. They come home at dawn.
+   * Sneaky: once a night (Normal and up), special forces slip over the walls. One cuts the alarm and throws the
+   * breaker; the others blow up the generators, then gun towers, then the HQ. They come home at dawn.
    */
   private nightSabotage(sim: Sim, free: number[]): void {
     if (this.difficulty === 'easy') return;
@@ -2156,9 +2258,7 @@ export class AiCommander implements Controller {
       return;
     }
     if (this.saboteurs.length) {
-      const idle = this.saboteurs.filter((i) => u.order[i] === Order.Idle);
-      const target = idle.length ? this.sabotageTarget(sim) : null;
-      if (target) sim.enqueue({ type: 'attackStructure', owner: this.owner, ids: idle, structure: target.id });
+      this.sabotage(sim, this.saboteurs.filter((i) => u.order[i] === Order.Idle && !sim.devices.aimOf(i)));
       return;
     }
     const nightNo = Math.floor(sim.timeSec / CYCLE_SEC);
@@ -2169,13 +2269,30 @@ export class AiCommander implements Controller {
       .filter((i) => u.kind[i] === UnitKind.Operator && u.charges[i] > 0 && u.order[i] === Order.Idle)
       .slice(0, this.personality.nightOps ? 4 : 3);
     if (ops.length < 2) return;
-    const target = this.sabotageTarget(sim);
-    if (!target) return;
+    if (!this.sabotageTarget(sim)) return;
     this.sabotageNight = nightNo;
     this.sabotageCount++;
     this.saboteurs = ops;
+    this.fittingsLeft = 2;
     for (const o of ops) free.splice(free.indexOf(o), 1);
-    sim.enqueue({ type: 'attackStructure', owner: this.owner, ids: ops, structure: target.id });
+    this.sabotage(sim, ops);
+  }
+
+  /** How many more alarms and breakers this raid sees to (they come back on, and nobody stays to do it all night). */
+  private fittingsLeft = 0;
+
+  private sabotage(sim: Sim, idle: readonly number[]): void {
+    let men = idle;
+    for (const kind of ['alarm', 'breaker'] as const) {
+      if (!men.length || this.fittingsLeft <= 0) break;
+      const s = sim.structures.find((q) => q.kind === kind && q.owner === this.enemy && sim.devices.job(men[0], q) && !this.saboteurs.some((i) => sim.devices.aimOf(i) === q.id));
+      if (!s) continue;
+      this.fittingsLeft--;
+      sim.enqueue({ type: 'useDevice', owner: this.owner, ids: [men[0]], id: s.id });
+      men = men.slice(1);
+    }
+    const target = men.length ? this.sabotageTarget(sim) : null;
+    if (target) sim.enqueue({ type: 'attackStructure', owner: this.owner, ids: [...men], structure: target.id });
   }
 
   private sabotageTarget(sim: Sim): Structure | null {

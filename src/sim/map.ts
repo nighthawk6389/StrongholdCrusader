@@ -20,11 +20,14 @@ export const Tile = {
 export type TileType = (typeof Tile)[keyof typeof Tile];
 
 /** Passability values stored in `GameMap.blocked`. */
+/** In `gateOwner`: standing open, so anybody can walk through. */
+export const GATE_OPEN = 255;
+
 export const Block = {
   Free: 0,
   Terrain: 1,
   Structure: 2,
-  /** Gatehouse: walkable on the ground only for `gateOwner`'s team. */
+  /** Gatehouse: walkable on the ground only for `gateOwner`'s team (or anybody, see GATE_OPEN). */
   Gate: 3,
   /** Anti-tank ditch: nobody walks or drives across, but shots and sight pass over it. */
   Ditch: 4,
@@ -246,7 +249,7 @@ export class GameMap {
     const i = tz * this.width + tx;
     if (layer === 1) return this.deck[i] === 1;
     const b = this.blocked[i];
-    return b === Block.Free || (b === Block.Gate && this.gateOwner[i] === team);
+    return b === Block.Free || (b === Block.Gate && (this.gateOwner[i] === team || this.gateOwner[i] === GATE_OPEN));
   }
 
   walkableAt(x: number, z: number, layer: number, team: number): boolean {

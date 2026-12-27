@@ -26,6 +26,8 @@ export const VIEW_HALF = 1.1;
 const VIEW_ALERT = 1.45;
 export const GUN_HALF = 0.95;
 export const CAMERA_HALF = 0.55;
+/** How far off drones make out special forces outside missions. */
+const OVERHEAD = 12;
 /** Vehicle crews look out all round, more or less. */
 const CREW_HALF = 1.9;
 /** For this much further round, a soldier still catches movement out of the corner of an eye: not as far off, nor as fast. */
@@ -143,7 +145,7 @@ export interface Watcher {
   ears: number;
 }
 
-interface Sensor {
+export interface Sensor {
   x: number;
   z: number;
   range: number;
@@ -470,10 +472,11 @@ export class Vision {
         h: u.elev[i] + EYE,
         facing: u.heading[i],
         half: t.fly ? Math.PI : t.vehicle ? CREW_HALF : alert ? VIEW_ALERT : VIEW_HALF,
-        sight: t.sight * (1 + 0.12 * Math.min(u.elev[i], 3)),
+        // From up there a drone only picks special forces out of the ground clutter when it's nearly over them.
+        sight: t.fly && !sim.mission ? Math.min(t.sight, OVERHEAD) : t.sight * (1 + 0.12 * Math.min(u.elev[i], 3)),
         nv: t.nightVision,
         above: t.fly > 0,
-        keen: t.fly ? 12 : (alert === 2 ? 2 : alert ? 1.4 : 1) * keen * dull.keen,
+        keen: t.fly ? (sim.mission ? 12 : 1.2) : (alert === 2 ? 2 : alert ? 1.4 : 1) * keen * dull.keen,
         senses: !t.fly && !t.vehicle,
         reach: t.fly ? 1 : reach * dull.reach,
         ears: Math.hypot(u.x[i] - u.px[i], u.z[i] - u.pz[i]) > 0.02 ? FOOTFALLS : dull.ears,
@@ -553,17 +556,21 @@ export class Vision {
   /** How far a watcher makes out stealthy unit j in front of it where it is now, in tiles. */
   reachOf(w: Watcher, j: number): number {
     const u = this.sim.units;
-    const lit = this.lightAt(u.x[j], u.z[j]);
+    const moving = Math.abs(u.x[j] - u.px[j]) + Math.abs(u.z[j] - u.pz[j]) > 0.004;
+    return this.reachAt(w, j, u.x[j], u.z[j], moving, this.pace(j), u.posture[j]);
+  }
+
+  private reachAt(w: Watcher, j: number, x: number, z: number, moving: boolean, pace: number, posture: number): number {
+    const lit = this.lightAt(x, z);
     const dark = 1 - lit;
     if (w.above) return w.sight * (lit + dark * w.nv);
-    const moving = Math.abs(u.x[j] - u.px[j]) + Math.abs(u.z[j] - u.pz[j]) > 0.004;
-    const low = u.posture[j] === Posture.Stand ? 1 : u.posture[j] === Posture.Kneel ? 0.8 : 0.65;
+    const low = posture === Posture.Stand ? 1 : posture === Posture.Kneel ? 0.8 : 0.65;
     // The dark hides people; standing in a light doesn't, but somebody still has to be looking.
     const hide = 1 - (1 - this.stealthOf(j) * (moving ? 1 : 0.7)) * dark;
     const { haze } = this.sim;
     const far = Math.min(w.sight * (lit + dark * w.nv) * hide * low * (1 + (DAY_SIGHT - 1) * this.sim.cycle.daylight) * haze, this.inGrass(j, w.x, w.z, w.h));
-    if (far < 4 && u.posture[j] !== Posture.Stand && this.sim.map.inBrush(u.x[j], u.z[j])) return far * w.reach;
-    return (w.senses ? Math.hypot(far, CLOSE[this.pace(j)] * CLOSE_LOW[u.posture[j]] * (0.5 + 0.5 * haze)) : far) * w.reach;
+    if (far < 4 && posture !== Posture.Stand && this.sim.map.inBrush(x, z)) return far * w.reach;
+    return (w.senses ? Math.hypot(far, CLOSE[pace] * CLOSE_LOW[posture] * (0.5 + 0.5 * haze)) : far) * w.reach;
   }
 
   /** Set by `noticing`: was that by ear? */
@@ -598,8 +605,27 @@ export class Vision {
     return Math.max(rate, heard);
   }
 
+  /** The same for somebody planning ahead: how fast w would make out unit j creeping past (x, z)? */
+  creeping(w: Watcher, j: number, x: number, z: number): number {
+    const dx = x - w.x;
+    const dz = z - w.z;
+    const d = Math.hypot(dx, dz);
+    const front = this.reachAt(w, j, x, z, true, 1, Posture.Kneel);
+    const ear = w.senses ? EARSHOT[1] * EARSHOT_LOW[Posture.Kneel] * Math.min(1, this.sim.awareness.hush) * w.ears : 0;
+    if (d > front && d > ear) return 0;
+    const off = w.half >= Math.PI || d < 0.4 ? 0 : Math.acos(Math.max(-1, Math.min(1, (dx * Math.sin(w.facing) + dz * Math.cos(w.facing)) / d)));
+    const ahead = off <= w.half;
+    const reach = ahead ? front : off <= w.half + SIDE_VIEW && w.senses ? front * SIDE_REACH : 0;
+    if (d > reach && d > ear) return 0;
+    const open = w.above || this.sightline(w.x, w.z, w.h, x, z, TARGET_H[Posture.Kneel]);
+    const f = d / (reach || 1);
+    const seen = d <= reach && open ? (w.keen * (ahead ? 1 : 0.7)) / (NOTICE_NEAR + (NOTICE_FAR - NOTICE_NEAR) * f * f) : 0;
+    const near = d / (ear * (open ? 1 : 0.5) || 1e-6);
+    return Math.max(seen, near < 1 ? w.keen * (0.5 + 1.1 * (1 - near)) : 0);
+  }
+
   /** Special forces: `team` builds up suspicion of unit j while anybody notices it. Returns whether it's seen. */
-  private suspect(team: number, j: number, watchers: readonly Watcher[], given: boolean): boolean {
+  private suspect(team: number, j: number, watchers: readonly Watcher[], given: boolean, traced = 0): boolean {
     const { sim } = this;
     const u = sim.units;
     const n = this.notice[team];
@@ -618,6 +644,7 @@ export class Vision {
       }
     }
     if (given) rate = Math.max(rate, 1e3);
+    else rate = Math.max(rate, traced);
     const dt = VISION_TICKS * TICK_SEC;
     n[j] = rate > 0 ? Math.min(NOTICE_MAX, was + rate * dt) : Math.max(0, was - dt / FORGET_SEC);
     if (best && (rate > 0 || this.eye[j] === -2)) {
@@ -632,6 +659,17 @@ export class Vision {
       if (was < this.wits.checks && n[j] >= this.wits.checks) sim.awareness.check(best.unit, x, z);
     }
     return n[j] >= 1;
+  }
+
+  /** Working sensors and dogs of `team`. */
+  sensors(team: number): Sensor[] {
+    const out: Sensor[] = [];
+    for (const s of this.sim.structures) {
+      const def = STRUCTURE_DEFS[s.kind];
+      if (s.owner !== team || !def.sensor || !(s.powered || def.sensor.kind === 'dogs')) continue;
+      out.push({ x: s.tx + s.w / 2, z: s.tz + s.h / 2, range: def.sensor.range, dogs: def.sensor.kind === 'dogs' });
+    }
+    return out;
   }
 
   private computeDetection(): void {
@@ -651,12 +689,7 @@ export class Vision {
       let watchers: Watcher[] | null = null;
       seen.fill(0);
       const observers = this.observers(team);
-      const sensors: Sensor[] = [];
-      for (const s of sim.structures) {
-        const def = STRUCTURE_DEFS[s.kind];
-        if (s.owner !== team || !def.sensor || !(s.powered || def.sensor.kind === 'dogs')) continue;
-        sensors.push({ x: s.tx + s.w / 2, z: s.tz + s.h / 2, range: def.sensor.range, dogs: def.sensor.kind === 'dogs' });
-      }
+      const sensors = this.sensors(team);
 
       const eyes = relief ? spread(observers) : observers;
       for (let j = 0; j < u.count; j++) {
@@ -698,15 +731,18 @@ export class Vision {
             }
           }
         }
+        let traced = 0;
         if (!found) {
           for (const s of sensors) {
-            if ((s.dogs || moving) && Math.hypot(s.x - x, s.z - z) <= s.range) {
-              found = true;
-              break;
-            }
+            if (!s.dogs && !moving) continue;
+            const d = Math.hypot(s.x - x, s.z - z);
+            if (d > s.range) continue;
+            // Outside missions, somebody creeping past isn't given away at once.
+            if (sneaky && !sim.mission) traced = Math.max(traced, scent(s, d, this.pace(j)));
+            else found = true;
           }
         }
-        if (sneaky) found = this.suspect(team, j, (watchers ??= this.watchers(team)), found);
+        if (sneaky) found = this.suspect(team, j, (watchers ??= this.watchers(team)), found, traced);
         else if (relief) {
           const n = this.linger[team];
           if (found) n[j] = Math.round(LINGER / (VISION_TICKS * TICK_SEC));
@@ -719,6 +755,13 @@ export class Vision {
       }
     }
   }
+}
+
+/** How fast dogs or a sensor get wind of somebody `d` tiles away (1 = found out after a second): creeping, walking or running. */
+export function scent(s: Sensor, d: number, pace: number): number {
+  const near = 1 - d / s.range;
+  // (A dog smells you whether you move or not.)
+  return s.dogs ? (0.2 + 1.4 * near * near) * [0.8, 0.8, 1.2][pace] : (0.25 + 1.1 * near) * [0.5, 0.7, 1.4][pace];
 }
 
 function smoothstep(e0: number, e1: number, x: number): number {

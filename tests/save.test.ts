@@ -76,6 +76,35 @@ describe('save games', () => {
     expect(copy.hash()).toBe(sim.hash());
   });
 
+  it('picks up a night raid where it was: the operator on their way, the gate open, the lights out', { timeout: 60_000 }, () => {
+    const { sim, enemyBase: E } = createScenario('skirmish', 5, 'normal');
+    runSec(sim, 5);
+    sim.skipToPhase('night');
+    const gate = sim.structures.find((s) => s.kind === 'gate' && s.owner !== PLAYER) ?? sim.placeStructure('gate', 2, E.x - 9, E.z + 9, Math.PI / 2)!;
+    const breaker = sim.structures.find((s) => s.kind === 'breaker' && s.owner !== PLAYER)!;
+    const [a, b] = [0, 2].map((k) => sim.spawnUnit(UnitKind.Operator, PLAYER, gate.tx - 16, gate.tz + k));
+    sim.enqueue({ type: 'useDevice', owner: PLAYER, ids: [a], id: gate.id });
+    sim.enqueue({ type: 'useDevice', owner: PLAYER, ids: [b], id: breaker.id });
+    runSec(sim, 4);
+    expect(sim.quiet.under(a)).toBe(true);
+    for (const sec of [0, 25, 25]) {
+      runSec(sim, sec);
+      const copy = roundTrip(sim, 'skirmish', 5, 'normal');
+      expect(copy.hash()).toBe(sim.hash());
+      expect([...copy.devices.gates.keys()]).toEqual([...sim.devices.gates.keys()]);
+      const twin = roundTrip(sim, 'skirmish', 5, 'normal');
+      runSec(copy, 40);
+      runSec(twin, 40);
+      expect(copy.hash()).toBe(twin.hash());
+      if (sec === 25) continue;
+      // And the original goes the same way.
+      const from = roundTrip(sim, 'skirmish', 5, 'normal');
+      runSec(sim, 10);
+      runSec(from, 10);
+      expect(from.hash()).toBe(sim.hash());
+    }
+  });
+
   it('is compact enough for browser storage', { timeout: 60_000 }, () => {
     const { sim } = createScenario('skirmish', 1337, 'hard');
     runSec(sim, 300);

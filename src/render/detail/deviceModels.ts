@@ -257,6 +257,16 @@ export const deviceModels: Partial<Record<StructureKind, (k: Kit) => void>> = {
 
 /** Moving parts, each with its origin where it turns. */
 export const deviceParts: Record<string, (k: Kit) => void> = {
+  /** Half of a gatehouse's sliding steel gate, shut, on the +x side: ribbed plates and a warning band. */
+  gateLeaf(k) {
+    k.box(S.Paint, P.oliveDark, 0.74, 1.5, 0.06, 0.375, 0.79, 0, { wear: 0.6, r: 0.01 });
+    for (const f of [-1, 1]) {
+      for (const x of [0.06, 0.28, 0.5, 0.7]) k.box(S.Paint, P.oliveDark, 0.05, 1.48, 0.04, x, 0.79, f * 0.045, { wear: 0.65 });
+      for (const y of [0.12, 0.62, 1.46]) k.box(S.Paint, P.oliveDark, 0.72, 0.055, 0.045, 0.375, y, f * 0.045, { wear: 0.65 });
+      for (let i = 0; i < 6; i++) k.box(S.Paint, i % 2 ? P.dark : P.yellow, 0.118, 0.12, 0.01, 0.075 + i * 0.12, 1.12, f * 0.068, { wear: 0.6, r: 0.002 });
+    }
+  },
+
   /** Hinged on its left edge, which is at x = 0; closed it runs along +x. */
   cageDoor(k) {
     const [w, h] = [0.68, 1.26];

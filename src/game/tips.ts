@@ -36,6 +36,10 @@ export interface TipFacts {
   watched: boolean;
   /** You were attacked in the last few seconds. */
   attacked: boolean;
+  /** Is there a shut enemy gate; does one of yours stand open; did somebody throw your breaker? */
+  theirGate: boolean;
+  myGateOpen: boolean;
+  myPowerOut: boolean;
   /** Fireteams calling for help on the radio. */
   calls: number;
   enemiesNear: boolean;
@@ -109,6 +113,30 @@ export const TIPS: Tip[] = [
     when: (f) => f.aloft,
   },
   // ---- from above, urgent first
+  {
+    id: 'my-gate',
+    view: 'rts',
+    title: 'Your gate stands open',
+    desktop: 'Anybody can walk in. Right-click it with a soldier selected to shut it. Soldiers with nothing to do near it go by themselves once it is clear.',
+    touch: 'Anybody can walk in. Tap it with a soldier selected to shut it. Soldiers with nothing to do near it go by themselves once it is clear.',
+    when: (f) => f.myGateOpen,
+  },
+  {
+    id: 'my-power',
+    view: 'rts',
+    title: 'Somebody cut your power',
+    desktop: 'Raiders are inside. Right-click the breaker box by your HQ with a soldier selected to switch it back on, and look at your gates.',
+    touch: 'Raiders are inside. Tap the breaker box by your HQ with a soldier selected to switch it back on, and look at your gates.',
+    when: (f) => f.myPowerOut,
+  },
+  {
+    id: 'raid',
+    view: 'rts',
+    title: 'Open their gate from inside',
+    desktop: 'Right-click an enemy gate with only operators selected. One of them sneaks in over the wall and opens it. Have your army waiting outside.',
+    touch: 'Tap an enemy gate with only operators selected. One of them sneaks in over the wall and opens it. Have your army waiting outside.',
+    when: (f) => fighting(f) && f.theirGate && f.selected > 0 && f.kinds.size === 1 && f.kinds.has(UnitKind.Operator) && (f.phase === 'dusk' || f.phase === 'night'),
+  },
   {
     id: 'attacked',
     view: 'rts',

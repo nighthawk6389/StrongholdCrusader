@@ -64,6 +64,7 @@ export type SoundKind =
   | 'glass'
   | 'fuse'
   | 'lock'
+  | 'gate'
   | 'line'
   | 'rockfall'
   | 'starter'
@@ -656,6 +657,15 @@ export class AudioEngine {
         for (let k = 0; k < 3; k++) this.clack(out, t + k * 0.09, 1300 + k * 500, 0.35);
         this.tone(out, t + 0.34, 'sawtooth', 190, 320, 0.5, 0.05);
         return 0.9;
+      case 'gate':
+        // A motor takes the strain, chains rattle, and steel runs along its rail until it hits the stop.
+        this.clack(out, t, 700, 0.4);
+        this.tone(out, t + 0.08, 'sawtooth', 58, 82, 1.7, 0.16);
+        this.sweepBand(out, t + 0.1, 420, 760, 1.6, 0.22);
+        for (let k = 0; k < 9; k++) this.clack(out, t + 0.16 + k * 0.17 + Math.random() * 0.04, 1500 + Math.random() * 900, 0.12);
+        this.burst(out, t + 1.8, 190, 1.2, 0.22, 0.7, 'lowpass');
+        this.clack(out, t + 1.8, 480, 0.5);
+        return 2.1;
       case 'line':
         // Somebody else's voices, down a telephone line.
         for (let k = 0; k < 5; k++) this.voice(out, t + k * 0.17, 210 + Math.random() * 60, 0.11, 0.16);

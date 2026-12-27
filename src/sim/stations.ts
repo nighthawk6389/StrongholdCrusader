@@ -74,6 +74,39 @@ export function doorPosts(sim: Sim, owner: number): Post[] {
   return out;
 }
 
+/** Next to whatever somebody creeping in at night would go for: the alarm, the breaker, and the inside of each gate. */
+export function fittingPosts(sim: Sim, owner: number, c: Point): Post[] {
+  const { map, devices } = sim;
+  const out: Post[] = [];
+  for (const kind of ['alarm', 'breaker', 'gate'] as const) {
+    for (const s of sim.structures) {
+      if (s.owner !== owner || s.kind !== kind) continue;
+      const g = centre(s);
+      if (kind === 'gate') {
+        const n = devices.inner(s);
+        const [nx, nz] = s.h > s.w ? [n, 0] : [0, n];
+        // To one side of the way through, looking across it.
+        for (const side of [1, -1]) {
+          const p = { x: g.x + nx * 1.7 - nz * side * 1.6, z: g.z + nz * 1.7 + nx * side * 1.6 };
+          if (!map.walkableAt(p.x, p.z, 0, owner)) continue;
+          out.push({ ...p, layer: 0, face: Math.atan2(nx, nz) + side * 0.7, scan: 1.1 });
+          break;
+        }
+        continue;
+      }
+      // On the side away from the middle, with their back to it.
+      const away = Math.atan2(g.x - c.x, g.z - c.z);
+      for (const turn of [0, 0.8, -0.8, 1.6, -1.6, 3.1]) {
+        const p = { x: g.x + Math.sin(away + turn) * 1.4, z: g.z + Math.cos(away + turn) * 1.4 };
+        if (!map.walkableAt(p.x, p.z, 0, owner)) continue;
+        out.push({ ...p, layer: 0, face: away + turn, scan: 1.2 });
+        break;
+      }
+    }
+  }
+  return out;
+}
+
 /** Walks round the outside of a base with walls `r` tiles from its middle: each a beat between two corners. */
 export function beats(sim: Sim, owner: number, c: Point, r: number): Post[] {
   const out: Post[] = [];

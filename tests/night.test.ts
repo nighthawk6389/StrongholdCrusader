@@ -119,6 +119,8 @@ describe('noise, stealth and sensors', () => {
     dogs.placeStructure('kennel', PLAYER, 10, 10);
     const op2 = dogs.spawnUnit(UnitKind.Operator, ENEMY, 11.5, 16.5);
     runTicks(dogs, 6);
+    expect(dogs.vision.isSeen(PLAYER, op2)).toBe(false); // it takes them a moment
+    runTicks(dogs, 5 * TICK_RATE);
     expect(dogs.vision.isSeen(PLAYER, op2)).toBe(true);
   });
 

@@ -230,8 +230,8 @@ Fight at night:
   come over to look at what they half see or hear; on Hard there are more of them, they see further, and the briefing
   doesn't show their rounds.
 - **Detection:**
-  - **Motion sensors** catch anything that moves nearby, lit or not.
-  - **K9 kennels** sniff out everyone close by, even operators lying still.
+  - **Motion sensors** pick up anything that moves nearby, lit or not; creep past slowly and it takes them longer.
+  - **K9 kennels** sniff out everyone close by, even operators lying still, sooner the closer they come.
   - Unsilenced gunfire gives the shooter away for a few seconds.
 - **Night vision:** take control of an SF Operator or a Marksman at night to see through their optics.
 
@@ -244,6 +244,15 @@ Things to use, on foot (**Space** or the prompt) or by sending soldiers (right-c
 - **Fuel drums** burn and set each other off: a fuse, or one round.
 - **Tunnels**, **cages**, **telephone junctions**, **rigged rock faces**, trucks standing still, and any enemy gun tower
   or mortar pit with nobody left at it.
+
+**Night raids.** A gate opens from the inside, and both sides know it:
+- Select operators only and right-click (or tap) an enemy gate. One of them picks a way round that nobody watches, waits
+  for patrols to pass, goes over the wall and opens it. The army you left outside pours in; the enemy sends somebody to shut it.
+- Every castle has a **breaker** by its HQ (lights and guns that need power go dead until somebody switches it back on)
+  and theirs has an **alarm box**, which can be cut. Build alarm boxes of your own: they ring when one of yours sees an
+  enemy near one, and half the idle soldiers nearby come to meet them behind the wall while the rest keep their posts.
+- On Normal and Hard the commanders raid you too: operators over a quiet wall to your breaker, alarm or gate, with an
+  army waiting outside in the dark. Lamps, dogs, sensors and a soldier by each gate stop them.
 
 Upgrades: select a building and press **⬆** to improve it (a gold chevron marks each level).
 - Housing → Apartment block (+6 housing). Depots, ration stores and the armory store 80% more.
@@ -298,8 +307,8 @@ Take direct control:
   Select it and take control to aim it yourself. To crack one: snipe its crew, or hit it with AT rockets, tank
   shells, artillery, charges or strike drones (all do 75% extra damage to gun emplacements).
 - **Searchlight:** take control to sweep the beam by hand.
-- **Drone Bay** (up to 4 drones): launches **recon drones** (thermal camera that sees through stealth and
-  darkness; they fly over walls and spot for your troops) and **strike drones** (dive onto a unit, building or
+- **Drone Bay** (up to 4 drones): launches **recon drones** (thermal camera that sees through
+  darkness, and picks out operators right below it; they fly over walls and spot for your troops) and **strike drones** (dive onto a unit, building or
   wherever you point and explode). Drones run on batteries: they fly home to recharge when low, and crash if
   they run flat. A lone soldier struggles to hit one; a squad or a gun tower will bring it down.
 - AI commanders build gun towers by their gate (Warden: on every wall) and a drone bay. On Normal and Hard they

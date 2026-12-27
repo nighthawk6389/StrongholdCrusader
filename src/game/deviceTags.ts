@@ -7,8 +7,12 @@ const MAX_TAGS = 14;
 /** On foot, only what's within this many tiles. */
 const NEAR = 11;
 /** Ordinary fittings: worth a label only for people who would sneak up to them, or from close by. */
-const FITTINGS = new Set<StructureKind>(['floodlight', 'searchlight', 'camera', 'generator', 'guntower', 'mortar']);
-const NAMES: Partial<Record<StructureKind, string>> = { guntower: 'Empty gun', mortar: 'Empty mortar' };
+const FITTINGS = new Set<StructureKind>(['floodlight', 'searchlight', 'camera', 'generator', 'guntower', 'mortar', 'gate']);
+/** From this far, for people who sneak: a gate is something you plan a night around. */
+const SNEAK: Partial<Record<StructureKind, number>> = { gate: 60 };
+const NAMES: Partial<Record<StructureKind, string>> = { guntower: 'Empty gun', mortar: 'Empty mortar', gate: 'Gate: opens from inside' };
+/** Your own, when something is wrong with it. */
+const OWN: Partial<Record<StructureKind, string>> = { gate: 'Gate is open', breaker: 'Power is off' };
 
 interface Projector {
   toScreen(x: number, y: number, z: number, out: { x: number; y: number }): boolean;
@@ -72,15 +76,18 @@ export class DeviceTags {
       const [x, z] = [s.tx + s.w / 2, s.tz + s.h / 2];
       const d = near(x, z);
       if (onFoot ? d > NEAR : d > 60) continue;
+      // (Right in front of it there's the prompt, and the label would hang over your head.)
+      if (onFoot && s.kind === 'gate' && d < 3.5) continue;
       const fuse = devices.fuses.get(s.id);
       if (fuse !== undefined) {
         add(s.id, `${Math.max(0, Math.ceil((fuse - sim.tick) / 20))}`, x, z, 1.5, -1);
         continue;
       }
+      const mine = s.owner === u.owner[who[0]];
       const worker = who.find((i) => devices.on[i] === s.id);
       const job = worker === undefined ? null : devices.progress(worker);
-      if (!job && ((FITTINGS.has(s.kind) && !(sneaky && d < 14) && d > 4) || !usable(s))) continue;
-      add(s.id, job ? job.doing : (NAMES[s.kind] ?? STRUCTURE_DEFS[s.kind].name), x, z, s.kind === 'guntower' ? 3.4 : s.kind === 'radar' ? 2.6 : 1.6, job ? job.k : -1);
+      if (!job && ((FITTINGS.has(s.kind) && !mine && !(sneaky && d < (SNEAK[s.kind] ?? 14)) && d > 4) || !usable(s))) continue;
+      add(s.id, job ? job.doing : ((mine && OWN[s.kind]) || (NAMES[s.kind] ?? STRUCTURE_DEFS[s.kind].name)), x, z, s.kind === 'guntower' ? 3.4 : s.kind === 'gate' ? 2.7 : s.kind === 'radar' ? 2.6 : 1.6, job ? job.k : -1);
     }
     if (!onFoot) return;
     for (let j = 0; j < u.count; j++) {

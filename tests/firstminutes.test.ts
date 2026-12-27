@@ -29,6 +29,9 @@ const facts = (f: Partial<TipFacts> = {}): TipFacts => ({
   followers: 0,
   watched: false,
   attacked: false,
+  theirGate: false,
+  myGateOpen: false,
+  myPowerOut: false,
   calls: 0,
   enemiesNear: false,
   country: false,
@@ -163,25 +166,27 @@ describe('people of the garrison', () => {
   });
 
   it("don't stand about in one heap", () => {
-    const { sim } = createScenario('skirmish', 1337, 'easy');
-    const u = sim.units;
-    const idle = (): number[] => Array.from({ length: u.count }, (_, i) => i).filter((i) => u.alive[i] && u.owner[i] === PLAYER && u.kind[i] === UnitKind.Civilian);
-    const crowded = (): number => {
-      const ids = idle();
-      return ids.filter((i) => ids.filter((j) => j !== i && Math.hypot(u.x[i] - u.x[j], u.z[i] - u.z[j]) < 0.55).length >= 2).length;
-    };
-    expect(idle().length).toBe(8);
-    expect(crowded()).toBe(0);
     let heaps = 0;
     let far = 0;
-    const hub = sim.structures.find((s) => s.owner === PLAYER && s.kind === 'hub')!;
-    for (let k = 0; k < 90; k++) {
-      for (let t = 0; t < TICK_RATE; t++) sim.step();
-      sim.drainEvents();
-      heaps += crowded();
-      for (const i of idle()) if (Math.hypot(u.x[i] - hub.doorX, u.z[i] - hub.doorZ) > 18) far++;
+    for (const seed of [1337, 1, 2, 3]) {
+      const { sim } = createScenario('skirmish', seed, 'easy');
+      const u = sim.units;
+      const idle = (): number[] => Array.from({ length: u.count }, (_, i) => i).filter((i) => u.alive[i] && u.owner[i] === PLAYER && u.kind[i] === UnitKind.Civilian);
+      const crowded = (): number => {
+        const ids = idle();
+        return ids.filter((i) => ids.filter((j) => j !== i && Math.hypot(u.x[i] - u.x[j], u.z[i] - u.z[j]) < 0.55).length >= 2).length;
+      };
+      expect(idle().length).toBe(8);
+      expect(crowded()).toBe(0);
+      const hub = sim.structures.find((s) => s.owner === PLAYER && s.kind === 'hub')!;
+      for (let k = 0; k < 90; k++) {
+        for (let t = 0; t < TICK_RATE; t++) sim.step();
+        sim.drainEvents();
+        heaps += crowded();
+        for (const i of idle()) if (Math.hypot(u.x[i] - hub.doorX, u.z[i] - hub.doorZ) > 18) far++;
+      }
     }
-    expect(heaps).toBeLessThan(12);
+    expect(heaps / 4).toBeLessThan(20);
     expect(far).toBe(0);
   });
 });

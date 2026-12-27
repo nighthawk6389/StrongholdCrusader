@@ -1338,6 +1338,10 @@ export class Game implements GameActions {
       case 'open':
         audio.play('lock', e, near);
         break;
+      case 'gateOpen':
+      case 'gateShut':
+        audio.play('gate', e, { ...L, range: Math.max(24, L.range) }, 0.9);
+        break;
       case 'tapped':
         audio.play('line', e, near);
         break;
@@ -1359,9 +1363,44 @@ export class Game implements GameActions {
     }
   }
 
+  /** In a battle: what raiders did to you, or yours to them. */
+  private tellRaid(e: Extract<SimEvent, { type: 'device' }>): void {
+    if (this.sim.mission) return;
+    const s = this.sim.structureById(e.id);
+    if (!s) return;
+    const [home, mine] = [s.owner === this.player, e.owner === this.player];
+    switch (e.what) {
+      case 'gateOpen':
+        if (home) this.raiseAlert(e.x, e.z, 'Raiders opened your gate!', true);
+        else if (mine) this.toast('Their gate is open: send everyone in!', 4);
+        break;
+      case 'gateShut':
+        this.toast(home ? 'Your gate is shut again' : 'They shut their gate again');
+        break;
+      case 'dark':
+        if (home) this.raiseAlert(e.x, e.z, 'Raiders cut your power!', true);
+        else if (mine) this.toast('Their power is off, until somebody goes to put it back on', 4);
+        break;
+      case 'light':
+        this.toast(home ? 'Your power is back on' : 'Their power is back on');
+        break;
+      case 'cut':
+        if (mine && s.kind === 'alarm') this.toast('Alarm box cut: nobody can ring that one for a while', 4);
+        break;
+    }
+  }
+
   private handleEvents(events: SimEvent[]): void {
     for (const e of events) {
       switch (e.type) {
+        case 'device':
+          this.tellRaid(e);
+          break;
+        case 'siren':
+          if (this.sim.mission) break;
+          if (e.owner === this.player) this.raiseAlert(e.x, e.z, 'Alarm! Enemies at your walls');
+          else this.toast('Their alarm is ringing');
+          break;
         case 'buildFailed':
           if (e.owner === this.player) this.toast(e.reason);
           break;
@@ -1652,20 +1691,20 @@ export class Game implements GameActions {
    * "Under attack" alert: a ping on the minimap, a warning sound and a message. At most one per area
    * every 25 s (and one every 5 s overall); not for fights you're already looking at.
    */
-  private raiseAlert(x: number, z: number, msg: string): void {
+  private raiseAlert(x: number, z: number, msg: string, urgent = false): void {
     const now = this.sim.timeSec;
     const cell = Math.floor(z / 16) * 64 + Math.floor(x / 16);
-    if (now - (this.alertCells.get(cell) ?? -1e9) < 25 || now - this.lastAlertAt < 5) return;
+    if (!urgent && (now - (this.alertCells.get(cell) ?? -1e9) < 25 || now - this.lastAlertAt < 5)) return;
     this.alertCells.set(cell, now);
     this.alerts.push({ x, z, at: now });
     if (this.alerts.length > 8) this.alerts.shift();
     this.alertCursor = -1;
     const t = this.renderer.rts.target;
     const watching = this.controlled < 0 && this.controlledStruct < 0 && Math.hypot(t.x - x, t.z - z) < 16;
-    if (watching) return;
+    if (watching && !urgent) return;
     this.lastAlertAt = now;
     audio.play('alert');
-    this.toast(`${msg} ${isTouchDevice() ? '(tap the warning on the map)' : '(Tab to look)'}`, 3);
+    this.toast(watching ? msg : `${msg} ${isTouchDevice() ? '(tap the warning on the map)' : '(Tab to look)'}`, urgent ? 5 : 3);
     setHud({ alertAt: now });
   }
 
@@ -1710,6 +1749,7 @@ export class Game implements GameActions {
         this.renderer.fx.moveMarker(s.tx + s.w / 2, s.tz + s.h / 2);
         if (!again) {
           this.sim.enqueue({ type: 'useDevice', owner: this.player, ids, id: s.id });
+          if (s.kind === 'gate' && s.owner !== this.player && !this.sim.mission) this.toast('One of them sneaks in to open the gate', 3);
           return;
         }
       }
@@ -2124,16 +2164,25 @@ export class Game implements GameActions {
       ctx.fillStyle = mine ? (this.selected.has(i) ? '#7dff8a' : '#9cc0ff') : '#ff3b30';
       ctx.fillRect(u.x[i] * sx - r / 2, u.z[i] * sz - r / 2, r, r);
     }
-    // Things to be used.
-    if (sim.mission) {
+    // Things to be used: all of them in a mission, in a battle those your operators could go for.
+    const sneaking = !sim.mission && this.selected.size > 0 && [...this.selected].every((i) => sim.vision.sneaks(i));
+    if (sim.mission || sneaking) {
       ctx.fillStyle = '#7fe6d2';
       for (const s of sim.structures) {
-        if (!sim.devices.special(s.kind) || !sim.devices.works(s.id)) continue;
+        if (!sim.devices.works(s.id) || !(sim.devices.special(s.kind) || (sneaking && s.kind === 'gate'))) continue;
+        if (sneaking && (s.owner === this.player || s.owner === 0)) continue;
         const [dx, dz] = [(s.tx + s.w / 2) * sx, (s.tz + s.h / 2) * sz];
         ctx.beginPath();
         ctx.arc(dx, dz, 2.4, 0, Math.PI * 2);
         ctx.fill();
       }
+    }
+    // Gates standing open: yours is trouble, theirs is a way in.
+    for (const id of sim.devices.gates.keys()) {
+      const s = sim.structureById(id);
+      if (!s) continue;
+      ctx.fillStyle = s.owner === this.player ? '#ff4632' : '#ffc65c';
+      ctx.fillRect((s.tx + s.w / 2) * sx - 3, (s.tz + s.h / 2) * sz - 3, 6, 6);
     }
     const goal = sim.mission?.status(sim).marker;
     for (const p of sim.mission?.places ?? []) {
@@ -2655,6 +2704,9 @@ export class Game implements GameActions {
       followers,
       watched: c >= 0 && sim.vision.sneaks(c) && sim.vision.suspicion(c) > 0.08,
       attacked: sim.timeSec - this.lastAlertAt < 6,
+      theirGate: sim.structures.some((s) => s.kind === 'gate' && s.owner !== player && s.owner !== 0 && !sim.devices.gates.has(s.id)),
+      myGateOpen: sim.structures.some((s) => s.kind === 'gate' && s.owner === player && sim.devices.gates.has(s.id)),
+      myPowerOut: sim.devices.dark(player),
       calls: hud.view === 'rts' ? openCalls(hud.radio, -1).length : 0,
       enemiesNear: near,
       country: sim.map.relief,

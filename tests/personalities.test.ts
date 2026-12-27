@@ -19,6 +19,13 @@ function match(opts: MatchOptions, seed = 1337): { sim: Sim; ai: AiCommander } {
   return { sim: s.sim, ai: s.ai! };
 }
 
+/** Nobody plays the other side here: keep it from losing before there's anything to see. */
+function lasting(sim: Sim): Sim {
+  sim.units.hp[sim.commanderOf(PLAYER)] = 1e7;
+  sim.economy.hqOf(PLAYER)!.hp = 1e7;
+  return sim;
+}
+
 const count = (sim: Sim, owner: number, kinds: string[]): number =>
   sim.structures.filter((s) => s.owner === owner && kinds.includes(s.kind)).length;
 
@@ -96,7 +103,7 @@ describe('AI personalities', () => {
 
   it('The Engineer sets a fuel trench alight under an enemy squad', { timeout: 60_000 }, () => {
     const { sim } = match({ opponent: 'engineer' });
-    runSec(sim, 420);
+    runSec(lasting(sim), 420);
     const trench = sim.structures.find((s) => s.owner === ENEMY && s.kind === 'trench');
     expect(trench).toBeDefined();
     let lit = false;
@@ -112,7 +119,7 @@ describe('AI personalities', () => {
 
   it('Warden raises gun towers on more than one wall and extra searchlights', { timeout: 60_000 }, () => {
     const { sim } = match({ opponent: 'warden' });
-    runSec(sim, 560);
+    runSec(lasting(sim), 560);
     const guns = sim.structures.filter((s) => s.owner === ENEMY && s.kind === 'guntower');
     expect(guns.length).toBeGreaterThanOrEqual(2);
     expect(count(sim, ENEMY, ['searchlight'])).toBeGreaterThanOrEqual(2);

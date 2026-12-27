@@ -53,15 +53,7 @@ export const defenceModels: Partial<Record<StructureKind, (k: Kit) => void>> = {
       for (const y of [2.2, 2.35]) k.bar(S.Steel, P.steel, [-1.46, y, f * 0.55], [1.46, y, f * 0.55], 0.012, { wear: 0.5 });
     }
     k.bags(0, 2.05, 0.47, 1.5, 2);
-    // Sliding steel gate: ribbed plates, a warning band, a wicket door.
-    for (const s of [-1, 1]) {
-      k.box(S.Paint, P.oliveDark, 0.74, 1.5, 0.06, s * 0.375, 0.79, 0, { wear: 0.6, r: 0.01 });
-      for (const f of [-1, 1]) {
-        for (const x of [0.06, 0.28, 0.5, 0.7]) k.box(S.Paint, P.oliveDark, 0.05, 1.48, 0.04, s * x, 0.79, f * 0.045, { wear: 0.65 });
-        for (const y of [0.12, 0.62, 1.46]) k.box(S.Paint, P.oliveDark, 0.72, 0.055, 0.045, s * 0.375, y, f * 0.045, { wear: 0.65 });
-        for (let i = 0; i < 6; i++) k.box(S.Paint, i % 2 ? P.dark : P.yellow, 0.118, 0.12, 0.01, s * 0.375 - 0.3 + i * 0.12, 1.12, f * 0.068, { wear: 0.6, r: 0.002 });
-      }
-    }
+    // (The steel doors slide: see `gateLeaf` in deviceModels.)
     k.bar(S.Steel, P.steel, [-0.78, 1.6, 0.09], [0.78, 1.6, 0.09], 0.02, { wear: 0.6 });
     k.box(S.Paint, 0x4b5a50, 0.16, 0.24, 0.1, 0.86, 1.0, 0.6, { wear: 0.4 });
   },

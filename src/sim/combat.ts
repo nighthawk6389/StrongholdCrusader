@@ -19,6 +19,8 @@ const DECK_SPREAD = 1.6;
 /** Silenced fire at somebody who doesn't know you're there: damage multiplier for squadmates, and for your own aimed shots. */
 const AMBUSH_AUTO = 5.6;
 const AMBUSH_AIMED = 3.5;
+/** How much further than the straight line an army will go to get in by an open gate, in tiles. */
+const DETOUR = 30;
 /** Raiders that fail to reach a target wait this long before picking another. */
 const RAID_COOLDOWN = 300;
 /** How far wave troops will wander to raid soft buildings when walls stop them. */
@@ -621,7 +623,12 @@ export class Combat {
     const engineer = u.charges[i] > 0;
 
     // Fighters stop to shoot anything in range; engineers keep pushing to the walls.
-    if (!engineer) {
+    const pressing = sim.devices.gates.size > 0 && this.inOpening(i);
+    if (pressing) {
+      // Never in a gateway: everybody behind would be stuck outside.
+      const t = this.scan(i);
+      if (t >= 0) this.autoFire(i, t, true);
+    } else if (!engineer) {
       if (sim.tactics.flanking(i)) return;
       const t = this.scan(i);
       if (t >= 0) {
@@ -639,10 +646,10 @@ export class Combat {
     }
 
     if (u.repath[i] === 0) {
-      sim.setDestination(i, goal.x, goal.z, 0, true);
+      sim.setDestination(i, goal.x, goal.z, 0, !this.wayOpen(i, goal.x, goal.z));
       u.repath[i] = 60;
     }
-    const r = sim.tactics.travel(i);
+    const r = pressing ? sim.navigate(i) : sim.tactics.travel(i);
     if (r === Nav.Blocked) {
       const obstacle = sim.structureById(sim.navObstacle);
       if (!obstacle) return;
@@ -668,6 +675,34 @@ export class Combat {
     } else if (r === Nav.Arrived || r === Nav.Stuck) {
       u.repath[i] = 0;
     }
+  }
+
+  /** With a gate of theirs standing open: can soldier i get to (x, z) without breaking anything, and not by miles of detour? */
+  private wayOpen(i: number, x: number, z: number): boolean {
+    const { sim } = this;
+    const { map, units: u } = sim;
+    if (sim.devices.gates.size === 0) return false;
+    const team = u.owner[i];
+    const goal = map.nearestOnLayer(Math.floor(x), Math.floor(z), 0, team, 6);
+    if (goal < 0) return false;
+    const f = sim.flow.get({ goal, goalLayer: 0, team, breach: false, climb: false, ground: UNIT_TYPES[u.kind[i]].vehicle });
+    return f.distAt(u.layer[i] * map.width * map.height + map.idx(Math.floor(u.x[i]), Math.floor(u.z[i]))) < Math.hypot(x - u.x[i], z - u.z[i]) + DETOUR;
+  }
+
+  /** On the way in through a gate that stands open, from just outside until there's room to spread out. */
+  private inOpening(i: number): boolean {
+    const { sim } = this;
+    const u = sim.units;
+    if (u.layer[i] !== 0) return false;
+    for (const id of sim.devices.gates.keys()) {
+      const s = sim.structureById(id);
+      if (!s || s.owner === u.owner[i]) continue;
+      const [dx, dz] = [u.x[i] - s.tx - s.w / 2, u.z[i] - s.tz - s.h / 2];
+      const through = s.w < s.h;
+      const deep = (through ? dx : dz) * sim.devices.inner(s);
+      if (Math.abs(through ? dz : dx) < 2.6 && deep > -3.5 && deep < 3 + (i % 4) * 1.6) return true;
+    }
+    return false;
   }
 
   /**

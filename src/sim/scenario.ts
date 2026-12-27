@@ -143,6 +143,9 @@ function createSkirmish(seed: number, difficulty: Difficulty, opts: MatchOptions
     [ENEMY, enemyBase, true],
   ] as const) {
     placeCore(sim, owner, base.x, base.z, mirror);
+    // All the power goes through the box between the two houses. Their alarm is up from the start; yours is for you to build.
+    sim.placeStructure('breaker', owner, base.x + (mirror ? 5 : -6), base.z - 7);
+    if (owner === ENEMY) sim.placeStructure('alarm', owner, base.x - 3, base.z + 1);
     sim.placeStructure('floodlight', owner, base.x + (mirror ? -5 : 4), base.z + 3, mirror ? -Math.PI / 2 : Math.PI / 2);
     sim.placeStructure('floodlight', owner, base.x + (mirror ? 4 : -5), base.z - 1, mirror ? Math.PI / 2 : -Math.PI / 2);
     stockUp(sim, owner, owner === ENEMY ? DIFFICULTY[difficulty].bonus : undefined);

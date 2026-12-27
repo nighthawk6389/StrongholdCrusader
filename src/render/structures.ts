@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { PLAYER } from '../sim/scenario';
 import type { Sim, SimEvent } from '../sim/sim';
 import { footprint, stepHeight, STRUCTURE_DEFS, structureTop, type Structure, type StructureKind } from '../sim/structures';
 import { box, cone, cylinder, merge, sphere } from './geometry';
@@ -350,8 +351,6 @@ export function bodyGeometry(kind: StructureKind, owner: number): THREE.BufferGe
           box(0.7, 2.0, 1.1, -1.15, 1.0, 0, COLORS.concrete),
           box(0.7, 2.0, 1.1, 1.15, 1.0, 0, COLORS.concrete),
           box(3.1, 0.3, 1.15, 0, 1.9, 0, COLORS.concreteDark),
-          box(1.6, 1.55, 0.12, 0, 0.78, 0, 0x5a5348),
-          box(1.6, 0.12, 0.14, 0, 1.1, 0, 0xc9a23a),
           box(0.5, 0.3, 0.03, -1.15, 1.45, 0.57, team),
           box(0.5, 0.3, 0.03, 1.15, 1.45, -0.57, team),
         ]),
@@ -928,6 +927,25 @@ export class StructureRenderer {
         const want = this.sim.devices.works(q.id) ? 0 : -1.9;
         o.rotation.y += (want - o.rotation.y) * (1 - Math.exp(-6 * dt));
       };
+    } else if (s.kind === 'gate') {
+      // Two leaves that slide apart into the gateposts: while it stands open, and for its own people coming through.
+      o = new THREE.Group();
+      const leaf = (): THREE.Mesh => part('gateLeaf', () => merge([box(0.8, 1.55, 0.12, 0.4, 0.78, 0, 0x5a5348), box(0.8, 0.12, 0.14, 0.4, 1.1, 0, 0xc9a23a)]));
+      const right = leaf();
+      const left = leaf();
+      left.rotation.y = Math.PI;
+      o.add(right, left);
+      let want = 0;
+      let next = 0;
+      move = (q, t, dt) => {
+        if (t >= next) {
+          next = t + 0.15;
+          want = this.sim.devices.gates.has(q.id) || this.passing(q) ? 0.72 : 0;
+        }
+        const x = right.position.x + (want - right.position.x) * (1 - Math.exp(-7 * dt));
+        right.position.x = x;
+        left.position.x = -x;
+      };
     } else if (s.kind === 'alarm') {
       const lamp = new THREE.Mesh<THREE.BufferGeometry, THREE.Material>(this.beaconGeo, this.lampOff);
       lamp.position.set(0, 2.1, 0);
@@ -952,6 +970,17 @@ export class StructureRenderer {
     this.moving.push({ id: s.id, move });
     move(s, 0, 9);
     return o;
+  }
+
+  /** Is one of the gate's own people (that you can see) right by it? */
+  private passing(s: Structure): boolean {
+    const { units: u, vision } = this.sim;
+    const [cx, cz] = [s.tx + s.w / 2, s.tz + s.h / 2];
+    for (let i = 0; i < u.count; i++) {
+      if (!u.alive[i] || u.owner[i] !== s.owner || u.layer[i] !== 0) continue;
+      if (Math.abs(u.x[i] - cx) < 1.5 && Math.abs(u.z[i] - cz) < 1.5 && (s.owner === PLAYER || vision.isSeen(PLAYER, i))) return true;
+    }
+    return false;
   }
 
   private moving: MovingPart[] = [];

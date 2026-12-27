@@ -40,7 +40,7 @@ describe('flares are limited', () => {
 });
 
 describe('drones and gun towers', () => {
-  it("a recon drone's thermal camera finds an operator lying still in the dark", () => {
+  it("a recon drone's thermal camera finds an operator lying still in the dark once it's near", () => {
     const sim = openSim(400);
     const op = sim.spawnUnit(UnitKind.Operator, ENEMY, 20.5, 30.5);
     sim.units.order[op] = Order.Control; // lying still, not shooting
@@ -52,7 +52,11 @@ describe('drones and gun towers', () => {
     expect(rifle.vision.isSeen(PLAYER, op2)).toBe(false);
     const d = sim.spawnUnit(UnitKind.ReconDrone, PLAYER, 20.5, 14.5);
     sim.units.battery[d] = 999;
-    runSec(sim, 1);
+    runSec(sim, 2);
+    expect(sim.vision.isSeen(PLAYER, op)).toBe(false); // 16 tiles off: lost in the clutter
+    const near = sim.spawnUnit(UnitKind.ReconDrone, PLAYER, 20.5, 23.5);
+    sim.units.battery[near] = 999;
+    runSec(sim, 2);
     expect(sim.vision.isSeen(PLAYER, op)).toBe(true);
   });
 
