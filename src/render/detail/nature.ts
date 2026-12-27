@@ -61,6 +61,38 @@ export function buildGrass(variant: number, lod: 0 | 1): THREE.BufferGeometry {
   return k.done();
 }
 
+/**
+ * One tile of growth as high as somebody crouching or more: wild grass (0) or standing corn in rows (1). The
+ * blades lean out over the edges, so tiles next to each other run together.
+ */
+export function buildBrush(kind: 0 | 1, lod: 0 | 1): THREE.BufferGeometry {
+  const k = new Kit(lod, 150 + kind * 9);
+  const n = lod ? 27 : 114;
+  const colors = kind ? [0x8f8440, 0x7b7d38, 0xa3924c] : [0x7d7a3c, 0x958748, 0x686b32];
+  colors.forEach((c, j) =>
+    blades(k, c, (p, q, r) => {
+      for (let i = j; i < n; i += 3) {
+        const u = (i + 0.5) / n;
+        const row = kind ? Math.floor(i / (n / 3)) : 0;
+        const x = kind ? (row - 1) * 0.33 + k.vary(-0.07, 0.07) : ((u * 7.13) % 1) - 0.5 + k.vary(-0.12, 0.12);
+        const z = kind ? ((u * 3) % 1) - 0.5 : ((u * 3.77) % 1) - 0.5 + k.vary(-0.12, 0.12);
+        const h = kind ? k.vary(0.78, 0.98) : k.vary(0.5, 1.02);
+        blade(p, q, r, x, z, k.rnd() * Math.PI * 2, h, k.vary(0.12, kind ? 0.32 : 0.6), lod ? 0.085 : 0.03, lod ? 1 : 2);
+      }
+    }),
+  );
+  // Ears of corn, or seed heads.
+  if (!lod) {
+    for (let i = 0; i < (kind ? 18 : 7); i++) {
+      const [x, z, h] = [kind ? ((i % 3) - 1) * 0.33 + k.vary(-0.06, 0.06) : k.vary(-0.45, 0.45), k.vary(-0.48, 0.48), k.vary(0.82, 1.02)];
+      const [dx, dz] = [k.vary(-0.1, 0.1), k.vary(-0.1, 0.1)];
+      k.bar(S.Leaf, 0x9a8b4c, [x, 0, z], [x + dx, h, z + dz], 0.007, { seg: 4 });
+      k.bar(S.Bark, kind ? 0xb99a4e : 0xa08a58, [x + dx, h - 0.02, z + dz], [x + dx * 1.5, h + 0.13, z + dz * 1.5], kind ? 0.02 : 0.013, { seg: 5 });
+    }
+  }
+  return k.done();
+}
+
 /** Reeds with a few brown heads, standing in the shallows. */
 export function buildReeds(lod: 0 | 1): THREE.BufferGeometry {
   const k = new Kit(lod, 120);

@@ -108,7 +108,7 @@ export interface Flare {
   ttl: number;
 }
 
-interface Observer {
+export interface Observer {
   x: number;
   z: number;
   sight: number;
@@ -327,6 +327,43 @@ export class Vision {
   }
 
   // ------------------------------------------------------------------ detection
+
+  /**
+   * How much further lookouts see by day than at night in the light. In broad daylight they see across the whole
+   * map (as in classic castle RTS) unless the ground is real; the night rules fade in through dusk.
+   */
+  private get dayBoost(): number {
+    return 1 + (this.sim.map.relief ? FAR_DAY - 1 : 5) * smoothstep(0.55, 1, this.sim.cycle.daylight);
+  }
+
+  /** Every pair of eyes a side has. */
+  private observers(team: number): Observer[] {
+    const { sim } = this;
+    const { map, units: u } = sim;
+    const { relief } = map;
+    const out: Observer[] = [];
+    for (let i = 0; i < u.count; i++) {
+      if (!u.alive[i] || u.owner[i] !== team) continue;
+      const t = UNIT_TYPES[u.kind[i]];
+      const y = relief ? map.heightAt(u.x[i], u.z[i]) + u.elev[i] + (t.vehicle ? 1.2 : EYE) : 0;
+      out.push({ x: u.x[i], z: u.z[i], sight: t.sight * (1 + 0.12 * Math.min(u.elev[i], 3)), nv: t.nightVision, thermal: t.thermal, y, above: t.fly > 0 });
+    }
+    for (const s of sim.structures) {
+      const def = STRUCTURE_DEFS[s.kind];
+      if (s.owner !== team || !def.sight) continue;
+      const cx = s.tx + s.w / 2;
+      const cz = s.tz + s.h / 2;
+      out.push({ x: cx, z: cz, sight: def.sight, nv: 0.35, y: relief ? map.heightAt(cx, cz) + structureTop(s.kind) + 0.5 : 0 });
+    }
+    return out;
+  }
+
+  /** The same, without those who stand together and see the same, and how far each sees over dark and lit ground (for drawing). */
+  eyes(team: number): { o: Observer; dark: number; lit: number }[] {
+    const k = this.dayBoost;
+    const day = this.sim.cycle.daylight;
+    return spread(this.observers(team)).map((o) => ({ o, dark: o.sight * (day + (1 - day) * o.nv) * k, lit: o.sight * k }));
+  }
 
   /**
    * Can eyes `h0` above the ground at (x0, z0) see something `h1` above the ground at (x1, z1)? Rocks, walls and
@@ -593,10 +630,7 @@ export class Vision {
     const u = sim.units;
     const { map } = sim;
     const { relief } = map;
-    const daylight = sim.cycle.daylight;
-    // In broad daylight lookouts see across the whole map (as in classic castle RTS);
-    // the night rules fade in through dusk.
-    const dayBoost = 1 + (relief ? FAR_DAY - 1 : 5) * smoothstep(0.55, 1, daylight);
+    const dayBoost = this.dayBoost;
 
     const teams = new Set<number>();
     for (let i = 0; i < u.count; i++) if (u.alive[i]) teams.add(u.owner[i]);
@@ -607,23 +641,12 @@ export class Vision {
       const seen = this.seen[team];
       let watchers: Watcher[] | null = null;
       seen.fill(0);
-      const observers: Observer[] = [];
+      const observers = this.observers(team);
       const sensors: Sensor[] = [];
-      for (let i = 0; i < u.count; i++) {
-        if (!u.alive[i] || u.owner[i] !== team) continue;
-        const t = UNIT_TYPES[u.kind[i]];
-        const y = relief ? map.heightAt(u.x[i], u.z[i]) + u.elev[i] + (t.vehicle ? 1.2 : EYE) : 0;
-        observers.push({ x: u.x[i], z: u.z[i], sight: t.sight * (1 + 0.12 * Math.min(u.elev[i], 3)), nv: t.nightVision, thermal: t.thermal, y, above: t.fly > 0 });
-      }
       for (const s of sim.structures) {
-        if (s.owner !== team) continue;
         const def = STRUCTURE_DEFS[s.kind];
-        const cx = s.tx + s.w / 2;
-        const cz = s.tz + s.h / 2;
-        if (def.sight) observers.push({ x: cx, z: cz, sight: def.sight, nv: 0.35, y: relief ? map.heightAt(cx, cz) + structureTop(s.kind) + 0.5 : 0 });
-        if (def.sensor && (s.powered || def.sensor.kind === 'dogs')) {
-          sensors.push({ x: cx, z: cz, range: def.sensor.range, dogs: def.sensor.kind === 'dogs' });
-        }
+        if (s.owner !== team || !def.sensor || !(s.powered || def.sensor.kind === 'dogs')) continue;
+        sensors.push({ x: s.tx + s.w / 2, z: s.tz + s.h / 2, range: def.sensor.range, dogs: def.sensor.kind === 'dogs' });
       }
 
       const eyes = relief ? spread(observers) : observers;

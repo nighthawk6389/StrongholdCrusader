@@ -60,6 +60,8 @@ interface Recipe {
   name: string;
   blurb: string;
   tint: { hue: number; sat: number; light: number };
+  /** Asphalt roads (1) or dirt tracks (0). */
+  paved: number;
   /** Swells: how high, how far apart, and how bumpy. */
   roll: [number, number, number];
   shape?(c: Ctx): void;
@@ -87,6 +89,7 @@ export const COUNTRY: Record<CountryKey, Recipe> = {
     name: 'Borderland',
     blurb: 'A bit of everything: villages, farms, hills, wells and old battlefields, never the same twice.',
     tint: { hue: 0, sat: 0, light: 0 },
+    paved: 1,
     roll: [2.1, 62, 0.45],
     shape: (c) => {
       const kind = c.L.whole(0, 2);
@@ -104,6 +107,7 @@ export const COUNTRY: Record<CountryKey, Recipe> = {
     name: 'Old Town',
     blurb: 'Street fighting: a walled town of alleys, courtyards and climbable roofs, with orchards round it.',
     tint: { hue: 0.004, sat: -0.04, light: 0.02 },
+    paved: 0,
     roll: [1.3, 70, 0.35],
     shape: (c) => wadis(c, 1),
     heart: ['town'],
@@ -116,6 +120,7 @@ export const COUNTRY: Record<CountryKey, Recipe> = {
     name: 'Red Canyons',
     blurb: 'Flat-topped rock and dry river beds. Whoever holds the tops sees everything; the beds are the way round.',
     tint: { hue: -0.022, sat: 0.12, light: -0.05 },
+    paved: 0,
     roll: [2.2, 58, 0.5],
     shape: (c) => {
       wadis(c, 3);
@@ -142,6 +147,7 @@ export const COUNTRY: Record<CountryKey, Recipe> = {
     name: 'Green Valley',
     blurb: 'A river runs between you, with few ways over. Crops and orchards to creep through on both banks.',
     tint: { hue: 0.02, sat: 0.02, light: -0.03 },
+    paved: 0,
     roll: [1.7, 66, 0.35],
     shape: (c) => {
       stream(c);
@@ -160,6 +166,7 @@ export const COUNTRY: Record<CountryKey, Recipe> = {
     name: 'The Refinery',
     blurb: 'Fuel tanks, pipes and stacks of containers. Tight lanes, high gangways, and oil for both sides.',
     tint: { hue: -0.012, sat: -0.1, light: -0.04 },
+    paved: 1,
     roll: [1.4, 72, 0.4],
     shape: (c) => wadis(c, 1),
     heart: ['plant', 'plant'],
@@ -172,6 +179,7 @@ export const COUNTRY: Record<CountryKey, Recipe> = {
     name: 'The Quarry',
     blurb: 'A great stepped pit in the middle, spoil heaps round it. Fight down the terraces, or hold the rim.',
     tint: { hue: -0.004, sat: -0.12, light: 0.04 },
+    paved: 0,
     roll: [1.7, 60, 0.5],
     heart: ['pit'],
     about: ['hilltop', 'plant', 'crags', 'hamlet', 'hilltop', 'ruins', 'outpost', 'hilltop', 'crags', 'battlefield', 'farm', 'wells', 'hilltop'],
@@ -183,6 +191,7 @@ export const COUNTRY: Record<CountryKey, Recipe> = {
     name: 'Dead Airfield',
     blurb: 'Long open runways where marksmen rule, broken aircraft, blast walls and trenches to cross them by.',
     tint: { hue: 0.006, sat: -0.06, light: 0.03 },
+    paved: 1,
     roll: [1.2, 76, 0.35],
     shape: (c) => wadis(c, 2),
     heart: ['airfield'],
@@ -216,6 +225,7 @@ export function layCountry(key: CountryKey, seed: number, size: MapSize): Countr
   scatter(c, recipe);
   L.finish(c.bases[0], [c.bases[1], ...homes.flat(), ...c.sites]);
   L.map.tint = recipe.tint;
+  L.map.paved = recipe.paved;
   return { map: L.map, bases: c.bases };
 }
 
@@ -867,6 +877,7 @@ function pitFloor(c: Ctx, s: Site): void {
     const [dx, dz] = SIDE[L.rng.int(2)];
     L.line(L.pick(['barrier', 'broken', 'barrier']), p.x, p.z, p.x + dx * 4, p.z + dz * 4, 0.15);
   }
+  L.bare(s.x, s.z, s.r * 0.86);
 }
 
 function airfield(c: Ctx, s: Site): void {

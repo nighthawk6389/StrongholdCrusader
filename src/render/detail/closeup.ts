@@ -3,6 +3,8 @@ import type { Sim, SimEvent } from '../../sim/sim';
 import { STRUCTURE_DEFS } from '../../sim/structures';
 import type { GroundSurface } from '../ground';
 import type { ShaderGate } from '../gate';
+import type { BrushRenderer } from '../brush';
+import { propModels, type PropRenderer } from '../props';
 import type { StructureRenderer } from '../structures';
 import type { Scatter, TreeRenderer, WaterRenderer } from '../terrain';
 import type { UnitRenderer } from '../units';
@@ -12,7 +14,7 @@ import { detailMaterial, detailUniforms } from './detailMaterial';
 import { CloseFort } from './fort';
 import { GroundDetail } from './groundDetail';
 import { LodView } from './lod';
-import { CLOSE_NAMES, loadModels, WORLD_NAMES, type Models } from './models';
+import { CLOSE_NAMES, countryNames, loadModels, WORLD_NAMES, type Models } from './models';
 import { DetailVehicles } from './motor';
 import { OasisDetail } from './oasis';
 import { bakeSand } from './sandTexture';
@@ -29,6 +31,8 @@ export interface Stage {
   structures: StructureRenderer;
   trees: TreeRenderer;
   scatter: Scatter;
+  props: PropRenderer;
+  brush: BrushRenderer;
   water: WaterRenderer;
   units: UnitRenderer;
   fx: Fx;
@@ -72,6 +76,7 @@ export class CloseUp {
     // These can be built while the models are being made.
     void stage.gate.prime([this.samples()]);
     let world = false;
+    this.names = [...WORLD_NAMES, ...countryNames(propModels(sim.map))];
     const start = (): void => {
       if (!world || this.bake) return;
       const oasis = new OasisDetail(sim.map, this.models);
@@ -84,7 +89,7 @@ export class CloseUp {
       });
     };
     this.onBaked = start;
-    loadModels(WORLD_NAMES, this.models, () => {
+    loadModels(this.names, this.models, () => {
       world = true;
       start();
     });
@@ -105,6 +110,8 @@ export class CloseUp {
   /** Somebody's boot comes down (for the sound of it). */
   onFoot: ((id: number, x: number, z: number, hard: boolean) => void) | null = null;
   private onBaked: () => void;
+  /** The models this map's world is made of. */
+  private names: string[];
   private dir = new THREE.Vector3();
 
   /** One of every kind of thing the detailed material is used for, so all its shader versions get built. */
@@ -134,6 +141,8 @@ export class CloseUp {
     structures.dress(this.models);
     trees.dress(this.models);
     scatter.dress(this.models);
+    this.stage.props.dress(this.models);
+    this.stage.brush.dress(this.models);
     units.dress();
     water.retire();
     ground.dress();
@@ -152,7 +161,7 @@ export class CloseUp {
 
   /** 0..1: how much of the detailed world has been made. */
   get progress(): number {
-    return (this.models.size / (WORLD_NAMES.length + CLOSE_NAMES.length)) * 0.7 + (this.bake ? 0 : 0.2) + (this.dressed ? 0.05 : 0) + (this.soldiers ? 0.05 : 0);
+    return (this.models.size / (this.names.length + CLOSE_NAMES.length)) * 0.7 + (this.bake ? 0 : 0.2) + (this.dressed ? 0.05 : 0) + (this.soldiers ? 0.05 : 0);
   }
 
   /** Do the next bit of work that has to happen on the page itself. */
@@ -229,6 +238,8 @@ export class CloseUp {
       this.soldiers?.end();
       this.stage.trees.lod(this.view);
       this.stage.scatter.lod(this.view);
+      this.stage.props.lod(this.view);
+      this.stage.brush.lod(this.view);
       this.oasis!.lod(this.view, this.sim.structures.length);
       setSky(light.day, light.sunDir);
     }

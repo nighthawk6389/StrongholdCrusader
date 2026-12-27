@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { GameMap } from '../sim/map';
+import { TOP_STEP, type GameMap } from '../sim/map';
 
 const damp = (rate: number, dt: number): number => 1 - Math.exp(-rate * dt);
 
@@ -186,10 +186,20 @@ export class OtsCameraRig {
       const i = this.map.idx(tx, tz);
       return this.map.deck[i] === 1 && this.map.deckH[i] + 0.35 > eyeH;
     };
+    // Real ground: whatever reaches up as far as the camera is in its way, on a roof as much as under one.
+    const { relief } = this.map;
+    const eyeY = unitPos.y + up - this.pitch * 0.9;
+    const above = (x: number, z: number): boolean => {
+      const [tx, tz] = [Math.floor(x), Math.floor(z)];
+      if (!this.map.inBounds(tx, tz)) return false;
+      const i = this.map.idx(tx, tz);
+      const top = this.map.top[i] * TOP_STEP;
+      return this.map.heightAt(x, z) + (top > 0 ? top + 0.12 : 0.25) > eyeY - 0.05;
+    };
     let k = 1;
     for (let t = 0.1; t <= boom + 0.3; t += 0.1) {
       const f = t / boom;
-      if (elevated ? tall(unitPos.x + ex * f, unitPos.z + ez * f) : !this.map.isWalkable(unitPos.x + ex * f, unitPos.z + ez * f)) {
+      if (relief ? above(unitPos.x + ex * f, unitPos.z + ez * f) : elevated ? tall(unitPos.x + ex * f, unitPos.z + ez * f) : !this.map.isWalkable(unitPos.x + ex * f, unitPos.z + ez * f)) {
         k = Math.max(0.12, (t - 0.35) / boom);
         break;
       }

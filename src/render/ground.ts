@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Tile, type GameMap } from '../sim/map';
 import type { Structure } from '../sim/structures';
 import { COLORS } from './palette';
+import { SIGHT, SIGHT_PARS } from './detail/detailMaterial';
 import { SAND_TILE } from './detail/sandTexture';
 import { NOISE_LOOKUP, noiseUniform } from './noise';
 
@@ -16,6 +17,26 @@ import { NOISE_LOOKUP, noiseUniform } from './noise';
 
 /** Texels per tile in the wear texture (finer than the tiles, so paths and scorch marks look round). */
 const WEAR_RES = 2;
+/** The same for roads, yards and tall grass. */
+const KIND_RES = 2;
+
+/** What share of the ground round each dot of the finer grid is of some kind (a little over a tile across). */
+function soften(map: GameMap, is: (tile: number) => number): Float32Array {
+  const [w, h] = [map.width * KIND_RES, map.height * KIND_RES];
+  let a = new Float32Array(w * h);
+  for (let i = 0; i < a.length; i++) a[i] = is(Math.floor(Math.floor(i / w) / KIND_RES) * map.width + Math.floor((i % w) / KIND_RES));
+  const K = [0.12, 0.22, 0.32, 0.22, 0.12];
+  for (const step of [1, w]) {
+    const b = new Float32Array(w * h);
+    for (let i = 0; i < a.length; i++) {
+      let s = 0;
+      for (let k = -2; k <= 2; k++) s += K[k + 2] * a[Math.min(a.length - 1, Math.max(0, i + k * step))];
+      b[i] = s;
+    }
+    a = b;
+  }
+  return a;
+}
 
 const GROUND_PARS = /* glsl */ `
 ${NOISE_LOOKUP}
@@ -39,6 +60,13 @@ uniform sampler2D gLight;
 uniform float gLightK;
 uniform float gClose;
 uniform sampler2D gGrit;
+#ifdef G_RELIEF
+uniform sampler2D gKind;
+uniform float gPaved;
+uniform vec3 gBrush;
+varying float vGUp;
+${SIGHT_PARS}
+#endif
 vec2 gSlope = vec2(0.0);
 
 float gNoise(vec2 p) { return lookNoise(p); }
@@ -112,7 +140,7 @@ vec3 groundColor(vec2 p, float y, out float h) {
   float oilRaw = s.b;
   col = mix(col, gOil * 1.5, smoothstep(0.0, 0.55, oilRaw) * 0.4);
   float oil = gEdge(oilRaw, mid, 0.12);
-  vec3 oilC = gOil * (0.8 + 0.4 * fine) + vec3(0.04, 0.05, 0.09) * smoothstep(0.55, 0.85, gNoise(p * 1.7 + 3.0));
+  vec3 oilC = gOil * (0.8 + 0.4 * fine) + vec3(0.035, 0.036, 0.045) * smoothstep(0.55, 0.85, gNoise(p * 1.7 + 3.0));
   col = mix(col, oilC, oil);
 
   // Grass around oases: dry at the fringe, lush in the middle, in clumps.
@@ -125,20 +153,64 @@ vec3 groundColor(vec2 p, float y, out float h) {
     h += fert * clump * 0.06 * fineFade;
   }
 
+#ifdef G_RELIEF
+  // Roads: packed dirt with loose edges, or worn asphalt with sand blown over it. Yards: swept earth and rubble.
+  vec4 kind = texture2D(gKind, uv) * inside;
+  // The ground between tall stalks, and the shade they throw.
+  float grown = smoothstep(0.2, 0.8, kind.b + (mid - 0.5) * 0.6);
+  col = mix(col, gBrush * (0.72 + 0.4 * gNoise(p * 2.6)), grown * 0.72);
+  float yardE = gEdge(kind.g, mid, 0.16);
+  col = mix(col, mix(gDirt, gRuin, 0.45) * (0.8 + 0.22 * gNoise(p * 2.7) + 0.12 * fine), yardE * 0.85);
+  float roadE = smoothstep(0.5 - mix(0.26, 0.09, gPaved), 0.5 + mix(0.26, 0.09, gPaved), kind.r + (mid - 0.5) * mix(0.42, 0.12, gPaved));
+  if (roadE > 0.001) {
+    vec3 track = gDirt * (0.98 + 0.16 * gNoise(p * 1.7 + 9.0));
+    float rut = gNoise(p * vec2(0.9, 0.9) + 31.0);
+    track *= mix(1.0, 0.9 + 0.16 * rut, 0.8);
+    float seam = smoothstep(0.0, 0.03, abs(gNoise(p * 0.8 + 3.0) - 0.5)) * smoothstep(0.0, 0.02, abs(gNoise(p * 1.9 + 13.0) - 0.47));
+    vec3 tar = vec3(0.178, 0.16, 0.138) * (0.86 + 0.3 * gNoise(p * 2.1) + 0.12 * fine) * mix(0.86, 1.0, mix(1.0, seam, fineFade));
+    float sandy = smoothstep(0.56, 0.9, gFbm(p * 0.31 + 50.0) + (1.0 - kind.r) * 0.42);
+    tar = mix(tar, col * 0.92, sandy * 0.62);
+    col = mix(col, mix(track, tar, gPaved), roadE * mix(0.8, 1.0, gPaved));
+    h *= 1.0 - roadE;
+  }
+  gSlope *= 1.0 - max(roadE, yardE) * 0.7;
+#endif
+
   // Ruins: broken concrete and gravel.
   float ruin = gEdge(s.a, mid, 0.15);
   if (ruin > 0.001) col = mix(col, gRuin * (0.84 + 0.26 * gNoise(p * 4.0)), ruin);
 
   // Rock: two tones, layered strata and dark cracks.
   float rock = gEdge(s.r, mid, 0.14);
+#ifdef G_RELIEF
+  // Bare rock wherever the ground is too steep for anything to lie on it.
+  rock = max(rock, smoothstep(0.3, 0.44, (1.0 - vGUp) + (mid - 0.5) * 0.16) * (1.0 - roadE));
+#endif
   if (rock > 0.001) {
-    float rn = gFbm(p * 0.9 + 3.7);
+#ifdef G_RELIEF
+    // Down a cliff face the pattern has to follow the height, or it would smear.
+    vec2 rp = p + vec2(y * 0.9, -y * 0.7) * smoothstep(0.1, 0.5, 1.0 - vGUp);
+#else
+    vec2 rp = p;
+#endif
+    float rn = gFbm(rp * 0.9 + 3.7);
     vec3 rk = mix(gRockLo, gRock, smoothstep(0.25, 0.75, rn));
-    float crack = smoothstep(0.0, 0.045, abs(gNoise(p * 1.8) - 0.5));
+    float crack = smoothstep(0.0, 0.045, abs(gNoise(rp * 1.8) - 0.5));
     rk *= mix(0.7, 1.0, mix(1.0, crack, fineFade));
     rk *= 0.94 + 0.1 * sin(y * 9.0 + rn * 4.0);
+#ifdef G_RELIEF
+    // Beds of harder and softer stone, seen edge on.
+    float face = smoothstep(0.25, 0.5, 1.0 - vGUp);
+    float bed = gNoise(vec2(y * 2.6 + rn * 0.7, 3.0 + dot(p, vec2(0.03, 0.02))));
+    rk *= mix(1.0, 0.72 + 0.5 * bed, face);
+    rk *= 1.0 - 0.28 * face * smoothstep(0.42, 0.5, abs(fract(y * 1.45 + rn * 0.5) - 0.5));
+#endif
     col = mix(col, rk, rock);
+#ifdef G_RELIEF
+    h += rock * (rn * 0.4 - (1.0 - crack) * 0.08) * (1.0 - smoothstep(0.02, 0.07, pix + face * 0.035));
+#else
     h += rock * (rn * 0.4 - (1.0 - crack) * 0.08 * fineFade);
+#endif
   }
 
   // Worn paths and packed earth around buildings.
@@ -195,9 +267,13 @@ export class GroundSurface {
   readonly closeUp = { value: 0 };
   /** Close-up sand texture (baked by the close-up view; unused without it). */
   readonly grit: { value: THREE.Texture | null } = { value: null };
+  /** The big maps: roads, yards and tall grass. */
+  private kindTex: THREE.DataTexture | null = null;
+  private kindData: Uint8Array | null = null;
+  private brushVersion = 0;
 
   constructor(
-    map: GameMap,
+    private map: GameMap,
     detail: 'low' | 'high',
   ) {
     const { width: w, height: h } = map;
@@ -205,12 +281,26 @@ export class GroundSurface {
     const surf = new Uint8Array(w * h * 4);
     for (let i = 0; i < w * h; i++) {
       const t = map.tiles[i];
-      surf[i * 4] = t === Tile.Rock ? 255 : 0;
+      surf[i * 4] = t === Tile.Rock || t === Tile.Cliff ? 255 : 0;
       surf[i * 4 + 1] = t === Tile.Fertile ? 255 : 0;
       surf[i * 4 + 2] = t === Tile.Oil ? 255 : 0;
       surf[i * 4 + 3] = t === Tile.Ruin ? 255 : 0;
     }
     const surfTex = dataTexture(surf, w, h);
+    if (map.relief) {
+      // Two dots a tile, softened, so that a road at an angle has straight sides rather than steps.
+      const [kw, kh] = [w * KIND_RES, h * KIND_RES];
+      const kind = new Uint8Array(kw * kh * 4);
+      const spread = soften(map, (i) => (map.tiles[i] === Tile.Road ? 1 : 0));
+      for (let i = 0; i < kw * kh; i++) {
+        const t = Math.floor(Math.floor(i / kw) / KIND_RES) * w + Math.floor((i % kw) / KIND_RES);
+        kind[i * 4] = Math.round(255 * spread[i]);
+        kind[i * 4 + 1] = map.tiles[t] === Tile.Yard ? 255 : 0;
+      }
+      this.kindTex = dataTexture(kind, kw, kh);
+      this.kindData = kind;
+      this.markBrush();
+    }
 
     this.ww = w * WEAR_RES;
     this.wh = h * WEAR_RES;
@@ -250,14 +340,17 @@ export class GroundSurface {
       gScorch: { value: new THREE.Color(0x2c2520) },
       gLight: { value: this.lightTex },
       gLightK: this.lightK,
+      gKind: { value: this.kindTex },
+      gPaved: { value: map.paved },
+      gBrush: { value: tinted(0x6f6a38, map) },
     };
     const high = detail === 'high';
     this.material.onBeforeCompile = (shader) => {
-      Object.assign(shader.uniforms, uniforms, { gClose: this.closeUp, gGrit: this.grit, tNoise: noiseUniform });
-      shader.defines = { ...(shader.defines ?? {}), G_OCT: high ? 4 : 2, SAND_TILE: SAND_TILE.toFixed(1), ...(high ? { G_BUMP: 1 } : {}) };
+      Object.assign(shader.uniforms, uniforms, { gClose: this.closeUp, gGrit: this.grit, tNoise: noiseUniform, ...SIGHT });
+      shader.defines = { ...(shader.defines ?? {}), G_OCT: high ? 4 : 2, SAND_TILE: SAND_TILE.toFixed(1), ...(high ? { G_BUMP: 1 } : {}), ...(map.relief ? { G_RELIEF: 1 } : {}) };
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vGPos;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+        .replace('#include <common>', '#include <common>\nvarying vec3 vGPos;\n#ifdef G_RELIEF\nvarying float vGUp;\n#endif')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\n#ifdef G_RELIEF\nvGUp = normal.y;\n#endif');
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', '#include <common>\n' + GROUND_PARS)
         .replace(
@@ -274,11 +367,21 @@ export class GroundSurface {
           // Night light pools from floodlights, searchlights, flares and fires (the sim's light grid).
           'float gL = texture2D(gLight, vGPos.xz / gSize).r * 2.0 * gLightK;\n' +
             'outgoingLight += (diffuseColor.rgb * vec3(1.05, 0.95, 0.8) + vec3(0.05, 0.04, 0.02)) * gL;\n' +
+            // Ground nobody on your side has in view lies in shade.
+            '#ifdef G_RELIEF\noutgoingLight = inShade(outgoingLight, vGPos.xz);\n#endif\n' +
             '#include <opaque_fragment>',
         );
     };
-    this.material.customProgramCacheKey = () => 'ground-' + detail;
+    this.material.customProgramCacheKey = () => 'ground-' + detail + (map.relief ? '-relief' : '');
     this.colors = uniforms;
+  }
+
+  private markBrush(): void {
+    const { map } = this;
+    const d = this.kindData!;
+    this.brushVersion = map.brushVersion;
+    const s = soften(map, (i) => (map.brush[i] ? 1 : 0));
+    for (let i = 0; i < s.length; i++) d[i * 4 + 2] = Math.round(255 * s[i]);
   }
 
   /** Quieter, more natural colours around the oases, to go with real grass and clear water. */
@@ -390,6 +493,11 @@ export class GroundSurface {
    * marks over a few minutes and uploads the texture at most twice a second.
    */
   update(dt: number, structures: readonly Structure[]): void {
+    const { map } = this;
+    if (this.kindTex && this.brushVersion !== map.brushVersion) {
+      this.markBrush();
+      this.kindTex.needsUpdate = true;
+    }
     let sig = String(structures.length);
     const last = structures[structures.length - 1];
     if (last) sig += ':' + last.id;

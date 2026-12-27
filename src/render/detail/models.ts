@@ -4,7 +4,8 @@ import { BUILDING_KINDS, buildBuilding } from './buildings';
 import { buildDevicePart, DEVICE_PARTS } from './deviceModels';
 import { BAGS, buildBag, buildCoping, buildPanel, buildTower, COPINGS, PANELS } from './fortModel';
 import { buildFarTower, buildLine, buildSearchHead, buildTowerGun, LINE_SHAPES, SHAPED } from './lines';
-import { ACACIAS, BOULDERS, buildAcacia, buildBoulder, buildBush, buildGrass, buildPalm, buildReeds, buildRubble, buildRuin, GRASSES, PALMS, RUBBLES, RUINS } from './nature';
+import { ACACIAS, BOULDERS, buildAcacia, buildBoulder, buildBrush, buildBush, buildGrass, buildPalm, buildReeds, buildRubble, buildRuin, GRASSES, PALMS, RUBBLES, RUINS } from './nature';
+import { buildScenery } from './scenery';
 import { buildGear, civilianSteps, merged, type SoldierDetail, soldierSteps } from './soldierModel';
 import { buildVehiclePart, VEHICLE_PARTS } from './vehicles';
 
@@ -27,6 +28,11 @@ export const WORLD_NAMES: string[] = [
   ...VEHICLE_PARTS.flatMap((p) => both(`v:${p}`)),
 ];
 
+/** What a map of open country needs on top of that: its houses and wrecks (by name), and the tall grass. */
+export function countryNames(props: string[]): string[] {
+  return props.length ? [...both('brush0'), ...both('brush1'), ...props.flatMap((p) => both(`p:${p}`))] : [];
+}
+
 /** The sculpted people, finest last because they take longest to make. */
 export const PEOPLE = ['soldierFar', 'civilianFar', 'civilianNear', 'soldierNear', 'soldierHero'];
 
@@ -48,6 +54,7 @@ export function buildModel(name: string): THREE.BufferGeometry {
   const lod = Number(parts[parts.length - 1]) as 0 | 1;
   if (parts[0] === 'b') return buildBuilding(parts[1] as StructureKind, lod);
   if (parts[0] === 'v') return buildVehiclePart(parts[1], lod);
+  if (parts[0] === 'p') return buildScenery(parts[1], lod);
   const n = Number(parts[parts[0] === 'l' ? 1 : 0].slice(-1));
   if (parts[0] === 'l') return buildLine(parts[1].slice(0, -1), n, lod);
   if (DEVICE_PARTS.includes(parts[0])) return buildDevicePart(parts[0], lod);
@@ -62,6 +69,7 @@ export function buildModel(name: string): THREE.BufferGeometry {
   if (is('grass')) return buildGrass(n, lod);
   if (is('reeds')) return buildReeds(lod);
   if (is('bush')) return buildBush(lod);
+  if (is('brush')) return buildBrush(n as 0 | 1, lod);
   if (is('ruin')) return buildRuin(n, lod);
   if (is('panel')) return buildPanel(n);
   if (is('coping')) return buildCoping(n);

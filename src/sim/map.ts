@@ -132,6 +132,8 @@ export class GameMap {
   /** Goes up when brush is cleared (so it's drawn again). */
   brushVersion = 0;
   readonly rivers: River[] = [];
+  /** 1 where roads are asphalt, 0 where they're dirt tracks. */
+  paved = 0;
   readonly props: Prop[] = [];
   /** Good places to look and shoot from (roofs, hilltops). */
   readonly lookouts: { x: number; z: number; layer: number }[] = [];

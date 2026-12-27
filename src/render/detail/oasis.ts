@@ -6,6 +6,7 @@ import { detailMaterial, detailUniforms } from './detailMaterial';
 import { LodField, type FieldItem, type LodView } from './lod';
 import type { Models } from './models';
 import { GRASSES } from './nature';
+import { riverGrid } from '../terrain';
 import { addSky } from './sky';
 
 const LEVEL = 0.18;
@@ -106,6 +107,23 @@ export class OasisDetail {
   ) {
     const mat = waterMaterial();
     for (const o of map.oases) this.group.add(waterMesh(map, o, mat));
+    for (const r of map.rivers) {
+      const mesh = new THREE.Mesh(riverGrid(map, r, 2, (d) => ['deep', d]), mat);
+      mesh.position.y = r.level - LEVEL;
+      mesh.receiveShadow = true;
+      mesh.renderOrder = 1;
+      this.group.add(mesh);
+    }
+    // The water nearest to a spot.
+    const waters = [...map.oases.map((o) => ({ pts: [{ x: o.x, z: o.z }], level: o.level })), ...map.rivers];
+    const nearest = (x: number, z: number): { level: number; d: number } => {
+      let best = { level: 0, d: Infinity };
+      for (const w of waters) for (const p of w.pts) {
+        const d = Math.hypot(p.x - x, p.z - z);
+        if (d < best.d) best = { level: w.level, d };
+      }
+      return best;
+    };
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const e = new THREE.Euler();
@@ -120,12 +138,17 @@ export class OasisDetail {
       for (let tx = 0; tx < map.width; tx++) {
         const t = map.tileAt(tx, tz);
         if (t !== Tile.Fertile && t !== Tile.Water) continue;
-        const o = map.oases.reduce((a, b) => (Math.hypot(b.x - tx, b.z - tz) < Math.hypot(a.x - tx, a.z - tz) ? b : a));
+        const o = nearest(tx, tz);
+        // Fields far from any water have what grows on them drawn by themselves.
+        const dry = o.d > 24;
+        if (map.relief && (dry || map.brush[map.idx(tx, tz)])) {
+          if (map.brush[map.idx(tx, tz)] || hash2(tx, tz, 899) > 0.3) continue;
+        }
         for (let k = 0; k < 5; k++) {
           const h = hash2(tx, tz, 900 + k);
           const x = tx + hash2(tx, tz, 920 + k);
           const z = tz + hash2(tx, tz, 940 + k);
-          const d = depthAt(map, x, z, o.level - LEVEL);
+          const d = dry ? -1 : depthAt(map, x, z, o.level - LEVEL);
           if (d > 0.14) continue;
           if (d > -0.1) {
             if (k < 3 && h > 0.35) add(GRASSES, x, z, map.heightAt(x, z) - 0.02, 0.75 + 0.6 * h, h);

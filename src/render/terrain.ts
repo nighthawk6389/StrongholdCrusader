@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { Tile, type GameMap } from '../sim/map';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { Tile, type GameMap, type River } from '../sim/map';
 import { hash2 } from '../sim/rng';
 import { COLORS } from './palette';
 import { detailMaterial } from './detail/detailMaterial';
@@ -18,8 +19,11 @@ function farDunes(x: number, z: number): number {
   return Math.sin(x * 0.045 + 1.3) * Math.cos(z * 0.038 - 0.7) * 1.7 + Math.sin((x + z) * 0.021) * 1.2 - 0.4;
 }
 
+/** Tiles along one side of a piece of ground (whole pieces are left out when they're off screen). */
+const CHUNK = 32;
+
 /** Ground height anywhere: the map inside, easing into open dunes outside it. */
-function groundHeight(map: GameMap, x: number, z: number): number {
+export function groundHeight(map: GameMap, x: number, z: number): number {
   const cx = Math.min(Math.max(x, 0), map.width);
   const cz = Math.min(Math.max(z, 0), map.height);
   const edge = map.heightAt(cx, cz);
@@ -41,60 +45,52 @@ function groundNormal(map: GameMap, x: number, z: number, out: THREE.Vector3): T
  * The playable ground: two triangles per tile (the split must match GameMap.heightAt) with smooth
  * normals. Its look comes from the GroundSurface shader, not from per-tile colours.
  */
-export function buildTerrain(map: GameMap, ground: GroundSurface): THREE.Mesh {
-  const { width, height } = map;
-  const tileCount = width * height;
-  const pos = new Float32Array(tileCount * 6 * 3);
-  const nor = new Float32Array(tileCount * 6 * 3);
-  const w1 = width + 1;
-
-  // Per-corner smooth normals.
-  const cornerN = new Float32Array(w1 * (height + 1) * 3);
+export function buildTerrain(map: GameMap, ground: GroundSurface): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'terrain';
   const n = new THREE.Vector3();
-  for (let vz = 0; vz <= height; vz++) {
-    for (let vx = 0; vx <= width; vx++) {
-      const k = (vz * w1 + vx) * 3;
-      groundNormal(map, vx, vz, n);
-      cornerN[k] = n.x;
-      cornerN[k + 1] = n.y;
-      cornerN[k + 2] = n.z;
-    }
-  }
-
-  let p = 0;
-  for (let tz = 0; tz < height; tz++) {
-    for (let tx = 0; tx < width; tx++) {
-      // Triangles (00, 11, 10) and (00, 01, 11) — must match GameMap.heightAt.
-      const corners = [
-        [tx, tz],
-        [tx + 1, tz + 1],
-        [tx + 1, tz],
-        [tx, tz],
-        [tx, tz + 1],
-        [tx + 1, tz + 1],
-      ];
-      for (const [vx, vz] of corners) {
-        const k = (vz * w1 + vx) * 3;
-        pos[p] = vx;
-        pos[p + 1] = map.vertexHeight(vx, vz);
-        pos[p + 2] = vz;
-        nor[p] = cornerN[k];
-        nor[p + 1] = cornerN[k + 1];
-        nor[p + 2] = cornerN[k + 2];
-        p += 3;
+  for (let z0 = 0; z0 < map.height; z0 += CHUNK) {
+    for (let x0 = 0; x0 < map.width; x0 += CHUNK) {
+      const w = Math.min(CHUNK, map.width - x0);
+      const h = Math.min(CHUNK, map.height - z0);
+      const pos = new Float32Array((w + 1) * (h + 1) * 3);
+      const nor = new Float32Array((w + 1) * (h + 1) * 3);
+      let p = 0;
+      for (let z = z0; z <= z0 + h; z++) {
+        for (let x = x0; x <= x0 + w; x++, p += 3) {
+          pos[p] = x;
+          pos[p + 1] = map.vertexHeight(x, z);
+          pos[p + 2] = z;
+          groundNormal(map, x, z, n);
+          nor[p] = n.x;
+          nor[p + 1] = n.y;
+          nor[p + 2] = n.z;
+        }
       }
+      const idx = new Uint16Array(w * h * 6);
+      p = 0;
+      for (let z = 0; z < h; z++) {
+        for (let x = 0; x < w; x++) {
+          // Triangles (00, 11, 10) and (00, 01, 11) — must match GameMap.heightAt.
+          const a = z * (w + 1) + x;
+          const b = a + w + 1;
+          idx.set([a, b + 1, a + 1, a, b, b + 1], p);
+          p += 6;
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+      geo.setIndex(new THREE.BufferAttribute(idx, 1));
+      const mesh = new THREE.Mesh(geo, ground.material);
+      // Last of the solid things: what's under a building or a rock then never gets coloured in.
+      mesh.renderOrder = 1;
+      mesh.receiveShadow = true;
+      mesh.name = 'ground';
+      group.add(mesh);
     }
   }
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
-  const mesh = new THREE.Mesh(geo, ground.material);
-  // Last of the solid things: what's under a building or a rock then never gets coloured in.
-  mesh.renderOrder = 1;
-  mesh.receiveShadow = true;
-  mesh.name = 'terrain';
-  return mesh;
+  return group;
 }
 
 /**
@@ -146,6 +142,70 @@ export function buildSkirt(map: GameMap, ground: GroundSurface): THREE.Mesh {
   mesh.receiveShadow = true;
   mesh.name = 'skirt';
   return mesh;
+}
+
+/** How far a river can still be followed past the edge of the map before the dunes cover it. */
+const RUN_OUT = 14;
+
+/**
+ * The surface of a river, as a grid laid over its bed with only the squares that are under water. `f` turns the
+ * depth at a point into the attribute its shader wants. `fine` = squares per tile.
+ */
+export function riverGrid(map: GameMap, r: River, fine: number, f: (depth: number) => [string, number]): THREE.BufferGeometry {
+  const level = r.level - 0.18;
+  const wet = new Set<number>();
+  const W = map.width + RUN_OUT * 2;
+  const [a, b] = [r.pts[0], r.pts[r.pts.length - 1]];
+  // On past both ends, the way it was going.
+  const on = (p: { x: number; z: number }, q: { x: number; z: number }): { x: number; z: number }[] => {
+    const l = Math.hypot(p.x - q.x, p.z - q.z) || 1;
+    return Array.from({ length: RUN_OUT }, (_, k) => ({ x: p.x + ((p.x - q.x) / l) * k, z: p.z + ((p.z - q.z) / l) * k }));
+  };
+  for (const p of [...on(a, r.pts[1]), ...r.pts, ...on(b, r.pts[r.pts.length - 2])]) {
+    for (let z = Math.floor(p.z - r.r - 1); z <= p.z + r.r + 1; z++) {
+      for (let x = Math.floor(p.x - r.r - 1); x <= p.x + r.r + 1; x++) {
+        if (x < -RUN_OUT || z < -RUN_OUT || x >= map.width + RUN_OUT || z >= map.height + RUN_OUT) continue;
+        if ([[0, 0], [1, 0], [0, 1], [1, 1]].some(([i, j]) => groundHeight(map, x + i, z + j) < level + 0.08)) wet.add((z + RUN_OUT) * W + x + RUN_OUT);
+      }
+    }
+  }
+  const at = new Map<number, number>();
+  const pos: number[] = [];
+  const own: number[] = [];
+  const idx: number[] = [];
+  let name = '';
+  const S = W * fine + 1;
+  const vertex = (i: number, j: number): number => {
+    const key = j * S + i;
+    const hit = at.get(key);
+    if (hit !== undefined) return hit;
+    const x = i / fine - RUN_OUT;
+    const z = j / fine - RUN_OUT;
+    let sum = 2 * groundHeight(map, x, z);
+    for (const [dx, dz] of [[0.6, 0], [-0.6, 0], [0, 0.6], [0, -0.6]]) sum += groundHeight(map, x + dx, z + dz);
+    const [n, v] = f(level - sum / 6);
+    name = n;
+    own.push(v);
+    pos.push(x, 0, z);
+    at.set(key, own.length - 1);
+    return own.length - 1;
+  };
+  for (const c of wet) {
+    const cx = (c % W) * fine;
+    const cz = Math.floor(c / W) * fine;
+    for (let j = 0; j < fine; j++) {
+      for (let i = 0; i < fine; i++) {
+        const [p, q, s, t] = [vertex(cx + i, cz + j), vertex(cx + i + 1, cz + j), vertex(cx + i, cz + j + 1), vertex(cx + i + 1, cz + j + 1)];
+        idx.push(p, s, q, q, s, t);
+      }
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, k) => (k % 3 === 1 ? 1 : 0)), 3));
+  geo.setAttribute(name || 'rim', new THREE.Float32BufferAttribute(own, 1));
+  geo.setIndex(idx);
+  return geo;
 }
 
 /**
@@ -219,6 +279,14 @@ outgoingLight = mix(outgoingLight, wSky, wFr * 0.55);
       m.renderOrder = 1;
       this.group.add(m);
     }
+    for (const r of map.rivers) {
+      const geo = riverGrid(map, r, 1, (d) => ['rim', 1 - smooth(0, 0.75, d)]);
+      const m = new THREE.Mesh(geo, mat);
+      m.position.y = r.level - 0.18;
+      m.receiveShadow = true;
+      m.renderOrder = 1;
+      this.group.add(m);
+    }
   }
 
   /** Something better is drawing the water now. */
@@ -238,7 +306,7 @@ export class Scatter {
   readonly scrub: THREE.InstancedMesh;
   private rockItems: FieldItem[] = [];
   private ruinItems: FieldItem[] = [];
-  private plain: THREE.InstancedMesh[] = [];
+  private plain: LodField[] = [];
   private fields: LodField[] = [];
 
   constructor(map: GameMap) {
@@ -258,7 +326,7 @@ export class Scatter {
         const h = hash2(tx, tz, map.seed + 17);
         if (t === Tile.Rock) rocks.push({ x: tx + 0.5, z: tz + 0.5, h });
         else if (t === Tile.Ruin) ruins.push({ x: tx + 0.5, z: tz + 0.5, h });
-        else if (t === Tile.Sand && h > 0.988 && map.isWalkableTile(tx, tz) && map.treeAt[map.idx(tx, tz)] < 0) {
+        else if (t === Tile.Sand && h > 0.988 && !map.brush[map.idx(tx, tz)] && map.isWalkableTile(tx, tz) && map.treeAt[map.idx(tx, tz)] < 0) {
           scrub.push({ x: tx + 0.5, z: tz + 0.5, h });
         }
       }
@@ -368,25 +436,18 @@ diffuseColor.rgb *= mix(0.72, 1.06, smoothstep(-0.25, 0.6, vRLy));`,
   }
 
   private addPlain(geo: THREE.BufferGeometry, mat: THREE.Material, items: FieldItem[]): void {
-    const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, items.length));
-    mesh.count = items.length;
-    items.forEach((it, i) => {
-      mesh.setMatrixAt(i, it.matrix);
-      if (it.color) mesh.setColorAt(i, it.color);
-    });
-    mesh.castShadow = mesh.receiveShadow = true;
-    this.plain.push(mesh);
-    this.group.add(mesh);
+    const field = new LodField([[geo, geo]], [mat, mat], 0);
+    field.set(items.map((i) => ({ ...i, variant: 0 })));
+    this.plain.push(field);
+    this.fields.push(field);
+    this.group.add(field.group);
   }
 
   /** Swap in the detailed boulders, ruins and bushes. */
   dress(models: Models): void {
-    for (const m of this.plain) {
-      this.group.remove(m);
-      m.geometry.dispose();
-      m.dispose();
-    }
+    for (const f of this.plain) f.dispose();
     this.plain = [];
+    this.fields = [];
     const pairs = (name: string, n: number): [THREE.BufferGeometry, THREE.BufferGeometry][] =>
       Array.from({ length: n }, (_, i) => [models.get(`${name}${i}:0`)!, models.get(`${name}${i}:1`)!]);
     const rocks = new LodField(pairs('rock', BOULDERS), [detailMaterial({}), detailMaterial({ far: true })], 34);
@@ -412,50 +473,31 @@ interface RuinItem extends FieldItem {
 /** Palms and acacias driven by the sim tree list; felled trees vanish. */
 export class TreeRenderer {
   readonly group = new THREE.Group();
-  private meshes: [THREE.InstancedMesh, THREE.InstancedMesh][] = [];
-  /** Per tree: instance slot within its kind's meshes. */
-  private slot: Int32Array;
-  private zero = new THREE.Matrix4().makeScale(0, 0, 0);
   private items: FieldItem[] = [];
-  private field: LodField | null = null;
+  private field: LodField;
 
   constructor(private map: GameMap) {
-    const palmTrunk = new THREE.CylinderGeometry(0.06, 0.1, 1.8, 5);
-    palmTrunk.translate(0, 0.9, 0);
-    const palmCrown = new THREE.ConeGeometry(0.9, 0.45, 7);
-    palmCrown.translate(0, 1.85, 0);
-    const acTrunk = new THREE.CylinderGeometry(0.07, 0.11, 1.3, 5);
-    acTrunk.translate(0, 0.65, 0);
-    const acCrown = new THREE.CylinderGeometry(0.95, 0.55, 0.38, 7);
-    acCrown.translate(0, 1.42, 0);
-    const trunkMat = new THREE.MeshLambertMaterial({ color: COLORS.palmTrunk });
-    const kinds = [
-      { trunk: palmTrunk, crown: palmCrown, color: COLORS.palmCrown },
-      { trunk: acTrunk, crown: acCrown, color: 0x6f7c38 },
-    ];
-    const counts = [0, 0];
-    for (const t of map.trees) counts[t.kind]++;
-    kinds.forEach((k, i) => {
-      const trunk = new THREE.InstancedMesh(k.trunk, trunkMat, Math.max(1, counts[i]));
-      const crown = new THREE.InstancedMesh(
-        k.crown,
-        new THREE.MeshLambertMaterial({ color: k.color, flatShading: true }),
-        Math.max(1, counts[i]),
-      );
-      trunk.count = crown.count = counts[i];
-      trunk.castShadow = crown.castShadow = true;
-      this.meshes.push([trunk, crown]);
-      this.group.add(trunk, crown);
-    });
-
-    this.slot = new Int32Array(map.trees.length);
-    const next = [0, 0];
+    const paint = (g: THREE.BufferGeometry, hex: number): THREE.BufferGeometry => {
+      const c = new THREE.Color(hex);
+      const n = g.getAttribute('position').count;
+      g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: n * 3 }, (_, i) => [c.r, c.g, c.b][i % 3]), 3));
+      return g;
+    };
+    const tree = (trunk: THREE.BufferGeometry, crown: THREE.BufferGeometry, color: number): [THREE.BufferGeometry, THREE.BufferGeometry] => {
+      const g = mergeGeometries([paint(trunk, COLORS.palmTrunk), paint(crown, color)], false)!;
+      return [g, g];
+    };
+    const palm = tree(new THREE.CylinderGeometry(0.06, 0.1, 1.8, 5).translate(0, 0.9, 0), new THREE.ConeGeometry(0.9, 0.45, 7).translate(0, 1.85, 0), COLORS.palmCrown);
+    const acacia = tree(new THREE.CylinderGeometry(0.07, 0.11, 1.3, 5).translate(0, 0.65, 0), new THREE.CylinderGeometry(0.95, 0.55, 0.38, 7).translate(0, 1.42, 0), 0x6f7c38);
+    const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+    // The detailed ones come in several kinds each; the plain ones don't.
+    this.field = new LodField([...Array.from({ length: PALMS }, () => palm), ...Array.from({ length: ACACIAS }, () => acacia)], [mat, mat], 0);
     const m4 = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const e = new THREE.Euler();
     const sc = new THREE.Vector3();
     const v = new THREE.Vector3();
-    map.trees.forEach((t, i) => {
+    map.trees.forEach((t) => {
       const h = hash2(Math.floor(t.x * 7), Math.floor(t.z * 7), map.seed + 5);
       const k = t.kind === 0 ? 0.8 + h * 0.9 : 0.75 + h * 0.6;
       e.set((h - 0.5) * 0.25, h * 40, (h - 0.5) * 0.2);
@@ -463,43 +505,28 @@ export class TreeRenderer {
       sc.set(k, k, k);
       v.set(t.x, map.heightAt(t.x, t.z) - 0.05, t.z);
       m4.compose(v, q, sc);
-      const s = next[t.kind]++;
-      this.slot[i] = s;
-      const [trunk, crown] = this.meshes[t.kind];
-      trunk.setMatrixAt(s, m4);
-      crown.setMatrixAt(s, m4);
       const variant = t.kind === 0 ? Math.floor(h * 97) % PALMS : PALMS + (Math.floor(h * 97) % ACACIAS);
       this.items.push({ variant, r: 2.4, matrix: m4.clone(), color: new THREE.Color().setScalar(0.82 + 0.36 * ((h * 53) % 1)), hidden: t.wood <= 0 });
-      if (t.wood <= 0) {
-        trunk.setMatrixAt(s, this.zero);
-        crown.setMatrixAt(s, this.zero);
-      }
     });
+    this.field.set(this.items);
+    this.group.add(this.field.group);
   }
 
   fell(index: number): void {
-    const t = this.map.trees[index];
-    if (!t) return;
-    const [trunk, crown] = this.meshes[t.kind];
-    trunk.setMatrixAt(this.slot[index], this.zero);
-    crown.setMatrixAt(this.slot[index], this.zero);
-    trunk.instanceMatrix.needsUpdate = true;
-    crown.instanceMatrix.needsUpdate = true;
-    this.items[index].hidden = true;
-    this.field?.hide(index);
+    this.field.hide(index);
   }
 
   /** Swap in the detailed trees. */
   dress(models: Models): void {
     const pairs = (name: string, n: number): [THREE.BufferGeometry, THREE.BufferGeometry][] =>
       Array.from({ length: n }, (_, i) => [models.get(`${name}${i}:0`)!, models.get(`${name}${i}:1`)!]);
-    for (const m of this.meshes.flat()) this.group.remove(m);
-    this.field = new LodField([...pairs('palm', PALMS), ...pairs('acacia', ACACIAS)], [detailMaterial({ parts: true }), detailMaterial({ far: true })], 62);
+    this.field.dispose();
+    this.field = new LodField([...pairs('palm', PALMS), ...pairs('acacia', ACACIAS)], [detailMaterial({ parts: true }), detailMaterial({ far: true })], this.map.relief ? 82 : 62);
     this.field.set(this.items);
     this.group.add(this.field.group);
   }
 
   lod(view: LodView): void {
-    this.field?.update(view);
+    this.field.update(view);
   }
 }

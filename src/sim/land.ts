@@ -510,6 +510,15 @@ export class Land {
     this.mark(x, z, r, Use.Kept);
   }
 
+  /** Nothing grows wild on what's left of this ground. */
+  bare(x: number, z: number, r: number): void {
+    for (let tz = Math.floor(z - r); tz <= z + r; tz++) {
+      for (let tx = Math.floor(x - r); tx <= x + r; tx++) {
+        if (this.isFree(tx, tz) && Math.hypot(tx + 0.5 - x, tz + 0.5 - z) <= r) this.use[tz * this.w + tx] = Use.Kept;
+      }
+    }
+  }
+
   private mark(x: number, z: number, r: number, use: number): void {
     for (let tz = Math.floor(z - r); tz <= z + r; tz++) {
       for (let tx = Math.floor(x - r); tx <= x + r; tx++) {
@@ -700,7 +709,7 @@ export class Land {
     this.flat(tx, tz, 4, 7, 1.9);
     this.box(tx, tz, 4, 4, (x, z, edge) => this.roof(x, z, TANK_H, edge ? 0.25 : 0));
     this.map.props.push({ kind: 'tank', x: tx + 2, z: tz + 2, turn: 0, v: this.rng.next() });
-    this.steps(tx + 1 + this.rng.int(2), tz + 3, 0, 1, TANK_H, 3, 'grating');
+    this.steps(tx + 1 + this.rng.int(2), tz + 3, 0, 1, TANK_H, 3, 'gangway');
     this.map.lookouts.push({ x: tx + 2, z: tz + 2, layer: 1 });
     return true;
   }
@@ -820,6 +829,7 @@ export class Land {
   /** Work out what can be walked on, wall off what can't be reached from `from`, and list what's to be drawn. */
   finish(from: Spot, roots: Spot[]): void {
     const { map, w, h } = this;
+    this.beds();
     // Trees and grass clear of what was built after them.
     for (let z = 0; z < h; z++) {
       for (let x = 0; x < w; x++) {
@@ -897,6 +907,47 @@ export class Land {
     map.lookouts.length = 0;
     map.lookouts.push(...good);
     map.version++;
+  }
+
+  /** Whatever has been shaped since, water still lies in its bed: deep in the middle, just wet at the edge. */
+  private beds(): void {
+    this.sink();
+    // Ease the banks, which the tiles leave in steps.
+    const { map, w, h, w1 } = this;
+    const bank: number[] = [];
+    for (let z = 3; z < h - 2; z++) {
+      for (let x = 3; x < w - 2; x++) {
+        let wet = false;
+        let held = false;
+        for (let dz = -3; dz < 3 && !held; dz++) {
+          for (let dx = -3; dx < 3; dx++) {
+            const i = (z + dz) * w + x + dx;
+            if (map.tiles[i] === Tile.Water) wet = true;
+            const at = dz >= -1 && dz < 1 && dx >= -1 && dx < 1;
+            if (at && (this.use[i] === Use.Built || this.use[i] === Use.Road || this.use[i] === Use.Base)) held = true;
+          }
+        }
+        if (wet && !held) bank.push(z * w1 + x);
+      }
+    }
+    const H = map.heights;
+    for (let k = 0; k < 4; k++) for (const v of bank) H[v] = H[v] * 0.4 + (H[v - 1] + H[v + 1] + H[v - w1] + H[v + w1]) * 0.15;
+    this.sink();
+  }
+
+  private sink(): void {
+    const { map, w, h } = this;
+    for (let z = 1; z < h; z++) {
+      for (let x = 1; x < w; x++) {
+        const round = [z * w + x, z * w + x - 1, (z - 1) * w + x, (z - 1) * w + x - 1];
+        const wet = round.filter((i) => map.tiles[i] === Tile.Water).length;
+        if (!wet || round.some((i) => map.tiles[i] === Tile.Road || map.deck[i])) continue;
+        const level = this.waterline({ x, z });
+        if (level === -Infinity) continue;
+        const v = z * this.w1 + x;
+        map.heights[v] = Math.min(map.heights[v], level - (wet === 4 ? 0.62 : 0.24));
+      }
+    }
   }
 
   /** The nearest tile to a point that somebody can stand on. */

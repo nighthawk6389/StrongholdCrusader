@@ -4,6 +4,23 @@ import { NOISE_GLSL } from './materials';
 import { addSky } from './sky';
 import { Surface, TILE } from './surfaces';
 
+/** What your side has in view (the big maps): everything else lies in shade. */
+export const SIGHT = {
+  tSight: { value: null as THREE.Texture | null },
+  uSightK: { value: 0 },
+  uSightSize: { value: new THREE.Vector2(1, 1) },
+};
+export const SIGHT_PARS = /* glsl */ `
+uniform sampler2D tSight;
+uniform float uSightK;
+uniform vec2 uSightSize;
+vec3 inShade(vec3 c, vec2 at) {
+  if (uSightK < 0.01) return c;
+  float k = (1.0 - smoothstep(0.12, 0.7, texture2D(tSight, clamp(at / uSightSize, 0.0, 1.0)).r)) * uSightK;
+  return c * mix(vec3(1.0), vec3(0.66, 0.68, 0.76), k);
+}
+`;
+
 /** Shared by all detailed materials. */
 export const detailUniforms = {
   tSurf: { value: null as THREE.Texture | null },
@@ -12,6 +29,7 @@ export const detailUniforms = {
   /** 0 by day, 1 when lamps are on. */
   uLamps: { value: 0 },
   tNoise: noiseUniform,
+  ...SIGHT,
 };
 
 /** Per surface: texture layer (-1 none), roughness, metalness, relief strength. */
@@ -315,7 +333,7 @@ export function detailMaterial(o: DetailOptions = {}): THREE.Material {
       .replace('#include <common>', '#include <common>\n' + VERTEX_PARS)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + VERTEX);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\n' + FRAGMENT_PARS)
+      .replace('#include <common>', '#include <common>\n' + FRAGMENT_PARS + (o.local ? '' : SIGHT_PARS))
       .replace(
         '#include <color_fragment>',
         /* glsl */ `#ifdef PARTS
@@ -344,6 +362,7 @@ export function detailMaterial(o: DetailOptions = {}): THREE.Material {
 }
 #endif`,
       )
+      .replace('#include <opaque_fragment>', (o.local ? '' : 'outgoingLight = inShade(outgoingLight, vDP.xz);\n') + '#include <opaque_fragment>')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += dGlow;');
     addSky(shader, !o.far);
   };

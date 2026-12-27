@@ -21,6 +21,12 @@ import { PlacementGhost, SelectionFrame, StructureRenderer, WallLineGhost } from
 import { buildSkirt, buildTerrain, Scatter, TreeRenderer, WaterRenderer } from './terrain';
 import { GroundSurface } from './ground';
 import { PostFx } from './post';
+import { BrushRenderer } from './brush';
+import { SIGHT } from './detail/detailMaterial';
+import { LodView } from './detail/lod';
+import { PropRenderer } from './props';
+import { SightMap } from './sight';
+import { SKY } from '../sim/map';
 import { CloseUp } from './detail/closeup';
 import { UNIT_TYPES } from '../sim/unitTypes';
 import { UnitRenderer } from './units';
@@ -96,7 +102,7 @@ export class GameRenderer {
   readonly rounds = new Rounds((i) => this.sim.units.kind[i]);
   readonly fx: Fx;
   readonly dayNight: DayNight;
-  readonly terrain: THREE.Mesh;
+  readonly terrain: THREE.Group;
   readonly ground: GroundSurface;
   readonly water: WaterRenderer;
   readonly lights: LightRig;
@@ -109,6 +115,14 @@ export class GameRenderer {
   readonly structures: StructureRenderer;
   readonly trees: TreeRenderer;
   private scatter: Scatter;
+  private props: PropRenderer;
+  private brush: BrushRenderer;
+  /** What your side can see of the ground (the big maps only). */
+  readonly sight: SightMap | null;
+  /** Below the lowest ground there is. */
+  private bottom = -6;
+  /** For leaving out what's off screen while the plain models are in use. */
+  private plainView = new LodView();
   readonly ghost: PlacementGhost;
   readonly wallGhost: WallLineGhost;
   readonly selectionFrame: SelectionFrame;
@@ -164,7 +178,14 @@ export class GameRenderer {
     const scatter = (this.scatter = new Scatter(sim.map));
     this.scene.add(this.terrain, buildSkirt(sim.map, this.ground), this.water.group, scatter.group);
     this.trees = new TreeRenderer(sim.map);
-    this.scene.add(this.trees.group);
+    this.props = new PropRenderer(sim.map);
+    this.brush = new BrushRenderer(sim.map);
+    this.scene.add(this.trees.group, this.props.group, this.brush.group);
+    this.sight = sim.map.relief ? new SightMap(sim.map, sim.vision) : null;
+    SIGHT.tSight.value = this.sight?.texture ?? null;
+    SIGHT.uSightK.value = 0;
+    SIGHT.uSightSize.value.set(sim.map.width, sim.map.height);
+    for (const h of sim.map.heights) this.bottom = Math.min(this.bottom, h - 1);
     this.structures = new StructureRenderer(sim, quality.maxFloodlights);
     this.scene.add(this.structures.group);
     this.ghost = new PlacementGhost(sim);
@@ -195,7 +216,7 @@ export class GameRenderer {
       floods: this.structures.lights,
     });
     this.closeUp = quality.closeUp
-      ? new CloseUp(sim, this.renderer, { scene: this.scene, camera: this.camera, gate: this.gate, structures: this.structures, trees: this.trees, scatter, water: this.water, units: this.units, fx: this.fx, ground: this.ground, surfaces: quality.surfaces })
+      ? new CloseUp(sim, this.renderer, { scene: this.scene, camera: this.camera, gate: this.gate, structures: this.structures, trees: this.trees, scatter, props: this.props, brush: this.brush, water: this.water, units: this.units, fx: this.fx, ground: this.ground, surfaces: quality.surfaces })
       : null;
     if (this.closeUp) this.scene.add(this.closeUp.group);
     this.resize();
@@ -266,7 +287,7 @@ export class GameRenderer {
       this.lights.update(this.lightNeed(f.controlled >= 0 || f.controlledStruct >= 0));
       this.gate.effort = 10;
       // (The plain versions of these are about to be replaced by the detailed ones.)
-      const plain = new Set<THREE.Object3D>(detail ? [this.structures.group, this.trees.group, this.scatter.group, this.water.group] : []);
+      const plain = new Set<THREE.Object3D>(detail ? [this.structures.group, this.trees.group, this.scatter.group, this.props.group, this.brush.group, this.water.group] : []);
       void this.gate.prime(this.scene.children.filter((c) => !plain.has(c)));
       this.post?.prime(this.gate);
     }
@@ -390,6 +411,12 @@ export class GameRenderer {
 
     const vision = this.sim.vision;
     this.ground.setLight(vision.light, vision.lightVersion, this.dayNight.night);
+    if (this.sight) {
+      this.sight.update(f.dt, this.team, this.clock <= f.dt);
+      // On the ground you can see for yourself.
+      const k = SIGHT.uSightK;
+      k.value += ((onGround ? 0 : 1 - 0.75 * this.dayNight.night) - k.value) * (1 - Math.exp(-5 * f.dt));
+    }
     this.fx.updateFlares(vision.flares, this.dayNight.night);
     this.fx.particles.setLight(this.nvg ? 1.6 : 1 - 0.82 * this.dayNight.night);
     const team = this.team;
@@ -410,6 +437,10 @@ export class GameRenderer {
       pitch: this.ots.pitch,
       visible,
     });
+    if (!this.closeUp?.dressed) {
+      this.plainView.update(this.camera, this.canvas.height);
+      for (const o of [this.trees, this.scatter, this.props, this.brush]) o.lod(this.plainView);
+    }
     this.aimBlur += ((onGround && this.ots.aiming ? 1 : 0) - this.aimBlur) * (1 - Math.exp(-10 * f.dt));
     const motor = this.closeUp?.vehicles ?? null;
     motor?.begin({ view: this.closeUp!.view, dt: f.dt, gameDt: gdt, alpha: f.alpha, controlled: f.controlled, aimYaw: this.ots.yaw });
@@ -621,7 +652,7 @@ export class GameRenderer {
       const x = o.x + d.x * t;
       const y = o.y + d.y * t;
       const z = o.z + d.z * t;
-      if (y < -6) break;
+      if (y < this.bottom) break;
       if (y <= map.heightAt(x, z)) {
         let lo = prevT;
         let hi = t;
@@ -662,12 +693,12 @@ export class GameRenderer {
     const d = this.raycaster.ray.direction;
     const map = this.sim.map;
     if (d.y >= -1e-4) return null;
-    let t = Math.max(0, (o.y - 7) / -d.y);
+    let t = Math.max(0, (o.y - (map.relief ? SKY : 7)) / -d.y);
     for (let i = 0; i < 3000; i++, t += 0.15) {
       const x = o.x + d.x * t;
       const y = o.y + d.y * t;
       const z = o.z + d.z * t;
-      if (y < -6) break;
+      if (y < this.bottom) break;
       const tx = Math.floor(x);
       const tz = Math.floor(z);
       if (!map.inBounds(tx, tz)) continue;

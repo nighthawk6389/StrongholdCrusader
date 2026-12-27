@@ -35,7 +35,7 @@ import { RANKS, rankFor, rankedName, serves, type Veteran } from '../sim/service
 import { DOZER_FILL_SEC } from '../sim/combat';
 import { Order, STANCE_HOLD_FIRE } from '../sim/units';
 import { RALLY_KINDS } from '../sim/sim';
-import { minimapTerrain } from '../render/minimap';
+import { MinimapShade, minimapTerrain } from '../render/minimap';
 import { GameRenderer, detectQuality, type FrameState } from '../render/GameRenderer';
 import { lastLoadHung, loadDone, loadStarted, setWeak } from '../render/device';
 import { InputController } from '../input/InputController';
@@ -2060,6 +2060,7 @@ export class Game implements GameActions {
     this.renderer.rts.jumpTo(Math.min(Math.max(fx, 0), 1) * map.width, Math.min(Math.max(fz, 0), 1) * map.height);
   }
 
+  private miniShade: MinimapShade | null = null;
   private roundsAt = -1e9;
   private knownRounds: Route[] = [];
   /** Where their patrols walk (looked up again every few seconds). */
@@ -2078,6 +2079,8 @@ export class Game implements GameActions {
     if (!this.miniTerrain) this.miniTerrain = minimapTerrain(map);
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(this.miniTerrain, 0, 0, w, h);
+    const { sight } = this.renderer;
+    if (sight) (this.miniShade ??= new MinimapShade(map.width, map.height)).draw(ctx, sight.shown, map.width, w, h);
     const night = this.renderer.dayNight.night;
     if (night > 0.05) {
       ctx.fillStyle = `rgba(6, 10, 24, ${0.5 * night})`;
