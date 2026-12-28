@@ -369,6 +369,15 @@ describe('campaign: in the missions', () => {
     walk.mission!.alarm = true;
     run(walk, 1200);
     expect(walk.result).toBeNull();
+    // A howitzer taken at your own castle goes along to the fortress.
+    const guns = ['guns' as const, null].map((e) => {
+      const sim = start(at('blackout', { edge: e ? [e] : [] }));
+      run(sim, 5);
+      sim.damageStructure(sim.structures.find((s) => s.kind === 'generator' && s.owner === ENEMY)!, 1e9, true);
+      run(sim, 40);
+      return sim.mission!.group('force').filter((i) => sim.units.kind[i] === UnitKind.Howitzer).length;
+    });
+    expect(guns).toEqual([1, 0]);
     const stores = start(at('convoy', { edge: ['stores'], picks: { men: [], kit: [] } }));
     const none = start(at('convoy', { picks: { men: [], kit: [] } }));
     expect(stores.economy.player(PLAYER).funds).toBeGreaterThan(none.economy.player(PLAYER).funds);

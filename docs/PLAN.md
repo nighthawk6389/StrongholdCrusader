@@ -698,6 +698,18 @@ docs/
     against an `AiCommander` that happens to have a script beside it (`sim.scripted` is false: the rules of a battle apply).
     What the night did travels as campaign edges (`dark`, `charge`, `burnt`) and `CampaignOrders.night` (guards taken
     down, alarm). A lost night still leads to the siege. Campaigns saved before this move along by a day (`v: 2`).
+25. **One castle for the whole campaign** (now **Nine Days East**), so that what you build matters later. `src/sim/castle.ts`
+    writes a castle down (`recordCastle`: everything both sides built, with level and damage, stores, civilians, soldiers
+    who aren't in the squad), puts it back (`rebuildCastle`) and lets a day go by (`restCastle`: damage is mended, people
+    work, what's gone stays gone). `settleDay` keeps it in the campaign after `fort`, `hold` and `vigil`; `ordersFor` hands
+    it to `hold` and `vigil`. `src/game/castleReport.ts` says what it means, with a plan, on the campaign screen. Without a
+    recorded castle (campaigns saved before `v: 3`) there is a plain camp. Two new missions on the same ground: `hold`, the
+    day after the siege, and `vigil`, a night some days later. They set `siege`: a battle's rules, but the attackers are led
+    by the mission (`besiege.ts`): each group looks for the weakest way in when it sets out (`weakness`, `planBreaches`),
+    softens gun towers with howitzers if it has any, breaches, takes the fort building by building and stays in it. How many
+    come goes by how many soldiers you have, never by your walls. `camp.ts` moves you in and shows where they would get
+    in. In every battle, soldiers looking for a way through a wall now take a hole next to it (`flowfield.ts`).
+    If this is liked: the missions in between draw on the castle's stores, and the finale is fought at your own castle.
 
 ---
 

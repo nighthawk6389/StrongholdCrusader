@@ -721,24 +721,22 @@ describe('missions', () => {
     });
   });
 
-  it('save and load in the middle, and carry on exactly the same', () => {
-    for (const key of MISSION_KEYS) {
-      const a = play(key, 'hard', 3);
-      a.run(8);
-      if (key === 'blackout') a.sim.damageStructure(a.sim.structures.find((s) => s.owner === ENEMY && s.kind === 'generator')!, 1e9);
-      a.run(2);
-      const b = loadSim(JSON.parse(JSON.stringify(saveSim(a.sim, 'mission', 1, 'hard', { mission: key, luck: 3 })))).sim;
-      expect(b.mission).toBe(b.controllers.find((c) => c === b.mission));
-      expect(b.mission!.status(b)).toEqual(a.m.status(a.sim));
-      for (let t = 0; t < 300; t++) {
-        a.sim.step();
-        a.sim.drainEvents();
-        b.step();
-        b.drainEvents();
-      }
-      expect(b.hash()).toBe(a.sim.hash());
-      expect(b.mission!.status(b)).toEqual(a.m.status(a.sim));
+  it.each(MISSION_KEYS.map((k) => [k]))('save and load in the middle, and carry on exactly the same: %s', (key) => {
+    const a = play(key, 'hard', 3);
+    a.run(8);
+    if (key === 'blackout') a.sim.damageStructure(a.sim.structures.find((s) => s.owner === ENEMY && s.kind === 'generator')!, 1e9);
+    a.run(2);
+    const b = loadSim(JSON.parse(JSON.stringify(saveSim(a.sim, 'mission', 1, 'hard', { mission: key, luck: 3 })))).sim;
+    expect(b.mission).toBe(b.controllers.find((c) => c === b.mission));
+    expect(b.mission!.status(b)).toEqual(a.m.status(a.sim));
+    for (let t = 0; t < 300; t++) {
+      a.sim.step();
+      a.sim.drainEvents();
+      b.step();
+      b.drainEvents();
     }
+    expect(b.hash()).toBe(a.sim.hash());
+    expect(b.mission!.status(b)).toEqual(a.m.status(a.sim));
   });
 
   it('have links of their own', () => {

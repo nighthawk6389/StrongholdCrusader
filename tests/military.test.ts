@@ -54,6 +54,25 @@ describe('fortifications: wall tops, stairs and gates', () => {
     expect(breach.dirAt(start)).toBeGreaterThanOrEqual(0);
   });
 
+  it('with a hole in the wall, attackers walk through the hole and not into the corner beside it', () => {
+    const sim = openSim();
+    for (let x = 0; x < 48; x++) if (x !== 24) sim.placeStructure('wall', PLAYER, x, 20);
+    const { map } = sim;
+    const f = buildFlowField(map, { goal: map.idx(21, 30), goalLayer: 0, team: ENEMY, breach: true });
+    const [dx, dz] = [[1, 1, 0, -1, -1, -1, 0, 1], [0, 1, 1, 1, 0, -1, -1, -1]]; // prettier-ignore
+    for (const from of [18, 22, 23, 24, 25, 27, 32]) {
+      let [x, z] = [from, 12];
+      for (let n = 0; n < 40 && z < 26; n++) {
+        const d = f.dirAt(map.idx(x, z));
+        expect(d).toBeGreaterThanOrEqual(0);
+        for (const [a, b] of [[x + dx[d], z], [x, z + dz[d]], [x + dx[d], z + dz[d]]]) expect(map.structAt[map.idx(a, b)], `from ${from} at ${x},${z}`).toBe(0);
+        x += dx[d];
+        z += dz[d];
+      }
+      expect(z).toBe(26);
+    }
+  });
+
   it('wall lines cost concrete per tile and become walkable decks', () => {
     const { sim } = createScenario('sandbox', 1337);
     const p = sim.economy.player(PLAYER);

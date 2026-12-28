@@ -32,15 +32,18 @@ world (high quality only). `?scale=1` turns off the adaptive resolution. `?seed=
   you build an economy, wall in, man the walls, train a soldier, set rations and taxes, light up for the night and
   storm an enemy outpost. Each step completes when you do it (or skip it). A card shows the current step; on small
   phones it tucks away while a panel is open.
-- **Campaign, Seven Days East:** one story, with one squad of named soldiers. It opens with a castle in two halves: at
+- **Campaign, Nine Days East:** one story, with one squad of named soldiers and one castle. It opens in two halves: at
   night two operators break into Old Sarge's fort and choose what to spoil (the generator, the west gate, the stores),
   and the next day you build a camp down the road and lay siege to that same fort, with whatever they broke still
-  broken, every guard they took down missing, and more men on the walls if the alarm went off. Then the other missions
+  broken, every guard they took down missing, and more men on the walls if the alarm went off. From then on the castle is
+  yours, and it stays the way you leave it: your camp and the captured fort, every wall, hole, upgrade and sack of food in
+  it, and whoever is still standing. The day after, they come to take the road back, wherever you are weakest. Some days
+  later they come again at night, for your lights and your gate, with howitzers out in the dark. The missions in between
   follow in story order. Before each day you
   hear how things stand, pick who goes and what they carry; soldiers from other units fill the places left over. Whoever
   falls is gone, whoever is badly hurt sits a day out, survivors from other units ask to join, and people lost far from
   home may turn up again. Bonus goals change later days: take the convoy's command truck and you know where their
-  patrols walk, down the radar and its mortar and the helicopters come early. A lost day costs nothing: play it again.
+  patrols walk, keep the fort and no tank can reach you at night, down the radar and its mortar and the helicopters come early. A lost day costs nothing: play it again.
 - **Commander's Trail:** eight stages against tougher and tougher commanders, each on its own map: Boot Camp
   (Old Sarge, Easy), Open Sands (Jackal), Black Gold (The Broker), The Pass (The Engineer), Lights Out
   (Nightshade), Iron Duchess (Duchess Varga, Hard), The Long Siege (The Quartermaster, Hard) and The Fortress

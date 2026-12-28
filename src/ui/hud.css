@@ -3052,8 +3052,8 @@ kbd {
 .campaign-days {
   flex: 1 1 420px;
   display: grid;
-  grid-template-columns: repeat(8, minmax(0, 1fr));
-  gap: 6px;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 5px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -3270,7 +3270,8 @@ kbd {
   }
   .campaign-foot {
     position: sticky;
-    bottom: 0;
+    /* (Down to the edge of the screen, past the padding round the panel.) */
+    bottom: -16px;
     background: #1b1711;
   }
   .campaign-hint {

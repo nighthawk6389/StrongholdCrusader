@@ -32,15 +32,45 @@ function gaps(c: Castle): typeof FORT_WALL {
   });
 }
 
+/** The sides of the camp where hardly anything stands between the open and your HQ. */
+function openSides(c: Castle): string[] {
+  const hq = c.built.find((b) => b[0] === 'hq')!;
+  const [hx, hz] = [hq[1] + 2, hq[2] + 2];
+  const solid = new Set<string>();
+  for (const [kind, tx, tz, rot] of c.built) {
+    if (!STRUCTURE_DEFS[kind].armored) continue;
+    const { w, h } = footprint(kind, rot);
+    for (let z = tz; z < tz + h; z++) for (let x = tx; x < tx + w; x++) solid.add(`${x} ${z}`);
+  }
+  const FAR = 30;
+  const sides: [string, number, number][] = [['north', 0, -1], ['east', 1, 0], ['south', 0, 1], ['west', -1, 0]]; // prettier-ignore
+  return sides
+    .filter(([, dx, dz]) => {
+      let stopped = 0;
+      for (let k = -6; k <= 6; k++) {
+        for (let r = 0; r <= FAR; r++) {
+          if (!solid.has(`${hx + dx * r - dz * k} ${hz + dz * r + dx * k}`)) continue;
+          stopped++;
+          break;
+        }
+      }
+      return stopped < 8;
+    })
+    .map(([name]) => name);
+}
+
 export function castleRows(c: Castle): CastleRow[] {
   const rows: CastleRow[] = [];
   const camp = (kind: StructureKind): number => c.built.filter((b) => b[0] === kind && near(b[1], b[2], CAMP, 40)).length;
   const inFort = (kind: StructureKind): boolean => c.built.some((b) => b[0] === kind && near(b[1], b[2], FORT, RING));
 
+  const open = openSides(c);
   const [walls, towers, guns, gates] = [camp('wall'), camp('tower'), camp('guntower'), camp('gate')];
   const parts = [walls && count(walls, 'piece of wall', 'pieces of wall'), gates && count(gates, 'gate'), towers && count(towers, 'tower'), guns && count(guns, 'gun tower')].filter((t): t is string => !!t);
-  if (walls < 12) rows.push({ key: 'camp', good: false, name: 'Your camp is open', text: parts.length ? `${and(parts)}, and that is all there is between them and your HQ.` : 'There is no wall round it. They can walk in from anywhere.' });
-  else rows.push({ key: 'camp', good: true, name: 'Your camp is walled', text: `${and(parts)}, all where you put them.` });
+  const what = and(parts);
+  if (open.length === 4) rows.push({ key: 'camp', good: false, name: 'Your camp is open', text: parts.length ? `${what}, but nothing that goes round it. They can walk in from anywhere.` : 'There is no wall round it. They can walk in from anywhere.' });
+  else if (open.length) rows.push({ key: 'camp', good: false, name: `Your camp is open in the ${and(open)}`, text: `${what}. They can simply walk in from there.` });
+  else rows.push({ key: 'camp', good: true, name: 'Your camp is walled all round', text: `${what}, all where you put them.` });
 
   const gone = gaps(c);
   const sides = [...new Set(gone.map((p) => p.side))].filter((s) => s !== 'corner');

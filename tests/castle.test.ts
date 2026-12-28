@@ -100,14 +100,21 @@ describe('a castle that lasts', () => {
 
   it('is told about in words and drawn from above', () => {
     const row = (c: Castle, key: string) => castleRows(c).find((r) => r.key === key)!;
-    expect(row(castle, 'camp')).toMatchObject({ good: false, name: 'Your camp is open' });
+    expect(row(castle, 'camp')).toMatchObject({ good: false, name: 'Your camp is open in the north, south and west' });
+    const wall = (tx: number, tz: number): Castle['built'][number] => ['wall', tx, tz, 0, 1, 100, 0];
+    const line = Array.from({ length: 33 }, (_, k) => k - 16);
+    const [hx, hz] = castle.built.find((b) => b[0] === 'hq')!.slice(1, 3) as [number, number];
+    const half = { ...castle, built: [...castle.built, ...line.flatMap((k) => [wall(hx + 18, hz + k), wall(hx + k, hz - 16)])] };
+    expect(row(half, 'camp')).toMatchObject({ good: false, name: 'Your camp is open in the south and west' });
+    const round = { ...castle, built: [...half.built, ...line.flatMap((k) => [wall(hx - 16, hz + k), wall(hx + k, hz + 18)])] };
+    expect(row(round, 'camp')).toMatchObject({ good: true });
     expect(row(castle, 'fort')).toMatchObject({ good: false, name: 'The fort has holes in it' });
     expect(row(castle, 'fort').text).toContain('west');
     const whole = { ...castle, built: [...castle.built, ...[-3, -2].map((dz): Castle['built'][number] => ['wall', FORT.x - RING, FORT.z + dz, 0, 1, 100, 0]), ['gate', FORT.x - RING, FORT.z - 1, Math.round((Math.PI / 2) * 1000) / 1000, 1, 100, 0] as Castle['built'][number]] };
     expect(row(whole, 'fort')).toMatchObject({ good: true });
     const bare = { ...castle, built: castle.built.filter((b) => b[0] === 'hq'), troops: [] };
     expect(castleRows(bare).filter((r) => r.good)).toEqual([]);
-    for (const c of [castle, whole, bare]) for (const r of castleRows(c)) expect(`${r.name} ${r.text}`).not.toMatch(/undefined|NaN|null| {2}|^,|: ,/);
+    for (const c of [castle, whole, bare, half, round]) for (const r of castleRows(c)) expect(`${r.name} ${r.text}`).not.toMatch(/undefined|NaN|null| {2}|^,|: ,/);
     const [camp, fort] = castlePlans(castle);
     expect(camp.boxes.some((b) => b.what === 'gun')).toBe(true);
     expect(fort.boxes.filter((b) => b.what === 'gone').length).toBe(3);
@@ -142,4 +149,27 @@ describe('a castle that lasts', () => {
     expect(b.hash()).toBe(a.hash());
     expect(b.mission!.status(b)).toEqual(a.mission!.status(a));
   });
+
+  it('at night they go for the lights, then a gate, then bring guns; no tank if you kept the road', () => {
+    const kinds = (sim: Sim): Set<number> => new Set(Array.from({ length: sim.units.count }, (_, i) => i).filter((i) => sim.units.alive[i] && sim.units.owner[i] === ENEMY).map((i) => sim.units.kind[i]));
+    const tanks: boolean[] = [];
+    for (const edge of [['road' as const], []]) {
+      const sim = start(at('vigil', { castle, edge }));
+      const seen = new Set<number>();
+      let dark = false;
+      for (let n = 0; n < 42 && !sim.result; n++) {
+        run(sim, 10);
+        for (const k of kinds(sim)) seen.add(k);
+        dark ||= sim.cycle.daylight < 0.05;
+        // (Whatever happens to the castle meanwhile.)
+        const hq = sim.economy.hqOf(PLAYER)!;
+        hq.hp = maxHp(hq);
+        for (const i of [...sim.mission!.group('commander'), ...Array.from({ length: sim.units.count }, (_, k) => k).filter((k) => sim.units.kind[k] === UnitKind.Commander)]) sim.units.hp[i] = 1e6;
+      }
+      expect(dark).toBe(true);
+      for (const k of [UnitKind.Operator, UnitKind.Rifleman, UnitKind.Howitzer]) expect(seen.has(k)).toBe(true);
+      tanks.push(seen.has(UnitKind.Tank));
+    }
+    expect(tanks).toEqual([false, true]);
+  }, 20000);
 });
