@@ -1,5 +1,5 @@
 import type { Sim } from './sim';
-import { STRUCTURE_DEFS, maxHp, type StructureKind } from './structures';
+import { STRUCTURE_DEFS, maxHp, type Structure, type StructureKind } from './structures';
 import type { FlowField } from './flowfield';
 
 /**
@@ -31,6 +31,9 @@ const COVER: Partial<Record<StructureKind, { range: number; weight: number }>> =
   mortar: { range: 34, weight: 1.5 },
   gate: { range: 9, weight: 1 },
 };
+
+/** A wall further from what they're after than this belongs to some other place. */
+const REACH = 55;
 
 const TRAPS = new Set<StructureKind>(['wire', 'ditch', 'trench', 'mines']);
 const OPENABLE = new Set<StructureKind>(['wall', 'gate']);
@@ -109,10 +112,12 @@ export function planBreaches(
     marchCost?: number;
     /** Only gates (somebody inside is going to open one). */
     gates?: boolean;
+    /** What they're after, if it isn't the HQ. */
+    at?: Structure;
   },
 ): BreachPlan[] {
   const map = sim.map;
-  const hq = sim.economy.hqOf(enemy);
+  const hq = opts.at ?? sim.economy.hqOf(enemy);
   if (!hq) return [];
   const field = homeField(sim, owner, home.x, home.z);
   if (!field) return [];
@@ -134,6 +139,7 @@ export function planBreaches(
     if (s.owner !== enemy || !OPENABLE.has(s.kind) || (opts.gates && s.kind !== 'gate')) continue;
     const wx = s.tx + s.w / 2;
     const wz = s.tz + s.h / 2;
+    if (Math.hypot(wx - cx, wz - cz) > REACH) continue;
     for (const [dx, dz] of dirs) {
       // The tile just outside this side of the footprint (middle of the side), and the way in.
       const ox = Math.floor(wx + dx * (s.w / 2 + 0.5));
@@ -159,7 +165,7 @@ export function planBreaches(
       // Only walls that actually keep us out (open ground behind, not reachable from outside).
       if (!inside) continue;
       // More rings further in, between here and the HQ.
-      depth += wallsBetween(sim, enemy, ix + 0.5, iz + 0.5, cx, cz, s.id);
+      depth += wallsBetween(sim, enemy, ix + 0.5, iz + 0.5, cx, cz, s.id, hq);
       const angle = Math.atan2(oz + 0.5 - cz, ox + 0.5 - cx);
       let score =
         exposure(sim, enemy, ox + 0.5, oz + 0.5, mem) * 3 +
@@ -192,10 +198,9 @@ export function planBreaches(
 }
 
 /** Enemy wall pieces crossed on the straight line from (x, z) to the HQ (excluding `skip`). */
-function wallsBetween(sim: Sim, enemy: number, x: number, z: number, cx: number, cz: number, skip: number): number {
+function wallsBetween(sim: Sim, enemy: number, x: number, z: number, cx: number, cz: number, skip: number, hq: Structure): number {
   const seen = new Set<number>([skip]);
   const len = Math.hypot(cx - x, cz - z);
-  const hq = sim.economy.hqOf(enemy);
   let n = 0;
   for (let t = 0; t < len; t += 0.5) {
     const tx = Math.floor(x + ((cx - x) * t) / len);
@@ -254,8 +259,9 @@ export function flankRoute(
   enemy: number,
   from: { x: number; z: number },
   to: { x: number; z: number },
+  at?: Structure,
 ): { x: number; z: number }[] {
-  const hq = sim.economy.hqOf(enemy);
+  const hq = at ?? sim.economy.hqOf(enemy);
   if (!hq) return [to];
   const map = sim.map;
   const cx = hq.tx + hq.w / 2;

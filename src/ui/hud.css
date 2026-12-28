@@ -2593,6 +2593,13 @@ kbd {
 .brief-mark.force circle {
   fill: #3f6fd8;
 }
+.brief-mark.weak circle {
+  fill: #f0a24a;
+  stroke: #2a231a;
+}
+.brief-mark.weak text {
+  fill: #2a231a;
+}
 .brief-mark.perch circle {
   fill: #cfe0ff;
   stroke: #1d2c4d;
@@ -3410,4 +3417,73 @@ kbd {
   .clock-sub {
     display: none;
   }
+}
+
+/* ---------- campaign: your castle between two battles, drawn from above */
+.castle-plans {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.castle-plans figure {
+  margin: 0;
+}
+.castle-plans svg {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  max-height: 260px;
+  background: #57482f;
+  border: 1px solid rgba(0, 0, 0, 0.5);
+  border-radius: 6px;
+}
+.castle-plans figcaption {
+  margin-top: 4px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.castle-plans rect.wall {
+  fill: #e9dcc0;
+}
+.castle-plans rect.gun {
+  fill: #ffc65c;
+}
+.castle-plans rect.house {
+  fill: #a08a62;
+}
+.castle-plans rect.trap {
+  fill: #7f6a45;
+}
+.castle-plans rect.gone {
+  fill: rgba(224, 87, 75, 0.25);
+  stroke: var(--red);
+  stroke-width: 0.22;
+}
+.castle-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 6px 0 10px;
+}
+.castle-key span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.castle-key span::before {
+  content: '';
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: #e9dcc0;
+}
+.castle-key .gun::before {
+  background: #ffc65c;
+}
+.castle-key .house::before {
+  background: #a08a62;
+}
+.castle-key .gone::before {
+  background: rgba(224, 87, 75, 0.25);
+  box-shadow: inset 0 0 0 1.5px var(--red);
 }

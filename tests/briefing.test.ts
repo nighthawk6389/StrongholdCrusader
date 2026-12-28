@@ -33,8 +33,8 @@ describe('briefings', () => {
       expect(count(m, 'you')).toBe(1);
       expect([x, z].every((v) => v >= 0) && x + w <= sim.map.width && z + h <= sim.map.height, key).toBe(true);
       for (const p of [...m.marks, ...m.routes.flatMap((r) => r.points)]) expect(p.x >= x && p.x <= x + w && p.z >= z && p.z <= z + h, `${key} ${JSON.stringify(p)}`).toBe(true);
-      // There is always something to go for, or to look for, or a road to lie in wait by.
-      expect(count(m, 'goal') + count(m, 'maybe') + m.routes.filter((r) => r.kind === 'road').length, key).toBeGreaterThan(0);
+      // There is always something to go for, or to look for, or to close, or a road to lie in wait by.
+      expect(count(m, 'goal') + count(m, 'maybe') + count(m, 'weak') + m.routes.filter((r) => r.kind === 'road').length, key).toBeGreaterThan(0);
       for (const o of m.marks) expect(MARKS[o.kind]).toBeDefined();
     }
   });
@@ -63,6 +63,9 @@ describe('briefings', () => {
     night.sim.damageStructure(night.sim.structureById(night.sim.mission!.goal[0])!, 1e9);
     for (let t = 0; t < 5; t++) night.sim.step();
     expect(count(night.map(), 'goal')).toBe(2);
+    // Your castle: where they would get in, and the ways there. It isn't known any more once they're on their way.
+    const mine = open('hold', 'normal', 20).map();
+    expect([count(mine, 'weak'), count(mine, 'goal'), count(mine, 'perch'), mine.routes.length]).toEqual([2, 0, 0, 3]);
     const relief = open('relief').map();
     expect(relief.routes.map((r) => r.kind)).toEqual(['attack']);
   });

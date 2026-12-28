@@ -1,10 +1,11 @@
 import { rankedName, rankFor } from '../sim/service';
+import { castleRows } from './castleReport';
 import { leaderOf, missionOf, type Campaign, type DayKey } from './campaign';
 
-/** Seven Days East, in the words of the people in it. */
-export const CAMPAIGN_TITLE = 'Seven Days East';
+/** Nine Days East, in the words of the people in it. */
+export const CAMPAIGN_TITLE = 'Nine Days East';
 export const CAMPAIGN_BLURB =
-  'One squad, one story. Break into a fort at night, besiege it in the morning, and go on from there. Whoever falls is gone, the wounded sit a day out, and what you pull off on one day changes the next.';
+  'One squad, one story, one castle. Break into a fort at night, besiege it in the morning, then hold what you have built when they come to take it back. What you build stays built and what you break stays broken. Whoever falls is gone, and every day changes the next.';
 
 export interface Line {
   who: string;
@@ -68,12 +69,28 @@ export function scene(c: Campaign): Scene {
         ],
       };
     },
+    hold: () => {
+      const holes = c.castle ? castleRows(c.castle).find((r) => r.key === 'fort' && !r.good) : null;
+      return {
+        title: 'They want it back',
+        lines: [
+          ...mourn,
+          control('The road is open, and the column is on its way through. That was well done.'),
+          squad('So now we get some sleep.'),
+          control('Not yet. Colonel Haldric is sending everybody he can spare to take that road back. Somebody has to hold it until the column is past the ridge.'),
+          squad('Hold it with what?'),
+          control(`With what you built. Your camp and the fort are just as you left them${holes ? ', holes and all' : ''}.${has('stores') ? ' And you have his stores to spend.' : ''}`),
+          squad(holes ? 'We made those holes ourselves. If I had known, I would have knocked.' : 'Then it was worth being careful with that wall.'),
+          control('They will have a good look before they come, and they will come where you are weakest. So have a look first.'),
+        ],
+      };
+    },
     convoy: () => ({
       title: 'Somebody is feeding them',
       lines: [
         ...mourn,
-        control(has('stores') ? 'The fort is ours, and so is everything Old Sarge had put by. Take what you need.' : 'The fort is ours. There is nothing left in it to eat, so tonight you make do.'),
-        control('Nobody holds a place like that on his own. A convoy comes through the ridge at night, with a tank to keep it company.'),
+        control(has('road') ? 'They went home without the road, and without the fort. The column is through.' : 'They went home without the road. The fort is a sorry sight, but the column is through.'),
+        control('They will be back as soon as they have the people for it. New ones come in every night, with a convoy through the ridge and a tank to keep it company.'),
         squad('There are two passes. They can only use one at a time.'),
         control('And one of the trucks is their command post. Bring me that one in one piece. Captain Vale has gone ahead to look at what is behind the ridge, and would love something to read.'),
       ],
@@ -89,12 +106,26 @@ export function scene(c: Campaign): Scene {
         control('At night, and quietly. Be careful out there. Anybody you leave behind, we may never find.'),
       ],
     }),
+    vigil: () => ({
+      title: 'Lights out',
+      lines: [
+        ...(has('captain')
+          ? [vale('I owe you all a drink. Make it tomorrow. I sat in that camp long enough to hear what they have planned for tonight.')]
+          : [control('The captain is alive. The way out was rough on them, and they will be in a hospital bed for a while.'), control('But they told us one thing before they fell asleep. It is about tonight.')]),
+        ...mourn,
+        vale('They are coming for your castle again, and they have learned from you. First the lights, then somebody opens a gate from the inside, and everybody else waits for that in the dark.'),
+        squad('That was our idea.'),
+        vale('It was a good one. They are bringing two howitzers as well, so sitting behind the wall all night will not do.'),
+        ...(has('road') ? [control('No tank, though. Nothing on tracks gets past the fort.')] : []),
+        ...(has('shortages') ? [control('And since that convoy never arrived, there are fewer of them.')] : []),
+        control('Your people have been busy while you were out. What was damaged has been mended. What was gone is still gone.'),
+      ],
+    }),
     storm: () => ({
       title: 'The weather',
       lines: [
-        has('captain')
-          ? { who: 'Captain Vale', text: 'I owe you all a drink. Until then I have made you a plan, which is more than I had.' }
-          : control('The captain is alive. The way out was rough on them, and they will be in a hospital bed for a while.'),
+        has('captain') ? vale('That was the last time we sit and wait for them. I have made you a plan, which is more than I had.') : control('They will not try that again soon. So now it is our turn.'),
+        ...(has('guns') ? [control('Your engineers are taking those two howitzers apart. They think there is one good one in there.')] : []),
         ...mourn,
         vale('There is a radar station north of here. As long as it turns, nothing of ours can fly. This afternoon a storm comes through.'),
         squad('You want us to walk up to a radar station in broad daylight.'),
@@ -108,7 +139,7 @@ export function scene(c: Campaign): Scene {
         control(has('skies') ? 'No radar, no mortar. The first helicopters are in, and your wounded are out.' : 'The radar is gone, but the mortar next to it is not, and my pilots have noticed.'),
         vale('That leaves the fortress. Haldric runs all of this from behind those walls.'),
         squad('They say you can read a newspaper by the lights on it from a mile off.'),
-        vale('So turn them off. Then take everybody we have and go in.'),
+        vale(`So turn them off. Then take everybody we have and go in.${has('guns') ? ' And take that howitzer of yours along.' : ''}`),
       ],
     }),
     longshot: () => ({
@@ -145,10 +176,10 @@ function ending(c: Campaign): Scene {
   const stars = c.stars.reduce((n, b) => n + (b & 1) + ((b >> 1) & 1) + ((b >> 2) & 1), 0);
   const lines: Line[] = [{ who: 'Control', text: 'That was the last of them. The road is open from here to the coast.' }];
   if (found.length) lines.push({ who: 'Control', text: `And ${names(found)} walked out of that cage on ${found.length === 1 ? 'their own two feet' : 'their own feet'}. I had already written the letter${found.length === 1 ? '' : 's'}.` });
-  if (dead.length === 0) lines.push({ who: me, text: 'Seven days, and everybody is here. Count again if you like. I did.' });
+  if (dead.length === 0) lines.push({ who: me, text: 'Nine days, and everybody is here. Count again if you like. I did.' });
   else if (dead.length <= 3) lines.push({ who: me, text: `We would like to stop at the ridge on the way back. For ${names(dead)}.` });
   else lines.push({ who: me, text: `There were more of us when this started. ${names(dead, 4)}. Write that down somewhere.` });
-  lines.push({ who: 'Captain Vale', text: stars >= 18 ? 'I have read a lot of reports. Nobody is going to believe this one.' : stars >= 9 ? 'It was not pretty. It was the job, and it is done. Go home.' : 'We got there in the end, and that is the part they will remember. Go home.' });
+  lines.push({ who: 'Captain Vale', text: stars >= 22 ? 'I have read a lot of reports. Nobody is going to believe this one.' : stars >= 11 ? 'It was not pretty. It was the job, and it is done. Go home.' : 'We got there in the end, and that is the part they will remember. Go home.' });
   return { title: 'The road is open', lines };
 }
 

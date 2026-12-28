@@ -1,9 +1,12 @@
 import { useState } from 'react';
+import { castlePlans, castleRows } from '../game/castleReport';
 import {
+  AT_HOME,
   checkPicks,
   dayLabel,
   DAYS,
   EDGE_INFO,
+  edgeText,
   gearAllowed,
   isOver,
   KIT_INFO,
@@ -20,6 +23,7 @@ import {
 import { missionTitle, starCount } from '../game/missionProgress';
 import { CAMPAIGN_BLURB, CAMPAIGN_TITLE, scene } from '../game/story';
 import type { Difficulty } from '../sim/ai';
+import type { Castle } from '../sim/castle';
 import { MISSIONS, type KitKey } from '../sim/missions';
 import { rankedName, rankFor, RANKS, soldierName } from '../sim/service';
 import { UNIT_TYPES } from '../sim/unitTypes';
@@ -71,6 +75,41 @@ function Trooper({ m, going, onToggle }: { m: Member; going: boolean; onToggle: 
   );
 }
 
+/** What you built, from above, and what that means: the next battle is fought in it. */
+function YourCastle({ castle }: { castle: Castle }) {
+  const plans = castlePlans(castle);
+  return (
+    <div className="castle">
+      <div className="castle-plans">
+        {plans.map((p) => (
+          <figure key={p.key} className={p.key}>
+            <svg viewBox={`${p.view.x} ${p.view.z} ${p.view.w} ${p.view.h}`} role="img" aria-label={`${p.name} from above`}>
+              {p.boxes.map((b, k) => (
+                <rect key={k} className={b.what} x={b.x + 0.06} y={b.z + 0.06} width={b.w - 0.12} height={b.h - 0.12} />
+              ))}
+            </svg>
+            <figcaption>{p.name}</figcaption>
+          </figure>
+        ))}
+      </div>
+      <p className="castle-key small muted">
+        <span className="wall">Walls</span>
+        <span className="gun">Guns</span>
+        <span className="house">Buildings</span>
+        <span className="gone">Knocked down</span>
+      </p>
+      <dl className="day-changes">
+        {castleRows(castle).map((r) => (
+          <div key={r.key} className={r.good ? 'good' : 'warn'}>
+            <dt>{r.name}</dt>
+            <dd>{r.text}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
 /** Between the missions: what's being said, who is left, who goes next and what they carry. */
 export function CampaignScreen({
   campaign,
@@ -112,7 +151,7 @@ export function CampaignScreen({
     change({ ...picks, men: [...picks.men.filter((w) => w !== out), who] });
   };
   const toggleKit = (k: KitKey): void => change({ ...picks, kit: picks.kit.includes(k) ? picks.kit.filter((x) => x !== k) : [...picks.kit, k] });
-  const helps = key ? c.edge.filter((e) => EDGE_INFO[e].on.includes(key)).map((e) => ({ key: e as string, good: true, name: EDGE_INFO[e].name, text: EDGE_INFO[e].text })) : [];
+  const helps = key ? c.edge.filter((e) => EDGE_INFO[e].on.includes(key)).map((e) => ({ key: e as string, good: true, name: EDGE_INFO[e].name, text: edgeText(e, key) })) : [];
   if (key === 'fort' && c.night) helps.push(...nightRows(c.night));
   const allowed = gearAllowed(c);
   const roles = key ? ROLES.map((r) => ({ ...r, places: placesFor(key, r.kind), men: c.squad.filter((m) => m.kind === r.kind).sort((a, b) => b.xp - a.xp || a.who - b.who) })) : [];
@@ -157,6 +196,13 @@ export function CampaignScreen({
             )}
           </section>
           <section className="campaign-squad">
+            {key && c.castle && AT_HOME.includes(key) && (
+              <>
+                <h3>Your castle, as you left it</h3>
+                <YourCastle castle={c.castle} />
+                <h3>Who goes on duty</h3>
+              </>
+            )}
             {over ? (
               <>
                 <h3>Home</h3>

@@ -1,4 +1,5 @@
 import type { Difficulty } from '../sim/ai';
+import { readCastle, restCastle, type Castle } from '../sim/castle';
 import type { CampaignOrders, EdgeKey, KitKey, MissionKey, Night } from '../sim/missions';
 import { isMissionKey } from '../sim/missions';
 import { EDGES, KITS, MISSED } from '../sim/missions/orders';
@@ -8,13 +9,17 @@ import { missionSetup } from './missionProgress';
 import type { MatchSetup } from './setup';
 
 /**
- * Seven Days East: one story, fought by one squad. Whoever falls is gone, whoever is badly hurt sits a day out, those
- * who do well in somebody else's unit ask to join, and what you achieve on one day changes the ones after it. The first
- * chapter is a siege in two halves: a night inside a fort, and the battle for that same fort the day after. This file is
- * the rules and what's kept in the browser; the words are in story.ts.
+ * Nine Days East: one story, fought by one squad. Whoever falls is gone, whoever is badly hurt sits a day out, those
+ * who do well in somebody else's unit ask to join, and what you achieve on one day changes the ones after it. It is
+ * built round one castle: a night inside a fort, the siege of that fort the day after, then holding on to it and to the
+ * camp you built when they want it back, and once more some nights later. What you build and what you break stays that
+ * way. This file is the rules and what's kept in the browser; the words are in story.ts.
  */
 export type DayKey = Exclude<MissionKey, 'relief'>;
-export const DAYS: readonly DayKey[] = ['eve', 'fort', 'convoy', 'homecoming', 'storm', 'blackout', 'longshot', 'turncoat'];
+export const DAYS: readonly DayKey[] = ['eve', 'fort', 'hold', 'convoy', 'homecoming', 'vigil', 'storm', 'blackout', 'longshot', 'turncoat'];
+/** The days fought in your own castle: it is there as you left it, and it is written down again at the end of each. */
+export const AT_HOME: readonly MissionKey[] = ['hold', 'vigil'];
+export const RECORDED: readonly MissionKey[] = ['fort', ...AT_HOME];
 
 /** The story starts the evening before the first day. */
 export const dayLabel = (d: number): string => (d ? `Day ${d}` : 'The night before');
@@ -35,8 +40,10 @@ export const ROLES: readonly { kind: number; name: string; room: number; start: 
 export const PLACES: Record<DayKey, readonly [kind: number, n: number][]> = {
   eve: [[Operator, 2]],
   fort: [[Operator, 2], [Marksman, 2], [Gunner, 2], [Rifleman, 10], [Engineer, 2], [AT, 1]],
+  hold: [[Operator, 2], [Marksman, 2], [Gunner, 2], [Rifleman, 10], [Engineer, 2], [AT, 1]],
   convoy: [[Marksman, 2], [Gunner, 2], [Rifleman, 8], [Engineer, 2], [AT, 2]],
   homecoming: [[Operator, 4], [Marksman, 2], [Gunner, 2], [Rifleman, 8]],
+  vigil: [[Operator, 4], [Marksman, 2], [Gunner, 2], [Rifleman, 10], [Engineer, 2], [AT, 2]],
   storm: [[Operator, 3]],
   blackout: [[Operator, 2], [Marksman, 3], [Gunner, 3], [Rifleman, 16], [Engineer, 4], [AT, 2]],
   longshot: [[Operator, 1], [Marksman, 1]],
@@ -55,7 +62,7 @@ export const KIT_INFO: Record<KitKey, { name: string; text: string; for: 'all' |
   supplies: { name: 'Crate of supplies', text: 'More money and materials to build and lay traps with.', for: 'base' },
 };
 
-const BUILDING: readonly MissionKey[] = ['fort', 'convoy'];
+const BUILDING: readonly MissionKey[] = ['fort', 'convoy', ...AT_HOME];
 
 export function kitFor(key: MissionKey): KitKey[] {
   const base = BUILDING.includes(key);
@@ -65,18 +72,49 @@ export function kitFor(key: MissionKey): KitKey[] {
 const QUIET: readonly MissionKey[] = ['homecoming', 'storm', 'blackout', 'longshot', 'turncoat'];
 
 /** What a day's bonus goals (by number) win you for the days after. */
-export const EDGE_INFO: Record<EdgeKey, { day: MissionKey; bonus: number; on: readonly MissionKey[]; name: string; text: string }> = {
+export const EDGE_INFO: Record<EdgeKey, { day: MissionKey; bonus: number; on: readonly MissionKey[]; name: string; text: string; at?: Partial<Record<MissionKey, string>> }> = {
   dark: { day: 'eve', bonus: 0, on: ['fort'], name: 'Their lights are out', text: 'Their generator is broken until the first night is over: no floodlights, no searchlight.' },
   charge: { day: 'eve', bonus: 1, on: ['fort'], name: 'A charge in their gate', text: 'Blow the west gate open whenever you like, with the button on the mission card.' },
   burnt: { day: 'eve', bonus: 2, on: ['fort'], name: 'Their stores are ashes', text: 'They start with next to nothing: fewer heavy weapons, no armored car, and a later first attack. But there is nothing left to capture either.' },
-  stores: { day: 'fort', bonus: 1, on: ['convoy'], name: 'You have their stores', text: 'More money and steel for the ambush.' },
+  stores: {
+    day: 'fort',
+    bonus: 1,
+    on: ['hold', 'convoy'],
+    name: 'You have their stores',
+    text: 'More money to build with tomorrow, and more money and steel for the ambush after that.',
+    at: { hold: 'More money to put the place in order with.', convoy: 'More money and steel for the ambush.' },
+  },
+  road: {
+    day: 'hold',
+    bonus: 0,
+    on: ['vigil'],
+    name: 'The road is shut to them',
+    text: 'Nothing on tracks gets past the fort. When they come for your castle again, they come without a tank.',
+  },
   schedule: { day: 'convoy', bonus: 0, on: QUIET, name: 'Their duty roster', text: 'The rounds their patrols walk are on your briefing map and on the small map in the corner, even on Hard, and you can see when they change shifts.' },
-  shortages: { day: 'convoy', bonus: 1, on: QUIET, name: 'They are short of men', text: 'Their guards walk their rounds alone, no longer in pairs.' },
+  shortages: {
+    day: 'convoy',
+    bonus: 1,
+    on: [...QUIET, 'vigil'],
+    name: 'They are short of men',
+    text: 'Their guards walk their rounds alone, no longer in pairs, and when they attack there are fewer of them.',
+    at: { vigil: 'A quarter of those who would have come for your castle are not there.' },
+  },
   captain: { day: 'homecoming', bonus: 1, on: [], name: 'Captain Vale is planning', text: 'You can take one more piece of gear every day.' },
+  guns: {
+    day: 'vigil',
+    bonus: 0,
+    on: ['blackout'],
+    name: 'A howitzer of your own',
+    text: 'Out of their two broken guns your engineers have made one that works. It comes along to the fortress.',
+  },
   skies: { day: 'storm', bonus: 1, on: ['turncoat'], name: 'The sky is clear', text: 'Your wounded are flown out and back on their feet at once, and on the last day the helicopters come early.' },
   papers: { day: 'blackout', bonus: 0, on: ['longshot'], name: 'The driver took your money', text: 'There is no car waiting for the colonel.' },
   leaderless: { day: 'longshot', bonus: 0, on: ['turncoat'], name: 'Nobody gives them orders', text: 'On the last day they come at the fort twice, not three times.' },
 };
+
+/** The same, in the words that go with one day. */
+export const edgeText = (k: EdgeKey, on: MissionKey): string => EDGE_INFO[k].at?.[on] ?? EDGE_INFO[k].text;
 
 export interface Member extends Veteran {
   /** Days still to sit out. */
@@ -113,7 +151,7 @@ export interface Picks {
 }
 
 export interface Campaign {
-  v: 2;
+  v: 3;
   /** Makes one campaign different from the next: who's in it. */
   seed: number;
   difficulty: Difficulty;
@@ -128,6 +166,8 @@ export interface Campaign {
   last: DayReport | null;
   /** How the night before the siege went. */
   night: Night | null;
+  /** What you've built, as it stands today (null: nobody has written it down). */
+  castle: Castle | null;
 }
 
 /** Below this share of their health at the end of a day, they sit out the next one. */
@@ -142,7 +182,7 @@ const AWAY: readonly MissionKey[] = ['eve', 'homecoming', 'storm', 'longshot'];
 export function newCampaign(seed: number, difficulty: Difficulty): Campaign {
   const names = drawNames(seed, ROLES.reduce((n, r) => n + r.start.length, 0));
   const squad = ROLES.flatMap((r) => r.start.map((xp): Member => ({ who: names.shift()!, kind: r.kind, xp, kills: Math.round(xp), battles: Math.ceil(xp / 2), hurt: 0 })));
-  return { v: 2, seed, difficulty, day: 0, squad, lost: [], edge: [], stars: [], picks: null, last: null, night: null };
+  return { v: 3, seed, difficulty, day: 0, squad, lost: [], edge: [], stars: [], picks: null, last: null, night: null, castle: null };
 }
 
 export const missionOf = (c: Campaign): DayKey | null => DAYS[c.day] ?? null;
@@ -199,6 +239,7 @@ export function ordersFor(c: Campaign): CampaignOrders {
     kit: p.kit,
     edge: [...c.edge],
     night: missionOf(c) === 'fort' ? c.night : null,
+    castle: AT_HOME.includes(missionOf(c)!) ? c.castle : null,
   };
 }
 
@@ -211,6 +252,8 @@ export interface Outcome {
   sent: number[];
   /** After a night in the fort: what they noticed of it. */
   night?: Night;
+  /** After a day in your own castle: what's left of it. */
+  castle?: Castle;
 }
 
 /** What a night in the fort means for the siege, besides the things you broke. */
@@ -281,7 +324,10 @@ export function settleDay(c: Campaign, o: Outcome): Campaign {
       squad.push(m);
     }
   }
-  return { ...c, day: day + 1, squad, lost: [...lost, ...report.lost], edge, stars: [...c.stars, o.stars & 7], picks: null, last: report, night: o.night ?? null };
+  // The castle: as you've just left it, or a day older. (Those who have joined the squad are no longer among its garrison.)
+  let castle = o.castle ?? (c.castle && restCastle(c.castle));
+  if (o.castle) castle = { ...o.castle, troops: o.castle.troops.map(([k, n]): [number, number] => [k, n - report.joined.filter((m) => m.kind === k).length]).filter(([, n]) => n > 0) };
+  return { ...c, day: day + 1, squad, lost: [...lost, ...report.lost], edge, stars: [...c.stars, o.stars & 7], picks: null, last: report, night: o.night ?? null, castle };
 }
 
 // ------------------------------------------------------------------ kept in the browser
@@ -293,9 +339,14 @@ const list = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.fi
 
 function sanitize(raw: unknown): Campaign | null {
   const r = raw as Partial<Record<keyof Campaign, unknown>> | null;
-  if (!r || typeof r !== 'object' || (r.v !== 1 && r.v !== 2)) return null;
-  // Before the first chapter had a night of its own, the first day came first.
-  const later = r.v === 1 && num(r.day, DAYS.length) > 0 ? 1 : 0;
+  if (!r || typeof r !== 'object' || (r.v !== 1 && r.v !== 2 && r.v !== 3)) return null;
+  // Before the first chapter had a night of its own, the first day came first. And before the castle lasted, there were
+  // eight days: which of today's each of those was, and which one comes next for somebody who had got that far.
+  const first = r.v === 1 && num(r.day, 7) > 0 ? 1 : 0;
+  const was = [0, 1, 3, 4, 6, 7, 8, 9];
+  const comes = [0, 1, 2, 4, 5, 7, 8, 9, 10];
+  const old = r.v !== 3;
+  const dayOf = (d: number): number => (old ? (was[d + first] ?? DAYS.length - 1) : d);
   const person = (x: Record<string, unknown>): Veteran | null => {
     const kind = num(x.kind, 255);
     const who = Math.floor(num(x.who, 0xffff));
@@ -306,24 +357,28 @@ function sanitize(raw: unknown): Campaign | null {
   const squad = list(r.squad).map((x) => { const p = person(x); return p && { ...p, hurt: Math.floor(num(x.hurt, 7)) }; }).filter(once); // prettier-ignore
   const lost = list(r.lost).flatMap((x): Loss[] => {
     const p = person(x);
-    return p && !seen.has(p.who) ? [{ who: p.who, kind: p.kind, xp: p.xp, kills: p.kills, day: Math.floor(num(x.day, DAYS.length - 1)) + later, how: x.how === 'missing' ? 'missing' : 'killed' }] : [];
+    return p && !seen.has(p.who) ? [{ who: p.who, kind: p.kind, xp: p.xp, kills: p.kills, day: dayOf(Math.floor(num(x.day, DAYS.length - 1))), how: x.how === 'missing' ? 'missing' : 'killed' }] : [];
   });
-  const day = Math.min(DAYS.length, Math.floor(num(r.day, DAYS.length)) + later);
+  const reached = Math.floor(num(r.day, DAYS.length));
+  const day = old ? (comes[reached + first] ?? DAYS.length) : reached;
+  const stars: number[] = Array.from({ length: day }, () => 0);
+  if (Array.isArray(r.stars)) r.stars.forEach((s, k) => { if (dayOf(k) < day) stars[dayOf(k)] = num(s, 7); }); // prettier-ignore
   const n = r.night as Partial<Night> | null | undefined;
   const p = r.picks as Partial<Record<keyof Picks, unknown>> | null | undefined;
   const last = r.last as DayReport | null | undefined;
   return {
-    v: 2,
+    v: 3,
     seed: Math.floor(num(r.seed, 0x7fffffff)),
     difficulty: r.difficulty === 'easy' || r.difficulty === 'hard' ? r.difficulty : 'normal',
     day,
     squad,
     lost,
     edge: EDGES.filter((k) => Array.isArray(r.edge) && r.edge.includes(k)),
-    stars: Array.from({ length: day }, (_, k) => (Array.isArray(r.stars) ? num(r.stars[k - later], 7) : 0)),
+    stars,
     picks: p && Array.isArray(p.men) && Array.isArray(p.kit) ? { men: p.men.filter((x): x is number => typeof x === 'number'), kit: p.kit.filter((k): k is KitKey => KITS.includes(k as KitKey)) } : null,
-    last: last && typeof last === 'object' && isMissionKey(last.key) && [last.edge, last.lost, last.hurt, last.joined, last.found, last.rose].every(Array.isArray) ? { ...last, day: last.day + later } : null,
+    last: last && typeof last === 'object' && isMissionKey(last.key) && [last.edge, last.lost, last.hurt, last.joined, last.found, last.rose].every(Array.isArray) ? { ...last, day: dayOf(last.day) } : null,
     night: n && typeof n === 'object' ? { kills: Math.floor(num(n.kills, 99)), alarm: n.alarm === true } : null,
+    castle: readCastle(r.castle),
   };
 }
 

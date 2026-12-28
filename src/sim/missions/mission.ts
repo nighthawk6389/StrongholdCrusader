@@ -1,4 +1,5 @@
 import type { Difficulty } from '../ai';
+import type { Castle } from '../castle';
 import { TICK_SEC } from '../clock';
 import type { Controller, Sim, SimEvent } from '../sim';
 import { serves, type Veteran } from '../service';
@@ -6,19 +7,22 @@ import { manPosts } from '../stations';
 import type { Post } from '../awareness';
 import { STRUCTURE_DEFS, type StructureKind } from '../structures';
 import { UNIT_TYPES, UnitKind } from '../unitTypes';
+import type { Column } from './besiege';
 import { blackout } from './blackout';
 import { outfitFor, type CampaignOrders, type EdgeKey, type KitKey, type Night } from './orders';
 import { ENEMY, PLAYER, type MissionInfo, type MissionKey, type MissionScript, type Point } from './common';
 import { convoy } from './convoy';
 import { eve, fort } from './fort';
+import { hold } from './hold';
 import { homecoming } from './homecoming';
 import { longshot } from './longshot';
 import { relief } from './relief';
 import { storm } from './storm';
 import { turncoat } from './turncoat';
+import { vigil } from './vigil';
 
 /** In the order they are offered. */
-export const SCRIPTS: Record<MissionKey, MissionScript> = { blackout, relief, homecoming, storm, convoy, longshot, turncoat, eve, fort };
+export const SCRIPTS: Record<MissionKey, MissionScript> = { blackout, relief, homecoming, storm, convoy, longshot, turncoat, eve, fort, hold, vigil };
 
 /** How the player should be looking at the battle when a stage begins. */
 export type MissionViewKind = 'foot' | 'drone' | 'command';
@@ -92,8 +96,13 @@ export class Mission implements Controller {
   readonly campaign: boolean;
   /** How the night before went. */
   readonly night: Night | null;
-  /** A battle like any other, with a commander on the other side, that happens to be part of a story. */
+  /** Fought by the rules of any battle (things get mended, alarms carry so far), and it happens to be part of a story. */
   readonly battle: boolean;
+  /** The castle as you left it on an earlier day. */
+  readonly castle: Castle | null;
+  /** Attacks under way, and where earlier ones were beaten back (of: 0 the HQ, 1 the fort). */
+  columns: Column[] = [];
+  beaten: { angle: number; at: number; of: number }[] = [];
 
   constructor(
     readonly key: MissionKey,
@@ -109,7 +118,8 @@ export class Mission implements Controller {
     this.kit = [...(orders?.kit ?? [])];
     this.edge = [...(orders?.edge ?? [])];
     this.night = orders?.night ? { ...orders.night } : null;
-    this.battle = !!SCRIPTS[key].battle;
+    this.battle = !!SCRIPTS[key].battle || !!SCRIPTS[key].siege;
+    this.castle = orders?.castle ?? null;
   }
 
   /** Won on an earlier day of the campaign. */
@@ -197,6 +207,7 @@ export class Mission implements Controller {
     for (const e of events) {
       if (e.type === 'death' && e.owner === PLAYER && (serves(e.kind) || UNIT_TYPES[e.kind].vehicle)) this.losses++;
       if (e.type === 'death' && e.owner === ENEMY) this.vars.kills = (this.vars.kills ?? 0) + 1;
+      if (e.type === 'structureDestroyed' && e.owner === PLAYER) this.script.lost?.(this, sim, { kind: e.kind, tx: e.x, tz: e.z });
       if (e.type === 'structureDestroyed' && e.owner === PLAYER && this.key === 'relief' && !this.expendable(e.kind)) this.settle(1, false);
     }
     void sim;

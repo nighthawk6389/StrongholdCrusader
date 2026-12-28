@@ -98,6 +98,7 @@ export const blackout: MissionScript = {
           [UnitKind.Marksman, 3],
           [UnitKind.AT, 2],
           [UnitKind.Tank, 1],
+          ...(m.has('guns') ? [[UnitKind.Howitzer, 1] as [number, number]] : []),
         ]);
         const hq = sim.economy.hqOf(ENEMY);
         m.marker = hq ? centre(hq) : null;

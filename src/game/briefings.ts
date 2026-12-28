@@ -83,6 +83,53 @@ export const BRIEFINGS: Record<MissionKey, BriefingText> = {
     ],
     quiet: false,
   },
+  hold: {
+    situation:
+      'It is the same ground as yesterday, and everything on it is yours: the camp you built and the fort you took, just as you left them. What you knocked down is a hole in your own wall now. You have two and a half minutes to put things in order. Then they come from three sides, and before each attack they have a good look at where you are weakest.',
+    have: [
+      'Everything you built yesterday, with what was in your stores',
+      '10 riflemen, 2 machine gunners, 2 marksmen, 2 engineers, a rocket soldier and 2 operators at the camp (group 1)',
+      'Whoever else came through yesterday: half of them at the camp, half in the fort (group 2)',
+    ],
+    watch: [
+      'The first attack is for the fort. The second comes round by the river bed, for your camp, and after that they come in twos',
+      'If you have gun towers, they bring a howitzer for them',
+      'The last attack is the biggest, and it comes in where you are weakest',
+      'If the fort falls, whoever took it joins the last attack',
+      'You lose if there is no HQ left, or if your Commander dies',
+    ],
+    tips: [
+      'The marker shows where they would get in as things stand. Build there and it moves on to the next weak spot. It is on the map here too',
+      'You can build in the fort as well. Two pieces of wall and a gate close most holes',
+      'No wall at all on a side is worse than a thin one. A single wall already makes them stop and blow it up, right in front of your guns',
+      'Mines and wire are cheap. Put them outside the spot you cannot close',
+      'If you cannot hold both, hold the camp',
+    ],
+    quiet: false,
+  },
+  vigil: {
+    situation:
+      'Your castle again, some days on. What was damaged has been mended, what was gone is still gone, and your people have kept working. Tonight they do to you what you did to Old Sarge: special forces for the lights and for a gate, and an army waiting outside in the dark. Then come two howitzers, which no wall helps against. Hold until first light.',
+    have: [
+      'Your castle, with everything your people have made in the meantime',
+      '10 riflemen, 2 machine gunners, 2 marksmen, 2 engineers, 2 rocket soldiers and 4 operators at the camp (group 1)',
+      'The garrison: half at the camp, half in the fort (group 2)',
+    ],
+    watch: [
+      'Special forces come over the wall. Anybody in their way goes down without a sound',
+      'The breaker and the generator are what your lights hang on, and they know it',
+      'The howitzers stop somewhere out in the dark, a good way from your walls',
+      'You lose if there is no HQ left, or if your Commander dies',
+    ],
+    tips: [
+      'Two soldiers next to the breaker and two inside each gate are worth more than ten in the barracks',
+      'An alarm box wakes everybody at once. Sensors and kennels notice people no lamp shows',
+      'Keep your operators and a few riflemen by the east gate for the guns. Two charges each will do it',
+      'A mortar pit fires back at howitzers by itself',
+      'Whoever has the fort has the road: if you kept it yesterday, there is no tank tonight',
+    ],
+    quiet: false,
+  },
   relief: {
     situation:
       'Your outpost sits on the only road west, and they want it before our relief column gets here. You have ninety seconds to dig in. Then they come three times, harder each time. When the column arrives, their howitzers open up from the east, and somebody has to go out and silence them.',
@@ -192,7 +239,7 @@ export const BRIEFINGS: Record<MissionKey, BriefingText> = {
 
 // ------------------------------------------------------------------ the map
 
-export type MarkKind = 'you' | 'goal' | 'away' | 'alarm' | 'breaker' | 'tunnel' | 'camera' | 'gun' | 'fuel' | 'rock' | 'phone' | 'maybe' | 'force' | 'perch';
+export type MarkKind = 'you' | 'goal' | 'away' | 'alarm' | 'breaker' | 'tunnel' | 'camera' | 'gun' | 'fuel' | 'rock' | 'phone' | 'maybe' | 'force' | 'perch' | 'weak';
 
 export interface Mark {
   kind: MarkKind;
@@ -232,11 +279,19 @@ export const MARKS: Record<MarkKind, { letter: string; name: string }> = {
   maybe: { letter: '?', name: 'Could be here' },
   force: { letter: '▲', name: 'More of yours, later' },
   perch: { letter: 'S', name: 'Good place to shoot from' },
+  weak: { letter: '!', name: 'Your weakest spots' },
 };
 
 export const ROUTE_NAMES: Record<Route['kind'], string> = { rounds: 'Guards on their rounds', road: 'Their road', attack: 'Where they attack from' };
 
 const KINDS: Partial<Record<string, MarkKind>> = { alarm: 'alarm', breaker: 'breaker', hatch: 'tunnel', camera: 'camera', guntower: 'gun', mortar: 'gun', drums: 'fuel', charges: 'rock', junction: 'phone' };
+
+/** The ways to your castle: along the road, down the river bed and up from the south. */
+const APPROACH: Route[] = [
+  { kind: 'attack', points: [{ x: 168, z: 87 }, { x: 143, z: 86 }] },
+  { kind: 'attack', points: [{ x: 10, z: 47 }, { x: 24, z: 51 }, { x: 34, z: 70 }] },
+  { kind: 'attack', points: [{ x: 60, z: 160 }, { x: 46, z: 112 }] },
+];
 
 /** Things only the mission itself knows: where help comes in, which way out. */
 const EXTRA: Record<MissionKey, { marks?: (Mark & { until?: number })[]; routes?: Route[] }> = {
@@ -248,6 +303,8 @@ const EXTRA: Record<MissionKey, { marks?: (Mark & { until?: number })[]; routes?
   },
   eve: { marks: [{ kind: 'away', x: 88, z: 52 }] },
   fort: {},
+  hold: { routes: APPROACH },
+  vigil: { routes: APPROACH },
   homecoming: {},
   storm: { marks: [{ kind: 'away', x: 74, z: 26 }] },
   convoy: {
@@ -309,9 +366,12 @@ export function briefingMap(sim: Sim, key: MissionKey, difficulty: string, playe
   }
   // (Three things to do in any order, and a way out: all of them are on the map from the start.)
   const free = key === 'eve';
-  if (!free) for (const p of m.places) add('perch', p.x, p.z);
+  // (Before an attack on your castle: where it would come in.)
+  const siege = (key === 'hold' || key === 'vigil') && stage === 0;
+  if (!free) for (const p of m.places) add(siege ? 'weak' : 'perch', p.x, p.z);
   const target = free ? null : m.status(sim).marker;
-  if (target && !guessing && !(key === 'convoy' && stage === 0) && !marks.some((o) => (o.kind === 'away' || o.kind === 'perch') && Math.hypot(o.x - target.x, o.z - target.z) < 3)) {
+  if (siege && target) add('weak', target.x, target.z);
+  if (target && !guessing && !siege && !(key === 'convoy' && stage === 0) && !marks.some((o) => (o.kind === 'away' || o.kind === 'perch') && Math.hypot(o.x - target.x, o.z - target.z) < 3)) {
     marks.push({ kind: key === 'homecoming' && stage === 2 ? 'away' : 'goal', x: target.x, z: target.z });
   } else if (!target && (free || m.stage < 0)) for (const g of goals(sim, key)) add('goal', g.x, g.z);
 
@@ -357,7 +417,7 @@ function goals(sim: Sim, key: MissionKey): { x: number; z: number }[] {
       return s ? [{ x: s.tx + s.w / 2, z: s.tz + s.h / 2 }] : [];
     });
   }
-  const kind = { blackout: 'generator', storm: 'radar', longshot: null, turncoat: 'cell', relief: 'hq', eve: null, fort: 'hq', homecoming: null, convoy: null }[key];
+  const kind = { blackout: 'generator', storm: 'radar', longshot: null, turncoat: 'cell', relief: 'hq', eve: null, fort: 'hq', hold: null, vigil: null, homecoming: null, convoy: null }[key];
   const s = kind && sim.structures.find((o) => o.kind === kind && (key === 'relief' || o.owner === ENEMY));
   return s ? [{ x: s.tx + s.w / 2, z: s.tz + s.h / 2 }] : [];
 }

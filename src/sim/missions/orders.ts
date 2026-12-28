@@ -1,3 +1,4 @@
+import type { Castle } from '../castle';
 import type { Veteran } from '../service';
 
 /**
@@ -15,6 +16,8 @@ export interface CampaignOrders {
   edge: EdgeKey[];
   /** How the night before a siege went. */
   night?: Night | null;
+  /** What you've built, as you left it. */
+  castle?: Castle | null;
 }
 
 /** Of those taken down in the night, this many at most are missed in the morning. */
@@ -31,7 +34,7 @@ export interface Night {
 export const KITS = ['plates', 'soles', 'gloves', 'charges', 'dressings', 'supplies'] as const;
 export type KitKey = (typeof KITS)[number];
 
-export const EDGES = ['stores', 'schedule', 'shortages', 'captain', 'skies', 'papers', 'leaderless', 'dark', 'charge', 'burnt'] as const;
+export const EDGES = ['stores', 'schedule', 'shortages', 'captain', 'skies', 'papers', 'leaderless', 'dark', 'charge', 'burnt', 'road', 'guns'] as const;
 export type EdgeKey = (typeof EDGES)[number];
 
 /** What your soldiers wear and carry, as multipliers on what every soldier does. */

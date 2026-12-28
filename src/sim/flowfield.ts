@@ -95,6 +95,7 @@ export function isBreachable(map: GameMap, i: number, team: number): boolean {
  * bounds checks), ground layer then deck layer; plus the extra cost of breaching each tile.
  */
 interface Ground {
+  /** 0: no, 1: yes, 2: once whatever stands there has been blown up. */
   pass: Uint8Array;
   enter: Float32Array;
 }
@@ -126,7 +127,7 @@ function readGround(map: GameMap, team: number, breach: boolean): Ground {
         ok = true;
       } else if (map.relief && ok) enter[i] = roughness(map, x, z, i);
       const pi = (z + 1) * pw + x + 1;
-      pass[pi] = ok ? 1 : 0;
+      pass[pi] = enter[i] === BREACH_COST ? 2 : ok ? 1 : 0;
       pass[pn + pi] = map.deck[i] === 1 ? 1 : 0;
     }
   }
@@ -234,8 +235,8 @@ export class FlowField {
       // Walking forward from the neighbour INTO `cur` costs the step plus entering `cur`.
       const entering = layer === 0 ? enter[tile] : 0;
       for (let d = 0; d < 8; d++) {
-        if (pass[lp + pi + pOff[d]] !== 1) continue;
-        // Diagonals on the ground can't cut a corner (deck chains may run diagonally).
+        if (pass[lp + pi + pOff[d]] === 0) continue;
+        // Diagonals on the ground can't cut a corner, that of a wall they mean to breach either (deck chains may run diagonally).
         if ((d & 1) === 1 && layer === 0 && (pass[pi + DIR_X[d]] !== 1 || pass[pi + DIR_Z[d] * pw] !== 1)) continue;
         const ni = ln + tile + tOff[d];
         const nd = d0 + DIR_COST[d] + entering;
@@ -268,7 +269,7 @@ export class FlowField {
         const op = (1 - layer) * pn;
         const on = (1 - layer) * n;
         for (let d = 0; d < 8; d += 2) {
-          if (pass[op + pi + pOff[d]] !== 1) continue;
+          if (pass[op + pi + pOff[d]] === 0) continue;
           const ni = on + tile + tOff[d];
           const nd = d0 + cost;
           if (nd < dist[ni]) {
@@ -295,9 +296,10 @@ export class FlowField {
     const ln = layer * n;
     let best = -1;
     for (let d = 0; d < 8; d++) {
-      if (pass[lp + pi + pOff[d]] !== 1) continue;
+      if (pass[lp + pi + pOff[d]] === 0) continue;
       if ((d & 1) === 1 && layer === 0 && (pass[pi + DIR_X[d]] !== 1 || pass[pi + DIR_Z[d] * pw] !== 1)) continue;
-      const nd = dist[ln + tile + tOff[d]];
+      // (What it takes to get through a wall counts: with a hole next to it, that's the way.)
+      const nd = dist[ln + tile + tOff[d]] + (layer === 0 && pass[pi + pOff[d]] === 2 ? BREACH_COST : 0);
       if (nd < bestD) {
         bestD = nd;
         best = d;
@@ -311,7 +313,7 @@ export class FlowField {
       const op = (1 - layer) * pn;
       const on = (1 - layer) * n;
       for (let d = 0; d < 8; d += 2) {
-        if (pass[op + pi + pOff[d]] !== 1) continue;
+        if (pass[op + pi + pOff[d]] === 0) continue;
         const nd = dist[on + tile + tOff[d]];
         if (nd < bestD) {
           bestD = nd;

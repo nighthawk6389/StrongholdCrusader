@@ -129,6 +129,8 @@ export class Combat {
   readonly assault = new Uint8Array(MAX_UNITS);
   /** Owner whose HQ an assaulting unit is heading for. */
   readonly assaultTarget = new Uint8Array(MAX_UNITS);
+  /** The building an assault is after, instead of the HQ (its id; 0: the HQ). */
+  readonly assaultAt = new Int32Array(MAX_UNITS);
   /** Ticks before a blocked raider looks for another soft target. */
   private raidCooldown = new Uint16Array(MAX_UNITS);
   /** Engineers in an assault: for how many ticks they have let the others go first, and who for (unit + 1). */
@@ -556,16 +558,18 @@ export class Combat {
     u.order[i] = this.assault[i] ? Order.Assault : Order.Idle;
   }
 
-  /** Where an assault on `owner` is headed: their HQ entrance. */
-  assaultGoal(owner: number): { x: number; z: number; hq: Structure } | null {
-    const hq = this.sim.economy.hqOf(owner);
+  /** Where an assault on `owner` is headed: the entrance of whatever soldier i was sent after, else that of their HQ. */
+  assaultGoal(owner: number, i = -1): { x: number; z: number; hq: Structure } | null {
+    const sent = i >= 0 && this.assaultAt[i] ? this.sim.structureById(this.assaultAt[i]) : undefined;
+    const hq = sent?.owner === owner ? sent : this.sim.economy.hqOf(owner);
     return hq ? { x: hq.doorX, z: hq.doorZ, hq } : null;
   }
 
-  /** Put units into an assault group against `targetOwner`'s HQ. */
-  startAssault(ids: number[], targetOwner: number): void {
+  /** Put units into an assault group against `targetOwner`'s HQ (or one building of theirs). */
+  startAssault(ids: number[], targetOwner: number, at = 0): void {
     const u = this.sim.units;
-    const goal = this.assaultGoal(targetOwner);
+    for (const i of ids) this.assaultAt[i] = at;
+    const goal = this.assaultGoal(targetOwner, ids[0]);
     const teams = goal ? this.sim.tactics.muster(ids.filter((i) => u.alive[i]), 'assault', goal.x, goal.z) : [];
     for (const i of ids) {
       if (!u.alive[i] || !UNIT_TYPES[u.kind[i]].armed) continue;
@@ -614,7 +618,7 @@ export class Combat {
   private doAssault(i: number): void {
     const sim = this.sim;
     const u = sim.units;
-    const goal = this.assaultGoal(this.assaultTarget[i]);
+    const goal = this.assaultGoal(this.assaultTarget[i], i);
     if (!goal) {
       u.order[i] = Order.Idle;
       this.assault[i] = 0;
@@ -1677,7 +1681,7 @@ export class Combat {
         const s = this.siegeTarget(i, this.assaultTarget[i]);
         if (s) aim = { x: s.tx + s.w / 2, z: s.tz + s.h / 2 };
         else {
-          const goal = this.assaultGoal(this.assaultTarget[i]);
+          const goal = this.assaultGoal(this.assaultTarget[i], i);
           if (!goal) {
             u.order[i] = Order.Idle;
             this.assault[i] = 0;

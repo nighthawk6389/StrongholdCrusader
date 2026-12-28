@@ -103,10 +103,13 @@ describe('campaign: the squad and the days', () => {
   it('bonus goals win things for the days after, and a clear sky gets the wounded home', () => {
     let c = won(at('fort'), { stars: 2 });
     expect(c.edge).toEqual(['stores']);
+    c = won(c, { stars: 1 }); // the fort held: no tank when they come back
+    expect(c.edge).toEqual(['stores', 'road']);
     c = won(c, { stars: 7 });
-    expect(c.edge).toEqual(['stores', 'schedule', 'shortages']);
-    c = won(c, { stars: 0 });
-    expect(c.edge.length).toBe(3);
+    expect(c.edge).toEqual(['stores', 'road', 'schedule', 'shortages']);
+    c = won(won(c, { stars: 0 }), { stars: 1 }); // nothing at the camps; both guns at your own castle
+    expect(c.edge).toEqual(['stores', 'road', 'schedule', 'shortages', 'guns']);
+    expect(missionOf(c)).toBe('storm');
     const [op] = suggest(c).men;
     const flown = won(c, { stars: 2, hp: { [op]: 0.1 } });
     expect(flown.edge).toContain('skies');
@@ -163,7 +166,7 @@ describe('campaign: the squad and the days', () => {
           c = won(c, { stars, dead: stars ? [] : suggest(c).men.slice(0, 2) });
         }
         expect(scene(c).title).toBe('The road is open');
-        expect(c.stars.length).toBe(8);
+        expect(c.stars.length).toBe(10);
       }
     }
     // The whole squad gone: it still goes on, with others.
@@ -191,7 +194,7 @@ describe('campaign: in the browser', () => {
     c = { ...c, picks: suggest(c) };
     saveCampaign(c);
     expect(loadCampaign()).toEqual(c);
-    for (const bad of ['{oops', '5', '[]', '{"v":3}']) {
+    for (const bad of ['{oops', '5', '[]', '{"v":4,"squad":[]}']) {
       data.set('siege-campaign', bad);
       expect(loadCampaign()).toBeNull();
     }
@@ -204,11 +207,13 @@ describe('campaign: in the browser', () => {
 
   it('one from before the fort was the first chapter carries on where it was', () => {
     const c = won(at('homecoming'), { stars: 2, dead: [suggest(at('homecoming')).men[0]] });
-    // (What it looked like then: a day shorter, without the night.)
-    const old = { ...c, v: 1, day: c.day - 1, stars: [5, ...c.stars.slice(2)], lost: c.lost.map((l) => ({ ...l, day: l.day - 1 })), last: null };
+    // (What it looked like then: no night before, and no castle to hold: Homecoming was its third day, counted from nought.)
+    const old = { ...c, v: 1, day: 3, stars: [5, 1, 2], lost: c.lost.map((l) => ({ ...l, day: 2 })), last: null, castle: undefined };
     data.set('siege-campaign', JSON.stringify(old));
     const now = loadCampaign()!;
-    expect(missionOf(now)).toBe('storm');
+    expect(missionOf(now)).toBe('vigil');
+    expect(now.stars).toEqual([0, 5, 0, 1, 2]);
+    expect(now.castle).toBeNull();
     expect(now.squad).toEqual(c.squad);
     expect(now.lost).toEqual(c.lost);
     expect(now.stars.length).toBe(now.day);
@@ -216,6 +221,25 @@ describe('campaign: in the browser', () => {
     // One that had only just begun starts with the night.
     data.set('siege-campaign', JSON.stringify({ ...newCampaign(4, 'easy'), v: 1 }));
     expect(missionOf(loadCampaign()!)).toBe('eve');
+  });
+
+  it('one from before the castle lasted: every day finds its place, and a finished one stays finished', () => {
+    const was: DayKey[] = ['eve', 'fort', 'convoy', 'homecoming', 'storm', 'blackout', 'longshot', 'turncoat'];
+    const next: (DayKey | null)[] = ['eve', 'fort', 'hold', 'homecoming', 'vigil', 'blackout', 'longshot', 'turncoat', null];
+    for (let day = 0; day <= was.length; day++) {
+      const stars = was.slice(0, day).map((_, k) => (k % 7) + 1);
+      const lost = day ? [{ who: 9, kind: UnitKind.Rifleman, xp: 1, kills: 0, day: day - 1, how: 'killed' }] : [];
+      data.set('siege-campaign', JSON.stringify({ ...newCampaign(4, 'easy'), v: 2, day, stars, lost, castle: undefined }));
+      const now = loadCampaign()!;
+      expect(missionOf(now)).toBe(next[day]);
+      expect(now.stars.length).toBe(now.day);
+      was.slice(0, day).forEach((k, d) => expect(now.stars[DAYS.indexOf(k)]).toBe(stars[d]));
+      for (const l of now.lost) expect(DAYS[l.day]).toBe(was[day - 1]);
+      expect(scene(now).lines.length).toBeGreaterThan(2);
+      // And then it's one of today's.
+      saveCampaign(now);
+      expect(loadCampaign()).toEqual(now);
+    }
   });
 
   it("the address says it's the campaign, and only today's mission counts", () => {
@@ -235,6 +259,8 @@ describe('campaign: in the missions', () => {
   const PUSH: Record<DayKey, (sim: Sim) => void> = {
     eve: () => undefined,
     fort: () => undefined,
+    hold: () => undefined,
+    vigil: () => undefined,
     convoy: () => undefined,
     homecoming: (sim) => {
       const m = sim.mission!;

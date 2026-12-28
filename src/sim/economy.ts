@@ -130,6 +130,9 @@ export class PlayerEconomy {
   /** Missions: a fixed supply that needs no workers (null = whatever the generators make). */
   mains: number | null = null;
 
+  /** Places besides the HQ where anything may be built (a fort you've taken). */
+  outposts: { x: number; z: number; r: number }[] = [];
+
   constructor(readonly owner: number) {}
 
   stored(kind: StoreKind): number {
@@ -209,7 +212,8 @@ export class Economy {
     // Work sites, farms and stores can go wherever the resources are; everything else stays near the HQ.
     const def = STRUCTURE_DEFS[kind];
     const anywhere = def.category === 'industry' || def.category === 'food' || def.storage?.kind === 'materials' || def.storage?.kind === 'food';
-    if (hq && !anywhere && Math.hypot(cx - (hq.tx + hq.w / 2), cz - (hq.tz + hq.h / 2)) > BUILD_RADIUS) {
+    const near = (): boolean => this.player(owner).outposts.some((o) => Math.hypot(cx - o.x, cz - o.z) <= o.r);
+    if (hq && !anywhere && Math.hypot(cx - (hq.tx + hq.w / 2), cz - (hq.tz + hq.h / 2)) > BUILD_RADIUS && !near()) {
       return { ok: false, reason: 'Too far from your HQ' };
     }
     for (const s of this.sim.structures) {

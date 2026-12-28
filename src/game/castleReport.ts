@@ -1,0 +1,93 @@
+import { ringBlueprint } from '../sim/blueprint';
+import type { Castle } from '../sim/castle';
+import { CAMP, FORT, RING } from '../sim/missions/fortGround';
+import { footprint, STRUCTURE_DEFS, type StructureKind } from '../sim/structures';
+import { UNIT_TYPES } from '../sim/unitTypes';
+
+/** Your castle between two battles, in a few words and as a plan: what stands, what's gone, and who is there. */
+
+export interface CastleRow {
+  key: string;
+  good: boolean;
+  name: string;
+  text: string;
+}
+
+const near = (tx: number, tz: number, c: { x: number; z: number }, r: number): boolean => Math.max(Math.abs(tx - c.x), Math.abs(tz - c.z)) <= r;
+const count = (n: number, one: string, more = `${one}s`): string => `${n} ${n === 1 ? one : more}`;
+const and = (all: string[]): string => (all.length < 2 ? (all[0] ?? '') : `${all.slice(0, -1).join(', ')} and ${all[all.length - 1]}`);
+
+/** The fort's own wall, as Old Sarge built it. */
+const FORT_WALL = ringBlueprint(FORT.x, FORT.z, RING, ['east', 'west', 'north', 'south']).filter((p) => p.kind !== 'stairs');
+
+/** Pieces of the fort's wall that are gone. (Where something else of yours stands now, the hole is closed.) */
+function gaps(c: Castle): typeof FORT_WALL {
+  const armored = c.built.filter(([kind]) => STRUCTURE_DEFS[kind].armored);
+  return FORT_WALL.filter((p) => {
+    const a = footprint(p.kind as StructureKind, p.rot);
+    return !armored.some(([kind, tx, tz, rot]) => {
+      const b = footprint(kind, rot);
+      return tx < p.tx + a.w && p.tx < tx + b.w && tz < p.tz + a.h && p.tz < tz + b.h;
+    });
+  });
+}
+
+export function castleRows(c: Castle): CastleRow[] {
+  const rows: CastleRow[] = [];
+  const camp = (kind: StructureKind): number => c.built.filter((b) => b[0] === kind && near(b[1], b[2], CAMP, 40)).length;
+  const inFort = (kind: StructureKind): boolean => c.built.some((b) => b[0] === kind && near(b[1], b[2], FORT, RING));
+
+  const [walls, towers, guns, gates] = [camp('wall'), camp('tower'), camp('guntower'), camp('gate')];
+  const parts = [walls && count(walls, 'piece of wall', 'pieces of wall'), gates && count(gates, 'gate'), towers && count(towers, 'tower'), guns && count(guns, 'gun tower')].filter((t): t is string => !!t);
+  if (walls < 12) rows.push({ key: 'camp', good: false, name: 'Your camp is open', text: parts.length ? `${and(parts)}, and that is all there is between them and your HQ.` : 'There is no wall round it. They can walk in from anywhere.' });
+  else rows.push({ key: 'camp', good: true, name: 'Your camp is walled', text: `${and(parts)}, all where you put them.` });
+
+  const gone = gaps(c);
+  const sides = [...new Set(gone.map((p) => p.side))].filter((s) => s !== 'corner');
+  const gate = gone.filter((p) => p.kind === 'gate').map((p) => p.side);
+  if (gone.length > FORT_WALL.length * 0.6) rows.push({ key: 'fort', good: false, name: 'The fort is a ruin', text: 'Hardly a piece of its wall is left standing.' });
+  else if (gone.length) rows.push({ key: 'fort', good: false, name: 'The fort has holes in it', text: `${sides.length ? `In the ${and(sides)}` : 'At the corners'}${gate.length ? `, and the ${and(gate)} gate is gone` : ''}. Whatever was knocked down is still down.` });
+  else rows.push({ key: 'fort', good: true, name: 'The fort is whole', text: 'You took it without leaving a hole in the wall.' });
+  if (!inFort('depot')) rows.push({ key: 'stores', good: false, name: 'No stores in the fort', text: 'Whatever was in there is gone, for you as well.' });
+  if (!c.built.some((b) => b[0] === 'generator')) rows.push({ key: 'power', good: false, name: 'No generator', text: 'Without one, no lamp and no searchlight works.' });
+
+  const men = c.troops.reduce((n, [k, m]) => n + (UNIT_TYPES[k].vehicle ? 0 : m), 0);
+  const cars = c.troops.reduce((n, [k, m]) => n + (UNIT_TYPES[k].vehicle ? m : 0), 0);
+  const who = [men && count(men, 'soldier'), cars && count(cars, 'vehicle')].filter((t): t is string => !!t);
+  if (who.length) rows.push({ key: 'men', good: true, name: 'Who stayed', text: `${and(who)} besides your squad, and ${count(c.people, 'civilian')}.` });
+  else rows.push({ key: 'men', good: false, name: 'Nobody else came through it', text: 'Your squad, and the handful the column can spare for the fort.' });
+  return rows;
+}
+
+export interface PlanBox {
+  x: number;
+  z: number;
+  w: number;
+  h: number;
+  what: 'wall' | 'gun' | 'house' | 'gone' | 'trap';
+}
+
+export interface CastlePlan {
+  key: 'camp' | 'fort';
+  name: string;
+  /** The part of the ground it shows, in tiles. */
+  view: { x: number; z: number; w: number; h: number };
+  boxes: PlanBox[];
+}
+
+/** Both places from above. */
+export function castlePlans(c: Castle): CastlePlan[] {
+  const boxes = c.built.map(([kind, tx, tz, rot]): PlanBox => {
+    const def = STRUCTURE_DEFS[kind];
+    const { w, h } = footprint(kind, rot);
+    return { x: tx, z: tz, w, h, what: def.trap ? 'trap' : def.turret || def.mortar ? 'gun' : def.armored ? 'wall' : 'house' };
+  });
+  const gone = gaps(c).map((p): PlanBox => ({ x: p.tx, z: p.tz, ...footprint(p.kind as StructureKind, p.rot), what: 'gone' }));
+  const plan = (key: CastlePlan['key'], name: string, at: { x: number; z: number }, r: number): CastlePlan => ({
+    key,
+    name,
+    view: { x: at.x - r, z: at.z - r, w: 2 * r + 1, h: 2 * r + 1 },
+    boxes: [...boxes, ...(key === 'fort' ? gone : [])].filter((b) => near(b.x, b.z, at, r)),
+  });
+  return [plan('camp', 'Your camp', CAMP, 21), plan('fort', 'The fort', FORT, 14)];
+}

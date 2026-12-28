@@ -13,7 +13,7 @@ export interface Point {
   z: number;
 }
 
-export type MissionKey = 'blackout' | 'relief' | 'homecoming' | 'storm' | 'convoy' | 'longshot' | 'turncoat' | 'eve' | 'fort';
+export type MissionKey = 'blackout' | 'relief' | 'homecoming' | 'storm' | 'convoy' | 'longshot' | 'turncoat' | 'eve' | 'fort' | 'hold' | 'vigil';
 
 export interface MissionInfo {
   key: MissionKey;
@@ -45,12 +45,16 @@ export interface MissionScript {
   /** Lay out bases and troops (once, when the mission is created). */
   setUp(m: Mission, sim: Sim): void;
   update(m: Mission, sim: Sim): void;
+  /** Something of yours has been destroyed. */
+  lost?(m: Mission, sim: Sim, s: { kind: StructureKind; tx: number; tz: number }): void;
   /** Stages in which not being noticed matters: whose exposure to show. */
   sneaking?: Record<number, string>;
   /** Stages with a base to run or things to build. */
   builds?: 'base' | 'traps';
   /** A whole battle against this commander, by the rules of any other battle. */
   battle?: OpponentKey;
+  /** The same rules, but the attacks on you are the mission's own. */
+  siege?: boolean;
   /** Something you can do once, from the card: what it says on the button (null: not now), and doing it. */
   action?(m: Mission, sim: Sim): string | null;
   act?(m: Mission, sim: Sim): void;
