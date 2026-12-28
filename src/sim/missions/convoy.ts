@@ -1,6 +1,6 @@
 import { phaseStartSec, TICK_RATE, TICK_SEC } from '../clock';
 import type { Sim } from '../sim';
-import { Res } from '../structures';
+import { Res, type Structure } from '../structures';
 import { Order } from '../units';
 import { UnitKind, UNIT_TYPES } from '../unitTypes';
 import { ENEMY, PLAYER, Site, type MissionScript, type Point } from './common';
@@ -24,6 +24,8 @@ const ROADS: Point[][] = [
 const GAP = 3.2;
 /** Seconds they stay put after being hit, before the rest push on. */
 const HALT_SEC = 14;
+/** Seconds their men need at a ditch to fill it in, when both passes are shut (three times that with nobody left to dig). */
+const FILL_SEC = 20;
 
 const key = (what: string, i: number): string => `${what}${i}`;
 
@@ -41,6 +43,47 @@ function open(sim: Sim, road: number): boolean {
     }
   }
   return true;
+}
+
+/** Ditches of yours across a road's pass. */
+function ditches(sim: Sim, road: number): Structure[] {
+  const [a, b] = road ? SOUTH : NORTH;
+  return sim.structures.filter((s) => s.kind === 'ditch' && s.owner === PLAYER && Math.abs(s.tx - RIDGE) <= 5 && s.tz >= a - 3 && s.tz <= b + 3);
+}
+
+/** The men in the back of a truck get out. */
+function dismount(m: Mission, sim: Sim, i: number): number[] {
+  const u = sim.units;
+  if (m.vars[key('out', i)]) return [];
+  m.vars[key('out', i)] = 1;
+  return m.muster(sim, 'escort', ENEMY, { x: u.x[i] - Math.sin(u.heading[i]) * 1.8, z: u.z[i] - Math.cos(u.heading[i]) * 1.8 }, u.heading[i] + Math.PI, [[UnitKind.Rifleman, m.many(3)]]);
+}
+
+/** Both passes are shut: they get out and fill in a ditch, unless you keep them from it. */
+function dig(m: Mission, sim: Sim, column: number[]): void {
+  const u = sim.units;
+  const road = m.vars.road;
+  if (sim.tick % 10 !== 0 || open(sim, road)) return;
+  const dug = ditches(sim, road);
+  if (!dug.length) {
+    if (ditches(sim, 1 - road).length) m.vars.road = 1 - road;
+    return;
+  }
+  const way = ROADS[road];
+  if (!column.some((i) => Math.hypot(u.x[i] - way[1].x, u.z[i] - way[1].z) < 9)) return;
+  if (m.vars.dug === undefined) {
+    m.vars.dug = 0;
+    m.say(sim, 'Both passes are shut, and they know it. Their men are getting out to fill in your ditch. Now would be a good time.');
+  }
+  for (const i of column) if (u.kind[i] === UnitKind.Truck) dismount(m, sim, i);
+  const digging = m.group('escort').some((i) => dug.some((s) => Math.hypot(u.x[i] - s.tx - 0.5, u.z[i] - s.tz - 0.5) < 4));
+  if (!digging && sim.tick % (4 * TICK_RATE) === 0) m.sendAt(sim, 'escort', way[2].x + 4, way[2].z);
+  m.vars.dug += (10 * TICK_SEC) / (digging ? 1 : 3);
+  if (m.vars.dug < FILL_SEC) return;
+  for (const s of dug) sim.damageStructure(s, s.hp + 1);
+  m.vars.dug = 0;
+  for (const i of column) if (u.x[i] > RIDGE + 1) m.vars[key('at', i)] = Math.min(m.vars[key('at', i)] ?? 0, 1);
+  m.say(sim, 'They have filled it in. Here they come.');
 }
 
 function drive(m: Mission, sim: Sim): void {
@@ -68,13 +111,13 @@ function drive(m: Mission, sim: Sim): void {
       for (const i of column) if (u.x[i] > RIDGE + 1) m.vars[key('at', i)] = 0;
     }
   }
+  dig(m, sim, column);
   const turning = m.vars.turned !== undefined && (sim.tick - m.vars.turned) * TICK_SEC < 5 && column.some((i) => u.x[i] < 100);
   let ahead: number | null = null;
   for (const i of column) {
     if (halted || turning) {
       if (halted && u.kind[i] === UnitKind.Truck && !m.vars[key('out', i)] && (sim.tick - m.vars.hit) * TICK_SEC > 1.2 + (i % 3) * 0.5) {
-        m.vars[key('out', i)] = 1;
-        const men = m.muster(sim, 'escort', ENEMY, { x: u.x[i] - Math.sin(u.heading[i]) * 1.8, z: u.z[i] - Math.cos(u.heading[i]) * 1.8 }, u.heading[i] + Math.PI, [[UnitKind.Rifleman, m.many(3)]]);
+        const men = dismount(m, sim, i);
         const near = nearest(sim, u.x[i], u.z[i]);
         for (const j of men) sim.awareness.alarm(j, near.x, near.z, 4);
       }
@@ -232,7 +275,8 @@ export const convoy: MissionScript = {
     const u = sim.units;
     const team = m.group('team');
     if (m.stage < 0) {
-      m.begin(sim, 0, 'command', team, base, [team]);
+      // (Nobody picked out yet: on phones the Build button makes way for whoever is.)
+      m.begin(sim, 0, 'command', [], base, [team]);
       m.say(sim, 'Two and a half minutes. North pass is the short way, so that is the one they like. Your ground, your choice.');
     }
     if (m.stage === 0) {

@@ -347,6 +347,28 @@ export class Economy {
     return this.territory(owner, x + 0.5, z + 0.5, 'wall');
   }
 
+  /**
+   * What laying `kind` along these tiles would do: which of them would be built, stopping when what it costs
+   * runs out, and if none would, why not.
+   */
+  planLine(owner: number, kind: StructureKind, tiles: readonly (readonly [number, number])[]): { tiles: { x: number; z: number; ok: boolean }[]; reason: string | null } {
+    const p = this.player(owner);
+    const { cost } = STRUCTURE_DEFS[kind];
+    const have = { funds: p.funds, timber: p.stock[Res.Timber], concrete: p.stock[Res.Concrete], steel: p.stock[Res.Steel], fuel: p.stock[Res.Fuel] };
+    let left = Infinity;
+    for (const k of Object.keys(have) as (keyof typeof have)[]) if (cost[k]) left = Math.min(left, Math.floor((have[k] + 1e-9) / cost[k]));
+    let reason = left > 0 ? null : p.shortOf(cost);
+    let any = false;
+    const plan = tiles.map(([x, z]) => {
+      const check = left > 0 ? this.canPlaceWallTile(owner, x, z) : null;
+      if (check?.ok) left--;
+      else reason ??= check?.reason ?? null;
+      any ||= !!check?.ok;
+      return { x, z, ok: !!check?.ok };
+    });
+    return { tiles: plan, reason: any ? null : reason };
+  }
+
   /** Build as much of a line (walls, mines, ditches, trenches, wire) as is valid and affordable. Returns tiles built. */
   buildWall(owner: number, tiles: number[], kind: StructureKind = 'wall'): number {
     const p = this.player(owner);
@@ -407,7 +429,7 @@ export class Economy {
     p.stock[4] += Math.floor((cost.steel ?? 0) * REFUND);
     p.stock[Res.Fuel] += Math.floor((cost.fuel ?? 0) * REFUND);
     this.sim.removeStructure(s);
-    this.afterStructureRemoved(owner);
+    this.afterStructureRemoved(s);
     return true;
   }
 
@@ -418,9 +440,9 @@ export class Economy {
   }
 
   /** Storage may have shrunk: recount and spill any excess. */
-  afterStructureRemoved(owner: number): void {
+  afterStructureRemoved(s: Structure): void {
     this.recount();
-    this.clampStock(this.player(owner));
+    this.clampStock(this.player(s.owner), STRUCTURE_DEFS[s.kind].storage !== undefined);
   }
 
   setActive(owner: number, id: number, active: boolean): void {
@@ -781,10 +803,12 @@ export class Economy {
     }
   }
 
-  private clampStock(p: PlayerEconomy): void {
+  private clampStock(p: PlayerEconomy, lostStorage: boolean): void {
     // Storage lost (e.g. a depot destroyed): spill the excess proportionally.
     for (const kind of ['materials', 'food', 'gear'] as const) {
       const cap = p.cap(kind);
+      // Nowhere to keep it to begin with: it's what a mission's squad carries, and losing a mine doesn't cost them that.
+      if (cap <= 0 && !lostStorage) continue;
       const have = p.stored(kind);
       if (have <= cap || have <= 0) continue;
       const k = cap / have;

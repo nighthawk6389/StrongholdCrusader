@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { TICK_SEC, formatHour, type PhaseName } from '../sim/clock';
 import type { CampaignOrders, MissionKey } from '../sim/missions';
-import { TAX_LEVELS } from '../sim/economy';
+import { TAX_LEVELS, type Economy } from '../sim/economy';
 import { createScenario, ENEMY, type GameMode, type Scenario } from '../sim/scenario';
 import { loadSim, saveSim } from '../sim/save';
 import { briefingMap, patrolRounds, type BriefingMap, type Route } from './briefings';
@@ -1207,6 +1207,11 @@ export class Game implements GameActions {
   /** A stage begins: put the player where it's played, in the boots, at the stick or above the map. */
   private beginStage(e: Extract<SimEvent, { type: 'mission' }>): void {
     e.groups.forEach((g, k) => this.groups.set(k + 1, [...g]));
+    // The time to lay things is over: put away the line being drawn.
+    if (this.sim.mission?.status(this.sim).builds === null) {
+      if (this.placing) this.cancelPlacing();
+      setHud({ buildOpen: false });
+    }
     if (e.view === 'command' && !e.units.length) {
       if (e.stage === 0) this.renderer.rts.jumpTo(e.x, e.z);
     } else {
@@ -1546,14 +1551,14 @@ export class Game implements GameActions {
     if (!this.placing) return null;
     const def = STRUCTURE_DEFS[this.placing];
     if (this.placingLine()) {
-      const tiles = this.wallTiles();
+      const { tiles, reason } = this.linePlan();
       const valid = tiles.filter((t) => t.ok).length;
       return {
         kind: this.placing,
         name: def.name,
         cost: `${costText(def.cost)} per tile`,
         valid: valid > 0,
-        reason: tiles.length && !valid ? 'Nothing buildable on that line' : null,
+        reason,
         hasSpot: !!this.wallAnchor,
         rotatable: false,
         wall: { anchored: !!this.wallAnchor, ended: !!this.wallEnd, tiles: valid },
@@ -1882,23 +1887,16 @@ export class Game implements GameActions {
   }
 
   /** Tiles of the current wall line with per-tile validity (affordability is cumulative). */
-  private wallTiles(): { x: number; z: number; ok: boolean }[] {
-    if (!this.wallAnchor) return [];
+  /** The line being drawn: which tiles would be built, or why none of them. */
+  private linePlan(): ReturnType<Economy['planLine']> {
+    if (!this.placing || !this.wallAnchor) return { tiles: [], reason: null };
     const end = this.wallEnd ?? this.wallAnchor;
-    const p = this.sim.economy.player(this.player);
-    const per = STRUCTURE_DEFS.wall.cost.concrete ?? 0;
-    let budget = Math.floor(p.stock[Res.Concrete] / Math.max(1, per));
-    return tileLine(this.wallAnchor.tx, this.wallAnchor.tz, end.tx, end.tz).map(([x, z]) => {
-      let ok = this.sim.economy.canPlaceWallTile(this.player, x, z).ok && budget > 0;
-      if (ok) budget--;
-      else ok = false;
-      return { x, z, ok };
-    });
+    return this.sim.economy.planLine(this.player, this.placing, tileLine(this.wallAnchor.tx, this.wallAnchor.tz, end.tx, end.tz));
   }
 
   private refreshWallGhost(): void {
     const flat: number[] = [];
-    for (const t of this.wallTiles()) flat.push(t.x, t.z, t.ok ? 1 : 0);
+    for (const t of this.linePlan().tiles) flat.push(t.x, t.z, t.ok ? 1 : 0);
     this.renderer.setWallGhost(flat);
   }
 
@@ -1918,8 +1916,8 @@ export class Game implements GameActions {
         // Hover preview of a single tile.
         const tx = Math.floor(x);
         const tz = Math.floor(z);
-        const ok = this.sim.economy.canPlaceWallTile(this.player, tx, tz).ok;
-        this.renderer.setWallGhost([tx, tz, ok ? 1 : 0]);
+        const [t] = this.sim.economy.planLine(this.player, this.placing, [[tx, tz]]).tiles;
+        this.renderer.setWallGhost([tx, tz, t.ok ? 1 : 0]);
       } else {
         this.wallEnd = { tx: Math.floor(x), tz: Math.floor(z) };
         this.refreshWallGhost();
@@ -1942,9 +1940,10 @@ export class Game implements GameActions {
   confirmPlacing(): void {
     if (!this.placing) return;
     if (this.placingLine()) {
-      const tiles = this.wallTiles().filter((t) => t.ok);
+      const plan = this.linePlan();
+      const tiles = plan.tiles.filter((t) => t.ok);
       if (tiles.length === 0) {
-        this.toast('Nothing buildable on that line');
+        this.toast(plan.reason ?? 'Nothing to build there');
         return;
       }
       const flat: number[] = [];

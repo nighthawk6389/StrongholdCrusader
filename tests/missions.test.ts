@@ -5,7 +5,7 @@ import { MISSION_KEYS, type Mission, type MissionKey } from '../src/sim/missions
 import { loadSim, saveSim } from '../src/sim/save';
 import { createScenario, type GameMode, type MatchOptions } from '../src/sim/scenario';
 import type { Sim, SimEvent } from '../src/sim/sim';
-import type { Structure } from '../src/sim/structures';
+import { Res, type Structure } from '../src/sim/structures';
 import { UNIT_TYPES, UnitKind } from '../src/sim/unitTypes';
 
 const PLAYER = 1;
@@ -374,6 +374,64 @@ describe('missions', () => {
         north ||= m.group('convoy').some((i) => Math.abs(sim.units.x[i] - 66) < 2 && sim.units.z[i] < 50);
       }
       expect(north).toBe(true);
+      expect(sim.result).toEqual({ result: 'defeat', reason: 'The convoy got through.' });
+    });
+
+    it('everything they brought along can be laid, and paid for with what it costs', () => {
+      for (const kind of ['mines', 'wire', 'ditch', 'trench'] as const) {
+        const { sim, run } = play('convoy');
+        run(1);
+        const eco = sim.economy;
+        const p = eco.player(PLAYER);
+        const line = Array.from({ length: 5 }, (_, k): [number, number] => [66, 37 + k]);
+        expect(eco.planLine(PLAYER, kind, line), kind).toEqual({ tiles: line.map(([x, z]) => ({ x, z, ok: true })), reason: null });
+        expect(eco.buildWall(PLAYER, line.flat(), kind), kind).toBe(5);
+        // More than they can pay for: as far as it goes, and then it says what is missing.
+        p.funds = 3;
+        p.stock[Res.Steel] = p.stock[Res.Fuel] = 2;
+        const more = line.map(([, z]): [number, number] => [70, z]);
+        const plan = eco.planLine(PLAYER, kind, more);
+        const some = kind === 'wire' ? 2 : 1;
+        expect(plan.tiles.filter((t) => t.ok).length, kind).toBe(some);
+        expect(eco.buildWall(PLAYER, more.flat(), kind), kind).toBe(some);
+        expect(eco.planLine(PLAYER, kind, [[72, 40]]).reason, kind).toBe(`Not enough ${kind === 'ditch' ? 'funds' : kind === 'trench' ? 'fuel' : 'steel'}`);
+      }
+    });
+
+    it('losing a trap or taking one up does not cost them everything else they carry', () => {
+      const { sim, run } = play('convoy');
+      run(1);
+      const p = sim.economy.player(PLAYER);
+      sim.economy.buildWall(PLAYER, [66, 38, 66, 39], 'wire');
+      const [a, b] = sim.structures.filter((s) => s.kind === 'wire');
+      const [steel, fuel] = [p.stock[Res.Steel], p.stock[Res.Fuel]];
+      expect(steel).toBeGreaterThan(20);
+      sim.damageStructure(a, 1e4);
+      sim.economy.demolish(PLAYER, b.id);
+      expect(p.stock[Res.Steel]).toBeGreaterThanOrEqual(steel);
+      expect(p.stock[Res.Fuel]).toBe(fuel);
+    });
+
+    it('with both passes shut they fill in a ditch and drive on', () => {
+      const { sim, m, run } = play('convoy');
+      run(1);
+      const across = (a: number, b: number): number[] => Array.from({ length: b - a + 1 }, (_, k) => [66, a + k]).flat();
+      sim.economy.buildWall(PLAYER, across(34, 45), 'ditch');
+      sim.economy.buildWall(PLAYER, across(86, 97), 'ditch');
+      sim.enqueue({ type: 'stance', owner: PLAYER, ids: [...m.group('team')], holdFire: true });
+      for (const i of m.group('team')) {
+        sim.units.x[i] = 30 + (i % 4);
+        sim.units.z[i] = 10 + Math.floor(i / 4);
+      }
+      const before = sim.structures.filter((s) => s.kind === 'ditch').length;
+      sim.enqueue({ type: 'missionReady', owner: PLAYER });
+      let diggers = 0;
+      for (let k = 0; k < 240 && !sim.result; k++) {
+        run(1);
+        diggers = Math.max(diggers, m.group('escort').length);
+      }
+      expect(diggers).toBeGreaterThan(5);
+      expect(sim.structures.filter((s) => s.kind === 'ditch').length).toBeLessThan(before);
       expect(sim.result).toEqual({ result: 'defeat', reason: 'The convoy got through.' });
     });
 

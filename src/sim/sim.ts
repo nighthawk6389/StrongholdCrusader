@@ -488,7 +488,7 @@ export class Sim {
     this.tactics.onStructureDestroyed(s);
     this.economy.onStructureLost(s);
     this.removeStructure(s);
-    this.economy.afterStructureRemoved(s.owner);
+    this.economy.afterStructureRemoved(s);
     if (s.kind === 'drums') this.devices.burst(s);
   }
 

@@ -143,7 +143,7 @@ export const BRIEFINGS: Record<MissionKey, BriefingText> = {
     watch: [
       'An armored car leads, then three trucks full of men, and a tank last (no tank on Easy, a second car on Hard)',
       'They stop as soon as something is hit, and the men jump out and fight',
-      'If the road is shut in front of them they turn round and take the other pass',
+      'If the road is shut in front of them they turn round and take the other pass. If both are shut they get out and fill in a ditch',
     ],
     tips: [
       'Rocket soldiers for the car and the tank, machine guns for the men from the trucks',
