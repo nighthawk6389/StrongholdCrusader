@@ -56,8 +56,10 @@ world (high quality only). `?scale=1` turns off the adaptive resolution. `?seed=
 - **Missions:** seven battles played partly on foot and partly from above, each with something of its own to use and
   three bonus goals. Stars are kept in your browser. Each starts with a briefing: how things stand, what you have,
   what to watch for, and a map with everything known (tap the mission's name or press **M** to read it again). Every new
-  stage is a checkpoint: lose, and you can start again from there. Their guards have lives of their own: they smoke,
-  talk, nod off at night and change shifts at the whistle. Watch them for a while, and move when they aren't looking.
+  stage is a checkpoint: lose, and you can start again from there. You don't have to lose first: the round arrow at the
+  top (or **Backspace**) starts again from the checkpoint or from the beginning, in every battle. Their guards have
+  lives of their own: they smoke, talk, nod off at night and change shifts at the whistle. Watch them for a while, and
+  move when they aren't looking.
   Who is the colonel, and which camp holds the officer, is different every time you start.
   - **Blackout**: over the wall by rope at night, kill the power, then lead the assault through the dark.
   - **Hold for Relief**: dig in, man the gun tower while three attacks break on your wall, then go for their guns.
@@ -67,7 +69,8 @@ world (high quality only). `?scale=1` turns off the adaptive resolution. `?seed=
     get away before the search party finds you. The first mission on the same kind of ground as the big maps: a village,
     a river bed, crops, a bluff.
   - **Turncoat Guns**: free eight prisoners inside a fort, turn its gun towers round and hold it until morning.
-  - **Eye of the Storm**: cross open desert by day between gusts of sand, blind the cameras, blow up a radar.
+  - **Eye of the Storm**: cross open desert by day while the sand blows, crawl in through a drain, blind the cameras, put
+    a slow charge on the radar and be gone before it blows.
   - **Dead Man's Road**: a convoy that stops for nobody, and two passes. Bring the rock down on one, mine the other, and
     shoot the trucks to a standstill before they're past you.
 - **Skirmish:** a 1v1 against an AI commander of your choice, on a map of your choice. Every commander runs a

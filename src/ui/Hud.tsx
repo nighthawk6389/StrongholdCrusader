@@ -19,6 +19,7 @@ import {
 } from '../sim/structures';
 import { useHud, type ControlInfo, type EcoSnapshot, type RollCall, type RollEntry, type SoldierInfo } from './store';
 import { SettingsPanel } from './SettingsPanel';
+import { StartAgain } from './StartAgain';
 
 // ------------------------------------------------------------------ icons
 
@@ -101,6 +102,7 @@ function TimeJump({ game }: { game: GameActions }) {
 function TopBar({ game }: { game: GameActions }) {
   const s = useHud();
   const night = s.phase === 'night' || s.phase === 'dusk';
+  const resources = s.mission?.builds !== null && s.view === 'rts';
   const bar = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = bar.current!;
@@ -110,7 +112,7 @@ function TopBar({ game }: { game: GameActions }) {
     return () => watch.disconnect();
   }, []);
   return (
-    <div className="topbar" ref={bar}>
+    <div className={`topbar ${resources ? '' : 'roomy'}`} ref={bar}>
       <div className="panel clock">
         <span className={`phase-icon ${s.phase}`}>{night ? <MoonIcon /> : <SunIcon />}</span>
         <span className="clock-time">{s.clock}</span>
@@ -128,7 +130,7 @@ function TopBar({ game }: { game: GameActions }) {
           </Btn>
         ))}
       </div>
-      {s.mission?.builds !== null && s.view === 'rts' && <ResourceBar game={game} />}
+      {resources && <ResourceBar game={game} />}
       <WavePill />
       <div className="spacer" />
       <div className="panel forces" title={s.opponent ? `Your soldiers vs ${s.opponent.name} (${s.opponent.difficulty})` : 'Your soldiers vs hostile soldiers'}>
@@ -139,11 +141,16 @@ function TopBar({ game }: { game: GameActions }) {
       </div>
       <div className="panel menu">
         {s.debug && <TimeJump game={game} />}
-        {s.isTouch && (
-          <Btn onClick={() => game.toggleFullscreen()} title="Fullscreen">
+        {s.isTouch && document.fullscreenEnabled && (
+          <Btn onClick={() => game.toggleFullscreen()} className="full-screen" title="Fullscreen">
             <Icon name="fullscreen" />
           </Btn>
         )}
+        <Btn onClick={() => game.openAgain()} className="again-open" title={s.isTouch ? 'Start again' : 'Start again (Backspace)'}>
+          <Icon name="rotate" />
+          <span className="word">Start again</span>
+          {s.view === 'control' && !s.isTouch && <kbd>Backspace</kbd>}
+        </Btn>
         <Btn onClick={() => game.openSettings()} title="Settings">
           <Icon name="settings" />
         </Btn>
@@ -1431,6 +1438,7 @@ export function Hud({ game }: { game: GameActions }) {
       <Briefing game={game} />
       <Manual game={game} />
       {showSettings && <SettingsPanel onClose={() => game.closeSettings()} />}
+      <StartAgain game={game} />
       {result && <ResultOverlay game={game} />}
       <PortraitHint />
     </div>

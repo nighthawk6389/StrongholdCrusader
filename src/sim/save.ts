@@ -12,10 +12,10 @@ import type { Sim } from './sim';
  */
 
 /** Bump when a change to the sim's state would make older saves restore wrongly (they're then discarded). */
-export const SAVE_VERSION = 6;
+export const SAVE_VERSION = 7;
 /** Older saves that still work: battles from this version on, missions from the version they were last rewritten in. */
 const STILL_GOOD = 3;
-const REWRITTEN: Partial<Record<MissionKey, number>> = { longshot: 5, homecoming: 6 };
+const REWRITTEN: Partial<Record<MissionKey, number>> = { longshot: 5, homecoming: 6, storm: 7 };
 
 export function stillGood(save: Pick<SimSave, 'v' | 'mode' | 'opts'>): boolean {
   const since = save.mode !== 'mission' ? STILL_GOOD : (REWRITTEN[save.opts?.mission ?? 'blackout'] ?? 4);

@@ -10,6 +10,8 @@ import { NOISE_SEC } from './vision';
 
 const ENGAGE_INTERVAL = 4;
 const CHARGE_DAMAGE = 520;
+/** What the mission wants blown up wins over anything else within reach. */
+const MEANT = 2;
 const CHARGE_SPLASH = 50;
 const MUZZLE_Y = 0.76;
 /** Damage multiplier for targets standing on a wall/tower top. */
@@ -480,9 +482,9 @@ export class Combat {
           return this.finishBreach(i);
         } else {
           u.charges[i]--;
-          this.explode(s, i);
+          if (!sim.devices.light(s, u.owner[i])) this.explode(s, i);
         }
-        if (u.charges[i] === 0 || !sim.structureById(s.id)) this.finishBreach(i);
+        if (u.charges[i] === 0 || !sim.structureById(s.id) || sim.devices.fuses.has(s.id)) this.finishBreach(i);
       }
       return;
     }
@@ -773,15 +775,19 @@ export class Combat {
   }
 
   explode(s: Structure, i: number): void {
+    const { units: u } = this.sim;
+    // Blast point: the spot on the structure closest to the engineer.
+    this.blow(s, u.owner[i], Math.min(Math.max(u.x[i], s.tx + 0.3), s.tx + s.w - 0.3), Math.min(Math.max(u.z[i], s.tz + 0.3), s.tz + s.h - 0.3), i);
+  }
+
+  /** A charge of `owner`'s goes off against s, at (bx, bz). `i`: whose it was (-1 = they're long gone). */
+  blow(s: Structure, owner: number, bx: number, bz: number, i = -1): void {
     const sim = this.sim;
     const u = sim.units;
-    // Blast point: the spot on the structure closest to the engineer.
-    const bx = Math.min(Math.max(u.x[i], s.tx + 0.3), s.tx + s.w - 0.3);
-    const bz = Math.min(Math.max(u.z[i], s.tz + 0.3), s.tz + s.h - 0.3);
-    sim.emit({ type: 'explosion', x: bx, z: bz, owner: u.owner[i] });
-    this.bang(-1, u.owner[i], bx, bz);
+    sim.emit({ type: 'explosion', x: bx, z: bz, owner });
+    this.bang(-1, owner, bx, bz);
     for (let j = 0; j < u.count; j++) {
-      if (!u.alive[j] || u.owner[j] === u.owner[i]) continue;
+      if (!u.alive[j] || u.owner[j] === owner) continue;
       if (Math.hypot(u.x[j] - bx, u.z[j] - bz) < 1.6) this.damageUnit(j, CHARGE_SPLASH, i, true);
     }
     sim.damageStructure(s, CHARGE_DAMAGE, true);
@@ -1332,10 +1338,14 @@ export class Combat {
     if ((u.charges[i] === 0 && !dozer) || u.plantTimer[i] > 0) return;
     let best: Structure | undefined;
     let bestD = dozer ? 1.3 : 1.0;
+    const after = sim.mission?.marker;
     for (const s of sim.structures) {
-      if (s.owner === u.owner[i] || s.owner === 0) continue;
+      if (s.owner === u.owner[i] || s.owner === 0 || sim.devices.fuses.has(s.id)) continue;
       if (dozer && !(STRUCTURE_DEFS[s.kind].trap === 'ditch' || (u.charges[i] > 0 && this.rampable(s, u.owner[i])))) continue;
-      const d = distToRect(u.x[i], u.z[i], s);
+      // (What the mission is about comes before the shed next to it: nobody means to waste their charge on that.)
+      const meant = sim.devices.slow.has(s.id) || (after && after.x > s.tx && after.x < s.tx + s.w && after.z > s.tz && after.z < s.tz + s.h);
+      const gap = distToRect(u.x[i], u.z[i], s);
+      const d = meant && !dozer && gap < 1.4 ? gap - MEANT : gap;
       if (d < bestD) {
         bestD = d;
         best = s;
@@ -1349,6 +1359,15 @@ export class Combat {
         : 'Get right up against an enemy wall, gate or building to plant';
       sim.emit({ type: 'notice', owner: u.owner[i], text });
       return;
+    }
+    // Three charges, and a loud mistake if one goes on a shed: they're for what you came for.
+    const { slow } = sim.devices;
+    if (!dozer && slow.size > 0 && !slow.has(best.id)) {
+      const left = sim.structures.filter((s) => slow.has(s.id) && !sim.devices.fuses.has(s.id)).map((s) => `the ${STRUCTURE_DEFS[s.kind].name.toLowerCase()}`);
+      if (left.length > 0) {
+        sim.emit({ type: 'notice', owner: u.owner[i], text: `Save your charge for ${left.join(' or ')}. Get right up against it` });
+        return;
+      }
     }
     u.plantTimer[i] = dozer && STRUCTURE_DEFS[best.kind].trap === 'ditch' ? DOZER_FILL_SEC : UNIT_TYPES[u.kind[i]].plantSec;
     u.targetStruct[i] = best.id;
@@ -1371,7 +1390,7 @@ export class Combat {
       else this.placeRamp(i, s);
     } else if (s && u.charges[i] > 0) {
       u.charges[i]--;
-      this.explode(s, i);
+      if (!sim.devices.light(s, u.owner[i])) this.explode(s, i);
     }
   }
 

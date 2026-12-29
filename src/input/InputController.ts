@@ -657,6 +657,11 @@ export class InputController {
       this.game.openBriefing();
       return;
     }
+    if (e.code === 'Backspace' && !e.repeat) {
+      e.preventDefault();
+      this.game.openAgain();
+      return;
+    }
 
     if (this.mode === 'control') {
       switch (e.code) {

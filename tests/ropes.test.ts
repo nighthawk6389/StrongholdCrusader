@@ -56,6 +56,22 @@ describe('ropes', () => {
     expect(u.z[op]).toBeGreaterThan(23);
   });
 
+  it('whoever follows you along a wall stays on your side of it', () => {
+    const sim = openSim();
+    const u = sim.units;
+    const [a, b, c] = [0, 1, 2].map((k) => sim.spawnUnit(UnitKind.Operator, PLAYER, 8.5 + k, 18.5));
+    sim.enqueue({ type: 'follow', owner: PLAYER, ids: [b, c], leader: a });
+    let over = false;
+    for (const yaw of [Math.PI / 2, -Math.PI / 2]) {
+      run(sim, 6, () => {
+        sim.enqueue({ type: 'control', owner: PLAYER, id: a, mx: Math.sign(yaw), mz: 0, yaw, fire: false, aim: false });
+        over ||= [b, c].some((i) => u.layer[i] !== 0 || u.z[i] > 20 || sim.ropes.busy(i));
+      });
+    }
+    expect(over).toBe(false);
+    for (const i of [b, c]) expect(Math.hypot(u.x[i] - u.x[a], u.z[i] - u.z[a])).toBeLessThan(6);
+  });
+
   it('a squad shares the rope, and once it is up riflemen can use it too', () => {
     const sim = openSim();
     const u = sim.units;

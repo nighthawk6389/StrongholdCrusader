@@ -72,7 +72,7 @@ export class DeviceTags {
     };
     const usable = (s: Structure): boolean => who.some((i) => devices.job(i, s) !== null);
     for (const s of sim.structures) {
-      if (!devices.has(s.kind)) continue;
+      if (!devices.has(s.kind) && !devices.fuses.has(s.id)) continue;
       const [x, z] = [s.tx + s.w / 2, s.tz + s.h / 2];
       const d = near(x, z);
       if (onFoot ? d > NEAR : d > 60) continue;
@@ -80,7 +80,7 @@ export class DeviceTags {
       if (onFoot && s.kind === 'gate' && d < 3.5) continue;
       const fuse = devices.fuses.get(s.id);
       if (fuse !== undefined) {
-        add(s.id, `${Math.max(0, Math.ceil((fuse - sim.tick) / 20))}`, x, z, 1.5, -1);
+        add(s.id, `${Math.max(0, Math.ceil((fuse - sim.tick) / 20))}`, x, z, s.kind === 'radar' ? 2.6 : 1.5, -1);
         continue;
       }
       const mine = s.owner === u.owner[who[0]];

@@ -747,6 +747,14 @@ docs/
     preparation. *Homecoming:* the team starts in groves of its own (`TREES`), about 30 tiles from the camp. *Story:* the
     header of `src/game/story.ts` holds what every text leans on (Port Merrin, Major Quill, Colonel Haldric, Old Sarge,
     Captain Vale, the food running out); briefings, radio lines and rewards were rewritten to match.
+28. **Start again at any time, and a fair Eye of the Storm.** `src/ui/StartAgain.tsx` (round arrow in the top bar, or
+    Backspace): from the checkpoint, from the beginning, or in the campaign back to the squad. *Eye of the Storm*: a
+    scripted player who followed the old briefing lost every time on every difficulty, so the mission was rebuilt around
+    one plan that works: over to a drain in the wind, up a lane behind the houses, breaker, charge, back out through the
+    drain before it blows, away in the storm. Following it wins about 23 of 24 tries on Easy and Normal and 14 of 24 on
+    Hard. `sim.devices.slow` gives a structure a slow fuse: a charge on it burns instead of going off at once, and always
+    finishes it. In such a mission a charge can't be wasted on a wall or a shed. Followers no longer rope over a wall
+    you only walk along (`follow()` in `sim.ts`). Saves of this mission from before start over (`REWRITTEN`).
 
 ---
 

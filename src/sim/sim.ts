@@ -1308,8 +1308,13 @@ export class Sim {
     ];
     const [lat, back] = SLOTS[slot];
     const h = u.heading[l];
-    const sx = u.x[l] - Math.sin(h) * back + Math.cos(h) * lat;
-    const sz = u.z[l] - Math.cos(h) * back - Math.sin(h) * lat;
+    const wx = -Math.sin(h) * back + Math.cos(h) * lat;
+    const wz = -Math.cos(h) * back - Math.sin(h) * lat;
+    // As far that way as there's open ground: next to a wall it would be on the other side, and they'd climb over to it.
+    let far = 0;
+    for (let k = 1; k <= 8 && this.map.walkableAt(u.x[l] + (wx * k) / 8, u.z[l] + (wz * k) / 8, u.layer[l], u.owner[i]); k++) far = k / 8;
+    const sx = u.x[l] + wx * far;
+    const sz = u.z[l] + wz * far;
     const near = Math.hypot(u.x[l] - u.x[i], u.z[l] - u.z[i]);
     if (near < 3 && u.layer[i] === u.layer[l]) {
       // Close enough: drift toward the slot, don't crowd the leader.

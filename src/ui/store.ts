@@ -316,6 +316,8 @@ export interface HudState {
   start: boolean;
   tip: { id: string; title: string; text: string } | null;
   showSettings: boolean;
+  /** Asking whether (and from where) to start again. */
+  showAgain: boolean;
   debug: boolean;
   quality: string;
   toast: string | null;
@@ -380,6 +382,7 @@ export const useHud = create<HudState>(() => ({
   start: false,
   tip: null,
   showSettings: false,
+  showAgain: false,
   debug: false,
   quality: 'high',
   toast: null,

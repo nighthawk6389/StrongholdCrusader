@@ -99,7 +99,7 @@ export function StartCard({ game }: { game: GameActions }) {
 /** A tip for this moment. It goes away by itself. */
 export function TipCard({ game }: { game: GameActions }) {
   const tip = useHud((s) => s.tip);
-  const hide = useHud((s) => s.buildOpen || !!s.placing || !!s.result || !!s.mission?.briefing || s.start || s.showHelp || s.showSettings);
+  const hide = useHud((s) => s.buildOpen || !!s.placing || !!s.result || !!s.mission?.briefing || s.start || s.showHelp || s.showSettings || s.showAgain);
   if (!tip || hide) return null;
   return (
     <div className="panel tip-card" role="status">
@@ -152,6 +152,7 @@ const ABOVE: Row[] = [
   ['V', 'Fire a flare'],
   ['Y', 'Set where new soldiers gather'],
   ['P', 'Pause'],
+  ['Backspace', 'Start again'],
 ];
 
 const FOOT: Row[] = [
@@ -169,6 +170,7 @@ const FOOT: Row[] = [
   ['E', 'Become the next soldier'],
   ['T', 'Slow motion'],
   ['Esc', 'Back up to the whole battle'],
+  ['Backspace', 'Start again'],
 ];
 
 const TOUCH_ABOVE: Row[] = [
@@ -181,6 +183,7 @@ const TOUCH_ABOVE: Row[] = [
   ['Tap_an_enemy', 'Attack'],
   ['Hold_1–4', 'Save a group (a tap picks it again)'],
   ['The_map', 'Tap it to look somewhere else'],
+  ['The_round_arrow', 'Start again'],
 ];
 
 const TOUCH_FOOT: Row[] = [
@@ -337,7 +340,7 @@ const SECTIONS: Section[] = [
             ['On the map', 'you find alarm boxes, breakers, locks, fuel drums, tunnels, and sometimes an enemy gun with nobody left at it.'],
             ['On foot,', `${touch ? 'tap the prompt' : 'press Space'} next to one.`],
             ['From above,', `${touch ? 'tap' : 'right-click'} it with soldiers selected and one of them goes and does it. ${touch ? 'Tap' : 'Click'} twice to shoot at it instead.`],
-            ['Missions.', `${touch ? "Tap the mission's name on its card" : 'Press M'} to read the briefing again. Every stage is a checkpoint you can start again from.`],
+            ['Missions.', `${touch ? "Tap the mission's name on its card" : 'Press M'} to read the briefing again. Every stage is a checkpoint. Gone wrong? ${touch ? 'Tap the round arrow at the top' : 'Press Backspace, or the round arrow at the top,'} to start again from there or from the beginning.`],
           ]}
         />
       </>

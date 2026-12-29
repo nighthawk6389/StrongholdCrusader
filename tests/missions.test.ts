@@ -330,16 +330,18 @@ describe('missions', () => {
       expect(m.group('team')).toHaveLength(3);
     });
 
-    it('in through the drain, the radar, and out to the helicopter', () => {
-      const { sim, m, run } = play('storm');
+    /** All three inside, the cameras still on. */
+    function inside(difficulty: 'easy' | 'normal' | 'hard' = 'normal') {
+      const o = play('storm', difficulty);
+      const { sim, m, run } = o;
       run(1);
       const u = sim.units;
       const [a, b, c] = m.group('team');
-      const drain = sim.structures.filter((s) => s.kind === 'hatch').sort((p, q) => p.tx - q.tx)[0];
+      const [drain, out] = sim.structures.filter((s) => s.kind === 'hatch').sort((p, q) => p.tx - q.tx);
       // Out of the other end while the sand is blowing.
       for (let k = 0; k < 80 && sim.haze > 0.3; k++) run(0.5);
       [a, b, c].forEach((i, k) => {
-        u.x[i] = u.px[i] = drain.tx + 0.5 + k;
+        u.x[i] = u.px[i] = drain.tx + 0.5 - k;
         u.z[i] = u.pz[i] = drain.tz + 0.5;
       });
       sim.enqueue({ type: 'follow', owner: PLAYER, ids: [b, c], leader: a });
@@ -347,30 +349,116 @@ describe('missions', () => {
       expect(sim.offer(a)).toBe('Into the tunnel');
       hands(sim, a, run);
       run(3);
-      // All three came through.
-      expect(m.stage).toBe(1);
-      const out = sim.structures.find((s) => s.kind === 'hatch' && s !== drain)!;
-      for (const i of [a, b, c]) expect(Math.hypot(u.x[i] - out.tx, u.z[i] - out.tz)).toBeLessThan(5);
-      expect(m.alarm).toBe(false);
-      for (const i of [a, b, c]) u.hp[i] = 1e6;
-      const radar = sim.structures.find((s) => s.kind === 'radar')!;
-      beside(sim, a, radar);
-      sim.enqueue({ type: 'control', owner: PLAYER, id: a, mx: 0, mz: 0, yaw: Math.PI, aim: false, fire: false, plant: true });
-      for (let k = 0; k < 200 && m.stage === 1; k++) {
-        sim.enqueue({ type: 'control', owner: PLAYER, id: a, mx: 0, mz: 0, yaw: Math.PI, aim: false, fire: false });
+      return { ...o, a, b, c, drain, out, only: (kind: string) => sim.structures.find((s) => s.kind === kind)! };
+    }
+
+    /** Unit i, on the west side of s, puts a charge on it. */
+    function charge(o: { sim: Sim; run: (sec: number) => void }, i: number, s: Structure): void {
+      const { sim, run } = o;
+      sim.units.x[i] = sim.units.px[i] = s.tx - 0.5;
+      sim.units.z[i] = sim.units.pz[i] = s.tz + 1;
+      for (let k = 0; k < 200 && !sim.devices.fuses.has(s.id); k++) {
+        sim.enqueue({ type: 'control', owner: PLAYER, id: i, mx: 0, mz: 0, yaw: Math.PI / 2, aim: false, fire: false, crouch: true, plant: k === 0 });
         run(0.05);
       }
+    }
+
+    it('the marker takes you in through the drain, to the breaker, the radar, back out and to the helicopter', () => {
+      const o = inside();
+      const { sim, m, run, a, b, c, out, only } = o;
+      const u = sim.units;
+      const near = (s: { tx: number; tz: number }, d = 2.2): boolean => Math.hypot(m.status(sim).marker!.x - s.tx, m.status(sim).marker!.z - s.tz) < d;
+      // All three came through.
+      expect(m.stage).toBe(1);
+      for (const i of [a, b, c]) expect(Math.hypot(u.x[i] - out.tx, u.z[i] - out.tz)).toBeLessThan(5);
+      expect(near(only('breaker'))).toBe(true);
+      const breaker = only('breaker');
+      u.x[a] = u.px[a] = breaker.tx + 0.5;
+      u.z[a] = u.pz[a] = breaker.tz + 1.4;
+      run(0.1);
+      expect(sim.offer(a)).toBe('Throw the breaker');
+      hands(sim, a, run);
       expect(m.stage).toBe(2);
-      run(7);
+      expect(sim.structures.some((s) => s.kind === 'camera' && s.powered)).toBe(false);
+      const radar = only('radar');
+      expect(near(radar)).toBe(true);
+      charge(o, a, radar);
+      // It burns for a while; back to the drain with everybody.
+      run(0.2);
+      expect(m.stage).toBe(3);
+      expect(sim.structureById(radar.id)).toBeDefined();
+      expect(m.status(sim).timer).toBeGreaterThan(15);
+      expect(near(out)).toBe(true);
+      u.x[a] = u.px[a] = out.tx + 0.5;
+      u.z[a] = u.pz[a] = out.tz + 0.5;
+      for (const i of [b, c]) [u.x[i], u.z[i]] = [out.tx + 1.5, out.tz + 0.5];
+      sim.enqueue({ type: 'follow', owner: PLAYER, ids: [b, c], leader: a });
+      run(0.1);
+      hands(sim, a, run);
+      run(3);
+      for (const i of [a, b, c]) expect(u.x[i]).toBeLessThan(70);
+      expect(m.alarm).toBe(false);
+      expect(m.bonus[0]).toBe('open');
+      for (const i of [a, b, c]) u.hp[i] = 1e6;
+      for (let k = 0; k < 30 && m.stage === 3; k++) run(1);
+      expect(m.stage).toBe(4);
+      expect(sim.structureById(radar.id)).toBeUndefined();
+      expect(m.bonus[0]).toBe('won');
+      // The card says go once it has really arrived, not before.
+      expect(m.status(sim).note?.good).toBe(false);
+      run(6);
+      expect(m.status(sim).note?.good).toBe(true);
       expect(sim.haze).toBeLessThan(0.3);
       const at = m.status(sim).marker!;
-      for (const i of m.group('team')) {
-        u.x[i] = at.x;
-        u.z[i] = at.z;
-      }
+      for (const i of m.group('team')) [u.x[i], u.z[i]] = [at.x, at.z];
       run(0.5);
       expect(sim.result?.result).toBe('victory');
       expect(m.stars & 4).toBe(4);
+    });
+
+    it('nobody switches the cameras on again behind your back', () => {
+      const { sim, m, run } = inside();
+      sim.devices.blackout.set(ENEMY, sim.tick + 200);
+      run(0.2);
+      expect(m.stage).toBe(2);
+      for (const i of m.group('team')) [sim.units.x[i], sim.units.z[i]] = [20 + i, 110];
+      run(90);
+      expect(sim.structures.some((s) => s.kind === 'camera' && s.powered)).toBe(false);
+    });
+
+    it('a charge goes on the radar or the mortar, not on the shed next to it, and both go off together', () => {
+      const o = inside('easy');
+      const { sim, m, run, a, b, only } = o;
+      sim.devices.blackout.set(ENEMY, sim.tick + 200);
+      run(0.2);
+      const [mortar, radar] = [only('mortar'), only('radar')];
+      // Between the house and the mortar, closer to the house.
+      const u = sim.units;
+      const house = sim.structures.find((s) => s.kind === 'house' && s.tz === mortar.tz)!;
+      const gap = mortar.tx - (house.tx + house.w);
+      expect(gap).toBeLessThan(2.5);
+      // Up against the wall behind it: keep it.
+      const [log, wall] = [o.log, sim.structures.find((s) => s.kind === 'wall' && s.tz > mortar.tz && s.tx < house.tx)!];
+      [u.x[b], u.z[b]] = [wall.tx + 0.5, wall.tz - 0.4];
+      sim.enqueue({ type: 'control', owner: PLAYER, id: b, mx: 0, mz: 0, yaw: 0, aim: false, fire: false, crouch: true, plant: true });
+      run(0.1);
+      expect(u.plantTimer[b]).toBe(0);
+      expect(log.some((e) => e.type === 'notice' && /Save your charge for the radar station or the mortar pit/.test(e.text))).toBe(true);
+      u.x[b] = u.px[b] = mortar.tx - gap * 0.55;
+      u.z[b] = u.pz[b] = mortar.tz + 1;
+      for (let k = 0; k < 200 && !sim.devices.fuses.has(mortar.id); k++) {
+        sim.enqueue({ type: 'control', owner: PLAYER, id: b, mx: 0, mz: 0, yaw: Math.PI / 2, aim: false, fire: false, crouch: true, plant: k === 0 });
+        run(0.05);
+      }
+      expect(sim.devices.fuses.has(mortar.id)).toBe(true);
+      sim.enqueue({ type: 'release', owner: PLAYER, id: b });
+      charge(o, a, radar);
+      run(0.1);
+      expect(sim.devices.fuses.get(mortar.id)).toBe(sim.devices.fuses.get(radar.id));
+      for (const i of m.group('team')) [u.x[i], u.z[i], u.order[i]] = [20 + i, 110, 0];
+      run(30);
+      expect([sim.structureById(mortar.id), sim.structureById(radar.id)]).toEqual([undefined, undefined]);
+      expect(m.bonus.slice(0, 2)).toEqual(['won', 'won']);
     });
   });
 

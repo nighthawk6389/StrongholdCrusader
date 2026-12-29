@@ -115,6 +115,8 @@ export class Devices {
   fuseSec = FUSE_SEC;
   /** Burning fuses: device → the tick it goes off. */
   readonly fuses = new Map<number, number>();
+  /** Where a charge doesn't go off at once: structure → how long the fuse burns. */
+  readonly slow = new Map<number, number>();
   /** Sides whose breaker is thrown (until which tick), and sides whose alarm has gone off (since when). */
   readonly blackout = new Map<number, number>();
   readonly raised = new Map<number, number>();
@@ -154,6 +156,22 @@ export class Devices {
   /** Has `owner` no power right now because somebody threw the breaker? */
   dark(owner: number): boolean {
     return (this.blackout.get(owner) ?? 0) > this.sim.tick;
+  }
+
+  /** A charge has been put on s. True if it has a fuse, and that is burning now. */
+  light(s: Structure, owner: number): boolean {
+    const sec = this.slow.get(s.id);
+    if (sec === undefined || this.fuses.has(s.id)) return false;
+    this.fuses.set(s.id, this.sim.tick + Math.round(sec * TICK_RATE));
+    this.sim.emit({ type: 'device', what: 'fuse', kind: s.kind, id: s.id, owner, x: s.tx + s.w / 2, z: s.tz + s.h / 2 });
+    return true;
+  }
+
+  /** Broken for good: a breaker nobody can put on again. */
+  wreck(s: Structure): void {
+    const never = this.sim.tick + 1e8;
+    this.out.set(s.id, never);
+    this.blackout.set(s.owner, never);
   }
 
   link(a: Structure, b: Structure): void {
@@ -852,7 +870,11 @@ export class Devices {
       if (tick < at) continue;
       this.fuses.delete(id);
       const s = sim.structureById(id);
-      if (s) sim.damageStructure(s, 1e9, true);
+      if (s && this.slow.delete(id)) {
+        sim.combat.blow(s, s.owner === 1 ? 2 : 1, s.tx + s.w / 2, s.tz + s.h / 2);
+        // (Whoever had time to lay a fuse had time to put it where it counts.)
+        if (sim.structureById(id)) sim.damageStructure(s, 1e9, true);
+      } else if (s) sim.damageStructure(s, 1e9, true);
     }
     if (this.errands.length) this.runErrands();
     if (tick % 10 === 7) this.sendErrands();

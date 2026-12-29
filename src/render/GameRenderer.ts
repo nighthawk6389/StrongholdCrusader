@@ -520,10 +520,12 @@ export class GameRenderer {
       if (s.kind === 'mines') continue;
       const cx = s.tx + s.w / 2;
       const cz = s.tz + s.h / 2;
-      if (s.kind === 'drums' && sim.devices.fuses.has(s.id)) {
+      if (sim.devices.fuses.has(s.id)) {
         const y = map.heightAt(cx, cz);
-        if (chance(40)) p.sparks(cx + 0.3, y + 0.5, cz + 0.3, 1);
-        if (chance(8)) p.greySmoke(cx + 0.3, y + 0.5, cz + 0.3, 0.25, 1);
+        // (Drums: next to them. A charge on something big: low down on its west side, where it was put.)
+        const fx = s.kind === 'drums' ? cx + 0.3 : s.tx - 0.1;
+        if (chance(40)) p.sparks(fx, y + 0.5, cz + 0.3, 1);
+        if (chance(8)) p.greySmoke(fx, y + 0.5, cz + 0.3, 0.25, 1);
       }
       if (s.burn > 0) {
         const y = map.heightAt(cx, cz);

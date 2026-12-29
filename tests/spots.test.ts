@@ -97,7 +97,7 @@ describe('where the mission wants somebody', () => {
   });
 
   it('storm and long shot: everybody has to be in the circle, and the last one in ends it', () => {
-    for (const [key, group, stage] of [['storm', 'team', 2], ['longshot', 'pair', 3]] as const) {
+    for (const [key, group, stage] of [['storm', 'team', 4], ['longshot', 'pair', 3]] as const) {
       const { sim, m, run } = start(key);
       nobodyLeft(sim);
       m.stage = stage;

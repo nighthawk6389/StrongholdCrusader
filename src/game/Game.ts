@@ -87,6 +87,9 @@ export interface GameActions {
   showHelp(): void;
   openSettings(): void;
   closeSettings(): void;
+  /** Ask whether (and from where) to start again. */
+  openAgain(): void;
+  closeAgain(): void;
   /** Off the start card and into it. */
   begin(): void;
   dismissTip(): void;
@@ -221,7 +224,7 @@ export class Game implements GameActions {
   private tut = { recruited: 0, moved: false, camStart: { x: 0, z: 0, yaw: 0, dist: 0 }, refresh: 0, looked: false };
   /** The start card is up; the battle hasn't begun. */
   private starting = false;
-  /** Paused only while the manual or the settings are open. */
+  /** Paused only while the manual, the settings or the question whether to start again are open. */
   private hushed = false;
   private readonly tips = new Tips();
   private playedSec = 0;
@@ -951,7 +954,12 @@ export class Game implements GameActions {
           u.plantTimer[c] > 0
             ? 1 - u.plantTimer[c] / (t.dozer && this.sim.structureById(u.targetStruct[c])?.kind === 'ditch' ? DOZER_FILL_SEC : t.plantSec)
             : ((this.sim.hands.progress(c) ?? this.sim.devices.progress(c))?.k ?? null),
-        doing: (this.sim.hands.progress(c) ?? this.sim.devices.progress(c))?.doing ?? null,
+        doing:
+          u.plantTimer[c] > 0
+            ? t.dozer
+              ? null
+              : `Planting a charge: ${STRUCTURE_DEFS[this.sim.structureById(u.targetStruct[c])?.kind ?? 'wall'].name}`
+            : ((this.sim.hands.progress(c) ?? this.sim.devices.progress(c))?.doing ?? null),
         battery: t.fly ? Math.max(0, u.battery[c] / t.battery) : null,
         batterySec: Math.max(0, Math.round(u.battery[c])),
         strike: !!t.blast,
@@ -2625,13 +2633,16 @@ export class Game implements GameActions {
 
   /** Something to read is up: nothing else listens to the keys. */
   get reading(): boolean {
-    return this.briefing || this.starting || useHud.getState().showHelp || useHud.getState().showSettings;
+    const { showHelp, showSettings, showAgain } = useHud.getState();
+    return this.briefing || this.starting || showHelp || showSettings || showAgain;
   }
 
   /** A key while reading: the ones that put it away. */
   readingKey(code: string): void {
-    const { showHelp, showSettings } = useHud.getState();
-    if (showSettings) {
+    const { showHelp, showSettings, showAgain } = useHud.getState();
+    if (showAgain) {
+      if (code === 'Escape' || code === 'Backspace') this.closeAgain();
+    } else if (showSettings) {
       if (code === 'Escape') this.closeSettings();
     } else if (showHelp) {
       if (code === 'Escape') this.dismissHelp();
@@ -2669,6 +2680,17 @@ export class Game implements GameActions {
 
   closeSettings(): void {
     setHud({ showSettings: false });
+    this.hush(false);
+  }
+
+  openAgain(): void {
+    if (this.loading || this.sim.result || this.reading) return;
+    this.hush(true);
+    setHud({ showAgain: true });
+  }
+
+  closeAgain(): void {
+    setHud({ showAgain: false });
     this.hush(false);
   }
 

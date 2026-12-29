@@ -1,5 +1,6 @@
 import { ENEMY } from '../sim/missions/common';
 import { SPOTS } from '../sim/missions/fortGround';
+import { LOOKOUT, WAY } from '../sim/missions/storm';
 import type { Difficulty } from '../sim/ai';
 import type { MissionKey } from '../sim/missions';
 import type { Sim } from '../sim/sim';
@@ -198,18 +199,19 @@ export const BRIEFINGS: Record<MissionKey, BriefingText> = {
   },
   storm: {
     situation:
-      'A radar station in the open desert sees everything that moves on the road, so the food trucks can’t go anywhere while it’s running. There’s no cover around it, and the guards can see for miles, except when the wind blows sand in their faces. Cross the open ground in the gusts, get inside, blow up the radar, and get out when the real storm arrives.',
-    have: ['Three operators with a charge each', 'The wind: about twenty seconds of clear air, then a gust nearly as long. The mission card counts it down'],
+      'A radar station in the open desert sees everything that moves on the road, so the food trucks can’t go anywhere while it’s running. Their lookout can see for miles, except when the wind blows sand in his face. So you cross in the wind, crawl in through an old drain, put a charge on the radar, and walk home in the storm.',
+    have: ['Three operators with a charge each', 'The wind: it blows for about twenty seconds, then the air is clear for about as long. The mission card counts it down'],
     watch: [
-      'Cameras on the west and south walls. They raise the guards if they see you',
-      'Three alarm boxes, one of them outside the east gate',
-      'Pairs of guards on the west, north and south sides, and a gun tower on the south-west corner',
+      'A lookout in the tower in front of the station. He sees you a long way off in clear air, and only a few steps away in the wind',
+      'Four cameras: two on the west wall, one on the south wall, and one in the lane where the drain comes out',
+      'Guards in the yard and pairs walking round the outside. Three alarm boxes, and whoever finds you runs for one',
     ],
     tips: [
-      'Move while the wind blows. When it drops, get down behind a rock and wait',
-      'The drain in the south-west comes up inside the walls',
-      'The breaker by the south wall switches off the cameras',
-      'Use a charge on the mortar pit in the south-east corner too, if you can. Then our helicopters can fly again',
+      'Wait for the wind, then run for the drain. If you don’t make it in one go, lie down behind the rock halfway',
+      'The drain comes out in a lane behind their buildings. Crouch, and they won’t look in there. Throw the breaker first: that switches off the cameras for good',
+      'Walk up the lane and put your charge on the near side of the radar. Then go straight back through the drain and lie down behind the rock before it blows',
+      'After the bang the real storm comes. Give it a few seconds, then go north in a wide curve, well away from the lookout',
+      'For the mortar: it’s round the corner at the other end of the lane. Take a second operator there first. Both charges go off together',
     ],
     quiet: true,
   },
@@ -271,7 +273,7 @@ export const BRIEFINGS: Record<MissionKey, BriefingText> = {
 
 // ------------------------------------------------------------------ the map
 
-export type MarkKind = 'you' | 'goal' | 'away' | 'alarm' | 'breaker' | 'tunnel' | 'camera' | 'gun' | 'fuel' | 'rock' | 'phone' | 'maybe' | 'force' | 'perch' | 'weak' | 'hide';
+export type MarkKind = 'you' | 'goal' | 'away' | 'alarm' | 'breaker' | 'tunnel' | 'camera' | 'gun' | 'fuel' | 'rock' | 'phone' | 'maybe' | 'force' | 'perch' | 'weak' | 'hide' | 'lookout';
 
 export interface Mark {
   kind: MarkKind;
@@ -279,9 +281,9 @@ export interface Mark {
   z: number;
 }
 
-/** A way they walk (or drive, or attack). */
+/** A way they walk (or drive, or attack), or a good one for you. */
 export interface Route {
-  kind: 'rounds' | 'road' | 'attack';
+  kind: 'rounds' | 'road' | 'attack' | 'way';
   points: { x: number; z: number }[];
 }
 
@@ -313,9 +315,10 @@ export const MARKS: Record<MarkKind, { letter: string; name: string }> = {
   perch: { letter: 'S', name: 'Good place to shoot from' },
   weak: { letter: '!', name: 'Your weakest spots' },
   hide: { letter: 'H', name: 'Good place to hide' },
+  lookout: { letter: 'E', name: 'Lookout' },
 };
 
-export const ROUTE_NAMES: Record<Route['kind'], string> = { rounds: 'Guards on their rounds', road: 'Their road', attack: 'Where they attack from' };
+export const ROUTE_NAMES: Record<Route['kind'], string> = { rounds: 'Guards on their rounds', road: 'Their road', attack: 'Where they attack from', way: 'A good way in and out' };
 
 const KINDS: Partial<Record<string, MarkKind>> = { alarm: 'alarm', breaker: 'breaker', hatch: 'tunnel', camera: 'camera', guntower: 'gun', mortar: 'gun', drums: 'fuel', charges: 'rock', junction: 'phone' };
 
@@ -340,7 +343,7 @@ const EXTRA: Record<MissionKey, { marks?: (Mark & { until?: number })[]; routes?
   hold: { routes: APPROACH },
   vigil: { routes: APPROACH },
   homecoming: {},
-  storm: { marks: [{ kind: 'away', x: 74, z: 26 }] },
+  storm: { marks: [{ kind: 'away', x: 74, z: 26 }, { kind: 'lookout', x: LOOKOUT.x + 1, z: LOOKOUT.z + 1 }], routes: WAY.map((points) => ({ kind: 'way' as const, points: [...points] })) },
   convoy: {
     routes: [
       { kind: 'road', points: [{ x: 108, z: 63 }, { x: 88, z: 62 }, { x: 78, z: 42 }, { x: 66, z: 39.5 }, { x: 52, z: 42 }, { x: 28, z: 56 }, { x: 12, z: 62 }] },
@@ -404,11 +407,13 @@ export function briefingMap(sim: Sim, key: MissionKey, difficulty: string, playe
   // (Before an attack on your castle: where it would come in.)
   const siege = (key === 'hold' || key === 'vigil') && stage === 0;
   if (!free) for (const p of m.places) add(siege ? 'weak' : 'perch', p.x, p.z);
-  const target = free ? null : m.status(sim).marker;
+  // (On the way to the radar the marker is on the drain and the breaker. The star belongs on what it's all about.)
+  const early = key === 'storm' && stage < 2;
+  const target = free || early ? null : m.status(sim).marker;
   if (siege && target) add('weak', target.x, target.z);
   if (target && !guessing && !siege && !(key === 'convoy' && stage === 0) && !marks.some((o) => (o.kind === 'away' || o.kind === 'perch') && Math.hypot(o.x - target.x, o.z - target.z) < 3)) {
     marks.push({ kind: key === 'homecoming' && stage === 2 ? 'away' : 'goal', x: target.x, z: target.z });
-  } else if (!target && (free || m.stage < 0)) for (const g of goals(sim, key)) add('goal', g.x, g.z);
+  } else if (!target && (free || early || m.stage < 0)) for (const g of goals(sim, key)) add('goal', g.x, g.z);
 
   // What you're after is marked as that, whatever else it is.
   const goal = marks.filter((o) => o.kind === 'goal');

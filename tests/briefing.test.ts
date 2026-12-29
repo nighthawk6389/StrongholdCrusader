@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BRIEFINGS, briefingMap, MARKS, type BriefingMap } from '../src/game/briefings';
 import type { Difficulty } from '../src/sim/ai';
 import { MISSION_KEYS, type MissionKey } from '../src/sim/missions';
+import { LOOKOUT, WAY } from '../src/sim/missions/storm';
 import { createScenario } from '../src/sim/scenario';
 import type { Sim } from '../src/sim/sim';
 import { UNIT_TYPES } from '../src/sim/unitTypes';
@@ -44,6 +45,17 @@ describe('briefings', () => {
     expect([count(blackout, 'alarm'), count(blackout, 'goal'), count(blackout, 'force')]).toEqual([2, 1, 1]);
     const storm = open('storm').map();
     expect([count(storm, 'alarm'), count(storm, 'camera'), count(storm, 'tunnel'), count(storm, 'breaker'), count(storm, 'away')]).toEqual([3, 4, 2, 1, 1]);
+    // The star is on what it's about, not on the first thing you walk to; the way there and back is drawn.
+    const early = open('storm', 'normal', 20);
+    for (const map of [storm, early.map()]) {
+      const radar = early.sim.structures.find((s) => s.kind === 'radar')!;
+      expect(map.marks.filter((o) => o.kind === 'goal').map((o) => [o.x, o.z])).toEqual([[radar.tx + 1.5, radar.tz + 1.5]]);
+      expect([count(map, 'lookout'), map.routes.filter((r) => r.kind === 'way').length]).toEqual([1, 3]);
+    }
+    const tower = early.sim.structures.find((s) => s.kind === 'tower' && s.tx === LOOKOUT.x && s.tz === LOOKOUT.z);
+    expect(tower).toBeDefined();
+    // Nothing stands in the way it shows.
+    for (const way of WAY) for (const p of way) expect(early.sim.map.walkable(Math.floor(p.x), Math.floor(p.z), 0, PLAYER), JSON.stringify(p)).toBe(true);
     const convoy = open('convoy').map();
     expect([count(convoy, 'rock'), convoy.routes.length]).toEqual([1, 2]);
     // Somewhere to shoot from first; the telephone box is known about, and becomes the objective once that's done.
