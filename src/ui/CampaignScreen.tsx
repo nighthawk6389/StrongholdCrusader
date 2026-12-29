@@ -22,7 +22,7 @@ import {
   type Picks,
 } from '../game/campaign';
 import { missionTitle, starCount } from '../game/missionProgress';
-import { CAMPAIGN_BLURB, CAMPAIGN_TITLE, scene } from '../game/story';
+import { CAMPAIGN_BLURB, CAMPAIGN_TITLE, foodLeft, scene } from '../game/story';
 import type { Difficulty } from '../sim/ai';
 import type { Castle } from '../sim/castle';
 import { MISSIONS, type KitKey } from '../sim/missions';
@@ -170,7 +170,7 @@ export function CampaignScreen({
           <div>
             <h1>{CAMPAIGN_TITLE}</h1>
             <span className="muted">
-              {DIFF[c.difficulty]} · {c.squad.length} in the squad
+              {foodLeft(c)}. {DIFF[c.difficulty]}, {c.squad.length} in the squad
             </span>
           </div>
           <ol className="campaign-days" aria-label="The days">

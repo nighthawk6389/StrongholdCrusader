@@ -10,7 +10,7 @@ import { UNIT_TYPES, UnitKind } from '../unitTypes';
 import type { Column } from './besiege';
 import { blackout } from './blackout';
 import { outfitFor, type CampaignOrders, type EdgeKey, type KitKey, type Night } from './orders';
-import { centre, ENEMY, PLAYER, type MissionInfo, type MissionKey, type MissionScript, type Point, type Spot } from './common';
+import { centre, ENEMY, PLAYER, RADIO, type MissionInfo, type MissionKey, type MissionScript, type Point, type Spot } from './common';
 import { convoy } from './convoy';
 import { eve, fort } from './fort';
 import { founding } from './founding';
@@ -156,7 +156,7 @@ export class Mission implements Controller {
   /** With their duty roster in hand: when they change shifts. */
   private shiftNote(sim: Sim): MissionStatus['note'] {
     const left = this.has('schedule') && !this.alarm ? sim.habits.untilShift : null;
-    if (left === null || (sim.tick - sim.habits.shiftSince) / 20 < 12) return left === null ? null : { text: 'They are changing shifts', good: true };
+    if (left === null || (sim.tick - sim.habits.shiftSince) / 20 < 12) return left === null ? null : { text: 'They’re changing shifts', good: true };
     return { text: `They change shifts in ${Math.ceil(left)} s`, good: left < 6 };
   }
 
@@ -260,7 +260,7 @@ export class Mission implements Controller {
   }
 
   say(sim: Sim, text: string): void {
-    sim.emit({ type: 'taunt', owner: PLAYER, name: 'Control', text });
+    sim.emit({ type: 'taunt', owner: PLAYER, name: RADIO, text });
   }
 
   /** How close anyone is to noticing those who are supposed to go unnoticed, and what they do when they have. */

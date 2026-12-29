@@ -3,7 +3,7 @@ import type { Sim } from '../sim';
 import { STRUCTURE_DEFS, type StructureKind } from '../structures';
 import { UnitKind } from '../unitTypes';
 import { launch, press, rejoin } from './besiege';
-import { attackers, crowd, fortPrize, lookRound, moveIn, muster, type Way } from './camp';
+import { attackers, crowd, fortPrize, lookRound, moveIn, muster, rockets, type Way } from './camp';
 import { centre, ENEMY, PLAYER, type MissionScript, type Point } from './common';
 import { CAMP, FORT, layFortroad } from './fortGround';
 import type { Mission } from './mission';
@@ -47,7 +47,7 @@ const THIEVES = { easy: 1, normal: 2, hard: 3 };
 function send(m: Mission, sim: Sim, way: Way, kinds: [number, number][], opts: { fort?: boolean; inside?: number } = {}): void {
   const more = crowd(sim) * (m.has('shortages') ? 0.75 : 1);
   const prize = opts.fort ? fortPrize(sim) : null;
-  const ids = muster(m, sim, way, kinds.map(([k, n]) => [k, n > 1 ? m.many(n * more) : n]));
+  const ids = muster(m, sim, way, [...kinds.map(([k, n]): [number, number] => [k, n > 1 ? m.many(n * more) : n]), ...rockets(m, sim)]);
   const inside = opts.inside ? muster(m, sim, way, [[Operator, opts.inside]]) : [];
   launch(m, sim, ids, { at: prize ?? undefined, inside });
 }
@@ -80,7 +80,7 @@ export const vigil: MissionScript = {
   info: {
     key: 'vigil',
     title: 'Nobody Sleeps',
-    brief: 'A whole night in your own castle. They come for the lights, then for a gate, then with heavy guns. Hold until it gets light.',
+    brief: 'The food trucks are standing in your castle, and tonight they come to burn them. First the lights, then a gate, then heavy guns. Hold until it gets light.',
     views: 'Command',
     bonus: ['Silence both guns within two and a half minutes', 'Let nobody open a gate of yours', 'Lose fewer than twenty soldiers'],
     seed: 4411,
@@ -116,7 +116,7 @@ export const vigil: MissionScript = {
     const hard = m.difficulty === 'hard';
     if (m.stage < 0) {
       m.begin(sim, 0, 'command', [], CAMP, [m.group('army'), m.group('fort')]);
-      m.say(sim, 'It will be dark in two minutes, and their radio has gone quiet. That is never good.');
+      m.say(sim, 'It’ll be dark in two minutes, and their radio has gone quiet. They’re on their way.');
     }
     if (m.stage === 0) {
       lookRound(m, sim, ['north', 'south'], fortPrize(sim));
@@ -128,7 +128,7 @@ export const vigil: MissionScript = {
         m.places = [];
         m.begin(sim, 1, 'command', [], CAMP);
         m.muster(sim, 'thieves', ENEMY, { x: 14, z: 132 }, 0, [[Operator, THIEVES[m.difficulty]]]);
-        m.say(sim, 'Dark. Anybody outside the lamps who is not one of ours has no business being there.');
+        m.say(sim, 'It’s dark. Watch your lights and your gates: that’s where they’ll start.');
       }
       return check(m, sim);
     }
@@ -146,7 +146,7 @@ export const vigil: MissionScript = {
       m.vars.fort = 1;
       if (m.difficulty !== 'easy' && fortPrize(sim)) {
         send(m, sim, 'east', [[Rifleman, 6], [Engineer, 2]], { fort: true });
-        m.say(sim, 'They are at the fort as well.');
+        m.say(sim, 'They’re at the fort as well.');
       }
     }
     if (m.stage === 1 && t > GUNS_AT) {
@@ -160,7 +160,7 @@ export const vigil: MissionScript = {
       }
       m.vars.guns = sim.tick;
       m.begin(sim, 2, 'command', [], CAMP);
-      m.say(sim, 'That was a howitzer. There are two of them, and they can do this all night. Somebody has to go out there.');
+      m.say(sim, 'That was a howitzer. There are two of them out there, and they can do this all night. Somebody has to go and stop them.');
     }
     if (!m.vars.second && t > SECOND_AT) {
       m.vars.second = 1;
@@ -194,8 +194,8 @@ export const vigil: MissionScript = {
       m,
       sim,
       (c, how) => {
-        if (how === 'gate') m.say(sim, 'A gate is open, and none of us opened it. They are coming in!');
-        else m.say(sim, c.at ? 'They are through the wall of the fort.' : 'They are through the wall of your camp.');
+        if (how === 'gate') m.say(sim, 'A gate is open, and none of us opened it. They’re coming in!');
+        else m.say(sim, c.at ? 'They’re through the wall of the fort.' : 'They’re through the wall of your camp.');
       },
       () => fortPrize(sim),
     );
@@ -205,7 +205,7 @@ export const vigil: MissionScript = {
     if (!done && left > 0) return;
     for (const k of [1, 2]) m.settle(k, true);
     m.settle(0, false);
-    sim.finish('victory', done ? 'There is nobody left out there. You held it through the night.' : 'It is getting light, and they are leaving. You held it through the night.');
+    sim.finish('victory', done ? 'There’s nobody left out there. You held it through the night.' : 'It’s getting light, and they’re leaving. You held it through the night.');
   },
 };
 

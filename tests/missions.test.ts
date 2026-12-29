@@ -262,6 +262,27 @@ describe('missions', () => {
       expect(seen.size).toBe(3);
     });
 
+    it('starts the team in the trees, a good way from the camp and from every guard', () => {
+      const seen = new Set<number>();
+      for (let luck = 0; luck < 12 && seen.size < 3; luck++) {
+        const { sim, m, run } = play('homecoming', 'hard', luck);
+        run(1);
+        if (seen.has(m.vars.site)) continue;
+        seen.add(m.vars.site);
+        const u = sim.units;
+        fly(sim, m, run);
+        const camp = m.sites[m.vars.site];
+        run(10);
+        expect(m.alarm).toBe(false);
+        for (const i of m.group('team')) {
+          expect(Math.hypot(u.x[i] - camp.x, u.z[i] - camp.z)).toBeGreaterThan(26);
+          for (const g of m.group('guards')) expect(Math.hypot(u.x[i] - u.x[g], u.z[i] - u.z[g])).toBeGreaterThan(17);
+          expect(sim.map.trees.filter((t) => t.wood > 0 && Math.hypot(t.x + 0.5 - u.x[i], t.z + 0.5 - u.z[i]) < 3).length).toBeGreaterThan(3);
+        }
+      }
+      expect(seen.size).toBe(3);
+    });
+
     it('sends a second drone if the first is lost, then the team goes in anyway', () => {
       const { sim, m, log, run } = play('homecoming');
       run(1);
@@ -286,7 +307,7 @@ describe('missions', () => {
       hands(sim, a, run);
       kill(sim, m.group('officer'));
       run(0.5);
-      expect(sim.result).toEqual({ result: 'defeat', reason: 'The officer was killed.' });
+      expect(sim.result).toEqual({ result: 'defeat', reason: 'Captain Vale was killed.' });
     });
   });
 
@@ -461,26 +482,70 @@ describe('missions', () => {
       expect(south).toBe(true);
     });
 
-    it('is hit, stops, and its command truck can be driven off', () => {
-      const { sim, m, run } = play('convoy');
+    const away = (sim: Sim, m: Mission): void => {
+      sim.enqueue({ type: 'stance', owner: PLAYER, ids: [...m.group('team')], holdFire: true });
+      m.group('team').forEach((i, k) => {
+        sim.units.x[i] = sim.units.px[i] = 30 + (k % 4);
+        sim.units.z[i] = sim.units.pz[i] = 10 + Math.floor(k / 4);
+      });
+    };
+
+    it('drives on under fire; a truck that is shot up badly stops for good, and its men get out', () => {
+      const { sim, m, log, run } = play('convoy');
+      const u = sim.units;
       run(1);
+      away(sim, m);
       sim.enqueue({ type: 'missionReady', owner: PLAYER });
       run(8);
-      const u = sim.units;
-      const cmd = m.vars.command;
-      const [car] = m.group('convoy');
-      sim.combat.damageUnit(car, 5, -1, true);
+      const trucks = m.group('convoy').filter((i) => u.kind[i] === UnitKind.Truck);
+      expect(trucks).toHaveLength(4);
+      // Hit, but not badly: nobody stops, nobody gets out.
+      for (const i of m.group('convoy')) sim.combat.damageUnit(i, 5, -1, true);
+      const before = trucks.map((i) => u.x[i]);
       run(4);
-      expect(m.group('escort').length).toBeGreaterThan(5);
-      expect(Math.hypot(u.vx[cmd], u.vz[cmd])).toBeLessThan(0.1);
+      trucks.forEach((i, k) => expect(before[k] - u.x[i]).toBeGreaterThan(4));
+      expect(m.group('escort')).toHaveLength(0);
+      // The first one, to a wreck that no longer drives.
+      const hurt = trucks.find((i) => i !== m.vars.command)!;
+      sim.combat.damageUnit(hurt, u.hp[hurt] * 0.8, -1, true);
+      run(3);
+      const [x, z] = [u.x[hurt], u.z[hurt]];
+      expect(m.group('escort').length).toBeGreaterThan(2);
+      const next = trucks.filter((i) => i !== hurt).map((i) => u.x[i]);
+      run(4);
+      expect(Math.hypot(u.x[hurt] - x, u.z[hurt] - z)).toBeLessThan(0.5);
+      trucks.filter((i) => i !== hurt).forEach((i, k) => expect(next[k] - u.x[i]).toBeGreaterThan(4));
+      expect(log.some((e) => e.type === 'taunt' && e.text.includes('not stopping'))).toBe(true);
+    });
+
+    it('its command truck can be had by standing next to it, once nobody guards it', () => {
+      const { sim, m, run } = play('convoy');
+      const u = sim.units;
+      run(1);
+      away(sim, m);
+      sim.enqueue({ type: 'missionReady', owner: PLAYER });
+      run(8);
+      const cmd = m.vars.command;
+      sim.combat.damageUnit(cmd, u.hp[cmd] * 0.5, -1, true);
+      run(4);
+      const [post] = m.spots;
+      expect(post.label).toBe('Command post');
+      expect(Math.hypot(post.x - u.x[cmd], post.z - u.z[cmd])).toBeLessThan(0.5);
+      // Nobody shoots it to pieces by accident any more.
+      expect(sim.combat.spared).toBe(cmd);
+      const [a] = m.group('team');
+      sim.units.hp[a] = 1e6;
+      const stand = (): void => {
+        u.x[a] = u.px[a] = u.x[cmd];
+        u.z[a] = u.pz[a] = u.z[cmd] + 1.2;
+      };
+      stand();
+      run(2.5);
+      expect(u.owner[cmd]).toBe(ENEMY);
       kill(sim, m.group('escort'));
       for (const i of [...m.group('convoy')]) if (u.kind[i] !== UnitKind.Truck) kill(sim, [i]);
-      const [a] = m.group('team');
-      u.x[a] = u.px[a] = u.x[cmd];
-      u.z[a] = u.pz[a] = u.z[cmd] + 1.2;
-      run(0.1);
-      expect(sim.offer(a)).toBe('Take the truck');
-      hands(sim, a, run);
+      stand();
+      run(2.5);
       expect(u.owner[cmd]).toBe(PLAYER);
       for (const i of [...m.group('convoy')]) if (i !== cmd) kill(sim, [i]);
       run(0.5);

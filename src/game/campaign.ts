@@ -78,12 +78,12 @@ const QUIET: readonly MissionKey[] = ['homecoming', 'storm', 'blackout', 'longsh
 
 /** What a day's bonus goals (by number) win you for the days after. */
 export const EDGE_INFO: Record<EdgeKey, { day: MissionKey; bonus: number; on: readonly MissionKey[]; name: string; text: string; at?: Partial<Record<MissionKey, string>> }> = {
-  early: { day: 'founding', bonus: 0, on: ['eve'], name: 'In place before dark', text: 'They set out as soon as it is dark: a minute and a half longer until first light.' },
+  early: { day: 'founding', bonus: 0, on: ['eve'], name: 'In place before dark', text: 'They can set out as soon as it’s dark: a minute and a half longer until first light.' },
   unseen: { day: 'founding', bonus: 1, on: ['eve'], name: 'Nobody saw them', text: 'In the fort they expect a night like any other: one guard fewer in the yard, and one fewer on the wall.' },
-  volunteers: { day: 'founding', bonus: 2, on: ['fort'], name: 'Volunteers', text: 'Nobody could touch your camp, and people talk. Four riflemen have turned up who would rather be on your side of the wall.' },
+  volunteers: { day: 'founding', bonus: 2, on: ['fort'], name: 'Volunteers', text: 'Nobody could touch your camp, and word gets around. Four riflemen have come to join you.' },
   dark: { day: 'eve', bonus: 0, on: ['fort'], name: 'Their lights are out', text: 'Their generator is broken until the first night is over: no floodlights, no searchlight.' },
   charge: { day: 'eve', bonus: 1, on: ['fort'], name: 'A charge in their gate', text: 'Blow the west gate open whenever you like, with the button on the mission card.' },
-  burnt: { day: 'eve', bonus: 2, on: ['fort'], name: 'Their stores are ashes', text: 'They start with next to nothing: fewer heavy weapons, no armored car, and a later first attack. But there is nothing left to capture either.' },
+  burnt: { day: 'eve', bonus: 2, on: ['fort'], name: 'Their stores are ashes', text: 'They start with next to nothing: fewer heavy weapons, no armored car, and a later first attack. But there’s nothing left for you to capture either.' },
   stores: {
     day: 'fort',
     bonus: 1,
@@ -97,16 +97,16 @@ export const EDGE_INFO: Record<EdgeKey, { day: MissionKey; bonus: number; on: re
     bonus: 0,
     on: ['vigil'],
     name: 'The road is shut to them',
-    text: 'Nothing on tracks gets past the fort. When they come for your castle again, they come without a tank.',
+    text: 'No tank gets past the fort. When they come for your castle again, they come without one.',
   },
   schedule: { day: 'convoy', bonus: 0, on: QUIET, name: 'Their duty roster', text: 'The rounds their patrols walk are on your briefing map and on the small map in the corner, even on Hard, and you can see when they change shifts.' },
   shortages: {
     day: 'convoy',
     bonus: 1,
     on: [...QUIET, 'vigil'],
-    name: 'They are short of men',
-    text: 'Their guards walk their rounds alone, no longer in pairs, and when they attack there are fewer of them.',
-    at: { vigil: 'A quarter of those who would have come for your castle are not there.' },
+    name: 'They’re short of men',
+    text: 'Their guards walk alone instead of in pairs, and when they attack there are fewer of them.',
+    at: { vigil: 'A quarter of the people who would have attacked your castle aren’t there.' },
   },
   captain: { day: 'homecoming', bonus: 1, on: [], name: 'Captain Vale is planning', text: 'You can take one more piece of gear every day.' },
   guns: {
@@ -116,8 +116,8 @@ export const EDGE_INFO: Record<EdgeKey, { day: MissionKey; bonus: number; on: re
     name: 'A howitzer of your own',
     text: 'Out of their two broken guns your engineers have made one that works. It comes along to the fortress.',
   },
-  skies: { day: 'storm', bonus: 1, on: ['turncoat'], name: 'The sky is clear', text: 'Your wounded are flown out and back on their feet at once, and on the last day the helicopters come early.' },
-  papers: { day: 'blackout', bonus: 0, on: ['longshot'], name: 'The driver took your money', text: 'There is no car waiting for the colonel.' },
+  skies: { day: 'storm', bonus: 1, on: ['turncoat'], name: 'The sky is clear', text: 'Your wounded are flown to a hospital and are fit again at once, and on the last day the helicopters come early.' },
+  papers: { day: 'blackout', bonus: 0, on: ['longshot'], name: 'The driver took your money', text: 'There’s no car waiting for Colonel Haldric.' },
   leaderless: { day: 'longshot', bonus: 0, on: ['turncoat'], name: 'Nobody gives them orders', text: 'On the last day they come at the fort twice, not three times.' },
 };
 

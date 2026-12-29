@@ -32,12 +32,14 @@ world (high quality only). `?scale=1` turns off the adaptive resolution. `?seed=
   you build an economy, wall in, man the walls, train a soldier, set rations and taxes, light up for the night and
   storm an enemy outpost. Each step completes when you do it (or skip it). A card shows the current step; on small
   phones it tucks away while a panel is open.
-- **Campaign, Nine Days East:** one story, with one squad of named soldiers and one castle. It opens in three
-  parts. First you build a camp from nothing (timber, food, steel, an arms factory, an armory, a barracks) while people
+- **Campaign, Nine Days East:** one story, with one squad of named soldiers and one castle. Port Merrin, a town on the
+  coast, has food for nine more days, and Colonel Haldric has closed the only road there. Major Quill follows with a
+  hundred and twenty trucks of it, and you open the road. It starts in three parts. First you build a camp from nothing (timber, food, steel, an arms factory, an armory, a barracks) while people
   from Old Sarge's fort come to see where the smoke is from, train two operators in it, and hide them in one of three
   places near the fort. That night they set out from there, break in and choose what to spoil (the generator, the west
   gate, the stores). The next day you lay siege to that same fort from the camp you built, with whatever they broke still
-  broken, every guard they took down missing, and more men on the walls if the alarm went off. From then on both are
+  broken, every guard they took down missing, and more men on the walls if the alarm went off. Old Sarge watches what you put by:
+  save up for a tank rush, and there are rockets, mines and tanks of his own at his gate. From then on both are
   yours, and they stay the way you leave them: your camp and the captured fort, every wall, hole, upgrade and sack of food in
   it, and whoever is still standing. The day after, they come to take the road back, wherever you are weakest. Some days
   later they come again at night, for your lights and your gate, with howitzers out in the dark. The missions in between
@@ -59,14 +61,15 @@ world (high quality only). `?scale=1` turns off the adaptive resolution. `?seed=
   Who is the colonel, and which camp holds the officer, is different every time you start.
   - **Blackout**: over the wall by rope at night, kill the power, then lead the assault through the dark.
   - **Hold for Relief**: dig in, man the gun tower while three attacks break on your wall, then go for their guns.
-  - **Homecoming**: find a captured officer by drone, break the lock on foot, and cover the way home from above.
+  - **Homecoming**: find the captured Captain Vale by drone, break the lock on foot, and cover the way home from above.
   - **The Long Shot**: three men dressed as one colonel. Find a roof to shoot from (three good ones, or any other with a
     view), creep round behind the camp to learn which man is real, take one shot while their own battery drowns it out, and
     get away before the search party finds you. The first mission on the same kind of ground as the big maps: a village,
     a river bed, crops, a bluff.
   - **Turncoat Guns**: free eight prisoners inside a fort, turn its gun towers round and hold it until morning.
   - **Eye of the Storm**: cross open desert by day between gusts of sand, blind the cameras, blow up a radar.
-  - **Dead Man's Road**: a convoy and two passes. Bring the rock down on one, mine the other.
+  - **Dead Man's Road**: a convoy that stops for nobody, and two passes. Bring the rock down on one, mine the other, and
+    shoot the trucks to a standstill before they're past you.
 - **Skirmish:** a 1v1 against an AI commander of your choice, on a map of your choice. Every commander runs a
   real economy, builds a walled fortress, mans the walls and attacks. Destroy their HQ or kill their Commander,
   and protect yours. Easy, Normal and Hard differ in reaction speed, attack timing and size, and a small

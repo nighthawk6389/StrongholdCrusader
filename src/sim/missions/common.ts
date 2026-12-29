@@ -14,6 +14,9 @@ export interface Point {
 }
 
 /** Somewhere people have to be, and how that is going. What counts and what's shown to the player are this one thing. */
+/** Who talks to you over the radio: the one who follows behind with the trucks. */
+export const RADIO = 'Major Quill';
+
 export interface Spot extends Point {
   /** How close is close enough. */
   r: number;

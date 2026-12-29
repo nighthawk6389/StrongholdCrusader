@@ -69,7 +69,7 @@ export function castleRows(c: Castle, fort = true): CastleRow[] {
   const [walls, towers, guns, gates] = [camp('wall'), camp('tower'), camp('guntower'), camp('gate')];
   const parts = [walls && count(walls, 'piece of wall', 'pieces of wall'), gates && count(gates, 'gate'), towers && count(towers, 'tower'), guns && count(guns, 'gun tower')].filter((t): t is string => !!t);
   const what = and(parts);
-  if (open.length === 4) rows.push({ key: 'camp', good: false, name: 'Your camp is open', text: parts.length ? `${what}, but nothing that goes round it. They can walk in from anywhere.` : 'There is no wall round it. They can walk in from anywhere.' });
+  if (open.length === 4) rows.push({ key: 'camp', good: false, name: 'Your camp is open', text: parts.length ? `${what}, but nothing that goes round it. They can walk in from anywhere.` : 'There’s no wall round it. They can walk in from anywhere.' });
   else if (open.length) rows.push({ key: 'camp', good: false, name: `Your camp is open in the ${and(open)}`, text: `${what}. They can simply walk in from there.` });
   else rows.push({ key: 'camp', good: true, name: 'Your camp is walled all round', text: `${what}, all where you put them.` });
 
@@ -88,7 +88,7 @@ export function castleRows(c: Castle, fort = true): CastleRow[] {
   const cars = c.troops.reduce((n, [k, m]) => n + (UNIT_TYPES[k].vehicle ? m : 0), 0);
   const who = [men && count(men, 'soldier'), cars && count(cars, 'vehicle')].filter((t): t is string => !!t);
   if (who.length) rows.push({ key: 'men', good: true, name: 'Who stayed', text: `${and(who)} besides your squad, and ${count(c.people, 'civilian')}.` });
-  else rows.push({ key: 'men', good: false, name: fort ? 'Nobody else came through it' : 'Nobody else to hold it', text: fort ? 'Your squad, and the handful the column can spare for the fort.' : 'Your squad, and whoever comes with the trucks.' });
+  else rows.push({ key: 'men', good: false, name: fort ? 'Nobody else came through it' : 'Nobody else to hold it', text: fort ? 'Your squad, and the few people Major Quill can spare for the fort.' : 'Your squad, and whoever comes with the trucks.' });
   return rows;
 }
 

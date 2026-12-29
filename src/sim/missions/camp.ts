@@ -1,7 +1,7 @@
-import { placeCore, rebuildCastle, stockUp } from '../castle';
+import { placeCore, rebuildCastle, stockUp, type Castle } from '../castle';
 import type { Sim } from '../sim';
 import { campPosts, manPosts } from '../stations';
-import { Res, STRUCTURE_DEFS, type Structure, type StructureKind } from '../structures';
+import { PRICES, Res, STRUCTURE_DEFS, type Structure, type StructureKind } from '../structures';
 import { UnitKind, UNIT_TYPES } from '../unitTypes';
 import { weakness, type Weakness } from './besiege';
 import { centre, ENEMY, PLAYER, Site, type Point } from './common';
@@ -111,11 +111,53 @@ export function fortPrize(sim: Sim): Structure | null {
   return null;
 }
 
-/** Enough of the camp's own to go by: more of them come for a big army than for a small one (not for good walls: those are yours to enjoy). */
+/** Money, and everything soldiers and vehicles are made of, in funds. */
+export const savings = (funds: number, stock: ArrayLike<number>): number =>
+  [Res.Steel, Res.Fuel, Res.Rifle, Res.MG, Res.Scoped, Res.Charges, Res.NVKit, Res.Launcher].reduce((n, r) => n + (stock[r] ?? 0) * PRICES[r], funds);
+
+/** What your stores would make in soldiers and tanks before the day is an hour old, in funds: money, steel, fuel, weapons and vehicles. */
+export function means(sim: Sim): number {
+  const p = sim.economy.player(PLAYER);
+  const u = sim.units;
+  let n = savings(p.funds, p.stock);
+  for (let i = 0; i < u.count; i++) {
+    const t = UNIT_TYPES[u.kind[i]];
+    if (u.alive[i] && u.owner[i] === PLAYER && t.vehicle && !t.fly) n += t.funds + t.steel * PRICES[Res.Steel] + t.fuel * PRICES[Res.Fuel];
+  }
+  return n;
+}
+
+/** The same for a castle that's put away for the night. */
+export function castleMeans(c: Castle): number {
+  return c.troops.reduce((n, [kind, count]) => {
+    const t = UNIT_TYPES[kind];
+    return n + (t?.vehicle && !t.fly ? count * (t.funds + t.steel * PRICES[Res.Steel] + t.fuel * PRICES[Res.Fuel]) : 0);
+  }, savings(c.funds, c.stock));
+}
+
+/** Rocket soldiers for an attack: they bring one for every two tanks they know of. (The first time, somebody says so.) */
+export function rockets(m: Mission, sim: Sim): [number, number][] {
+  const u = sim.units;
+  let tanks = 0;
+  for (let i = 0; i < u.count; i++) {
+    const t = UNIT_TYPES[u.kind[i]];
+    if (u.alive[i] && u.owner[i] === PLAYER && t.vehicle && t.armed && !t.fly) tanks++;
+  }
+  const n = Math.min({ easy: 1, normal: 3, hard: 4 }[m.difficulty], Math.ceil(tanks / 2));
+  if (n && !m.vars.rockets) {
+    m.vars.rockets = 1;
+    m.say(sim, 'They know about your tanks, and this group has brought rockets. Keep the tanks behind your infantry.');
+  }
+  return n ? [[UnitKind.AT, n]] : [];
+}
+
+/** Enough of the camp's own to go by: more of them come for a big army, or for full stores, than for a small one (not for good walls: those are yours to enjoy). */
 export function crowd(sim: Sim): number {
   const u = sim.units;
   let n = 0;
   for (let i = 0; i < u.count; i++) if (u.alive[i] && u.owner[i] === PLAYER && UNIT_TYPES[u.kind[i]].armed) n += UNIT_TYPES[u.kind[i]].vehicle ? 3 : 1;
+  const p = sim.economy.player(PLAYER);
+  n += Math.max(0, savings(p.funds, p.stock) - 900) / 90;
   return Math.min(1.8, Math.max(0.85, 0.4 + n / 45));
 }
 

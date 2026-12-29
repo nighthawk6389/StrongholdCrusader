@@ -15,9 +15,9 @@ const HOLD_SEC = 170;
 const HOLD_SEC_SOON = 130;
 /** When each attack sets off, and what's in it. */
 const WAVES: { at: number; kinds: [number, number][]; say: string }[] = [
-  { at: 14, kinds: [[UnitKind.Rifleman, 9], [UnitKind.Gunner, 1]], say: 'Infantry from the west. You have the guns: use them.' },
-  { at: 62, kinds: [[UnitKind.Rifleman, 8], [UnitKind.Engineer, 3], [UnitKind.ArmoredCar, 1]], say: 'Second lot, with engineers. Do not let them reach the wall.' },
-  { at: 112, kinds: [[UnitKind.Rifleman, 9], [UnitKind.Gunner, 2], [UnitKind.Engineer, 2], [UnitKind.ArmoredCar, 2]], say: 'Everything they have left is coming.' },
+  { at: 14, kinds: [[UnitKind.Rifleman, 9], [UnitKind.Gunner, 1]], say: 'Infantry from the west. You have their guns now, so use them.' },
+  { at: 62, kinds: [[UnitKind.Rifleman, 8], [UnitKind.Engineer, 3], [UnitKind.ArmoredCar, 1]], say: 'Here comes the second group, with engineers. Don’t let them reach the wall.' },
+  { at: 112, kinds: [[UnitKind.Rifleman, 9], [UnitKind.Gunner, 2], [UnitKind.Engineer, 2], [UnitKind.ArmoredCar, 2]], say: 'That’s everybody they have left, all at once.' },
 ];
 
 /** Eight people: those lost on earlier days of a campaign first, then others. */
@@ -32,7 +32,7 @@ export const turncoat: MissionScript = {
   info: {
     key: 'turncoat',
     title: 'Turncoat Guns',
-    brief: 'Eight of ours are locked up in an enemy fort. Get in, let them out, turn the fort’s own guns round, and hold it until morning.',
+    brief: 'The last fort before the town, with eight of ours locked up in it. Get in, let them out, turn the fort’s own guns round, and hold it until morning.',
     views: 'On foot, gun tower, command',
     bonus: ['Open the cage before the alarm goes up', 'Take all three of their guns', 'Six of the eight prisoners live'],
     seed: 2718,
@@ -40,7 +40,7 @@ export const turncoat: MissionScript = {
   stages: [
     {
       title: 'Open the cage',
-      text: 'The cage is in the north-east corner of the fort. There is a drain under the south wall, a breaker outside the north wall, and two alarm boxes inside.',
+      text: 'The cage is in the north-east corner of the fort. There’s a drain under the south wall, a breaker outside the north wall, and two alarm boxes inside.',
     },
     {
       title: 'Turn the guns round',
@@ -128,7 +128,7 @@ export const turncoat: MissionScript = {
       m.goal = [cell.id, ...sim.structures.filter((s) => s.owner === ENEMY && (s.kind === 'guntower' || s.kind === 'mortar')).map((s) => s.id)];
       m.marker = centre(cell);
       m.begin(sim, 0, 'foot', ops, base);
-      m.say(sim, 'Eight prisoners in the cage, north-east corner. They will fight if you let them out.');
+      m.say(sim, 'There are eight of ours in a cage in the north-east corner. Let them out, and they’ll fight with you.');
     }
     const [cage, ...guns] = m.goal;
     const left = guns.map((id) => sim.structureById(id)).filter((s) => !!s);
@@ -149,7 +149,7 @@ export const turncoat: MissionScript = {
         if (lead !== undefined) sim.enqueue({ type: 'follow', owner: PLAYER, ids: men, leader: lead });
         sim.emit({ type: 'device', what: 'freed', kind: 'cell', id: cage, owner: PLAYER, x: at.x, z: at.z });
         m.begin(sim, 1, 'command', [], base, [ops, men]);
-        m.say(sim, found ? 'They are out, and there are faces you know among them. Now for the guns.' : 'They are out, and they have found some rifles. Now for the guns.');
+        m.say(sim, found ? 'They’re out, and there are faces you know among them. Now for the guns.' : 'They’re out, and they’ve found some rifles. Now for the guns.');
       } else if (ops.length === 0) sim.finish('defeat', 'Nobody reached the prisoners.');
     } else if (m.stage === 1) {
       const need = Math.min(2, left.length);
@@ -169,7 +169,7 @@ export const turncoat: MissionScript = {
         const friends = m.waiting.length ? m.muster(sim, 'friends', PLAYER, { x: foe.x + 1, z: foe.z + 5 }, WEST, m.waiting.map((v): [number, number] => [v.kind, 1])) : [];
         m.begin(sim, 2, 'command', [...ops, ...men, ...friends], foe, friends.length ? [ops, men, friends] : [ops, men]);
         m.vars.sent = 0;
-        m.say(sim, friends.length ? 'The fort is yours, and the rest of your people are over the wall. They want it back. Helicopters at first light.' : 'The fort is yours. They want it back. Helicopters at first light.');
+        m.say(sim, friends.length ? 'The guns are yours, and the rest of your squad is over the wall. Now they want their fort back. Hold on until the helicopters come.' : 'The guns are yours. Now they want their fort back. Hold on until the helicopters come.');
       }
     } else {
       m.timer = Math.max(0, (m.has('skies') ? HOLD_SEC_SOON : HOLD_SEC) - m.seconds(sim));

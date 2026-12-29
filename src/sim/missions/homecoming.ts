@@ -9,6 +9,8 @@ import type { Mission } from './mission';
 const base = { x: 24, z: 64 };
 const foe = { x: 96, z: 64 };
 const CAMPS = [{ x: 74, z: 30 }, foe, { x: 74, z: 98 }];
+/** For each of them, the trees the team waits in: well out of sight of anybody, on the side facing home. */
+const TREES = [{ x: 45, z: 26, r: 4.5 }, { x: 67, z: 56, r: 4.5 }, { x: 45, z: 88, r: 4.5 }]; // prettier-ignore
 const EAST = Math.PI / 2;
 const WEST = -Math.PI / 2;
 
@@ -35,19 +37,22 @@ export const homecoming: MissionScript = {
   info: {
     key: 'homecoming',
     title: 'Homecoming',
-    brief: 'Find a captured officer from the air, break them out on foot, and cover the way home from above.',
+    brief: 'Captain Vale has been caught. Find the camp from the air, break the captain out on foot, and cover the way home from above.',
     views: 'Drone, on foot, command',
-    bonus: ['Find the camp with the first drone', 'Reach the officer before the alarm goes up', 'Everyone comes home'],
+    bonus: ['Find the camp with the first drone', 'Reach the captain before the alarm goes up', 'Everyone comes home'],
     seed: 7340,
   },
   stages: [
-    { title: 'Find the officer', text: 'Fly the drone over the three camps. They hold the officer in one of them.' },
-    { title: 'Break them out', text: 'Get to the cage and break the lock. The camp has an alarm box and a breaker for the lights: both can be dealt with quietly.' },
-    { title: 'Get them home', text: 'Bring the officer back to the drone bay in the west. The team is group 1, the covering force is group 2.' },
+    { title: 'Find Captain Vale', text: 'Fly the drone over the three camps. The captain is being held in one of them.' },
+    { title: 'Break the captain out', text: 'Your team is waiting in the trees, well away from the camp. Get to the cage unseen and break the lock. The camp has an alarm box and a breaker for the lights: both can be dealt with quietly.' },
+    { title: 'Get the captain home', text: 'Bring Captain Vale back to the drone bay in the west. The team is group 1, the covering force is group 2.' },
   ],
   base,
   foe,
-  map: (seed) => ({ ...MAPS.basin.spec(seed, [base, ...CAMPS]), mirror: false }),
+  map: (seed) => {
+    const spec = MAPS.basin.spec(seed, [base, ...CAMPS]);
+    return { ...spec, groves: [...(spec.groves ?? []), ...TREES], mirror: false };
+  },
   sneaking: { 1: 'team' },
 
   setUp(m, sim) {
@@ -92,7 +97,7 @@ export const homecoming: MissionScript = {
       launch(m, sim, bay);
       point(m, sim, m.group('drone')[0]);
       m.begin(sim, 0, 'drone', m.group('drone'), centre(bay));
-      m.say(sim, 'Three camps, one officer. Fly over and look for the cage with the guards outside.');
+      m.say(sim, 'Three camps, and Captain Vale is in one of them. Fly over and look for a cage with guards around it.');
     }
     if (m.stage === 0) {
       const drones = m.group('drone');
@@ -103,7 +108,7 @@ export const homecoming: MissionScript = {
       m.sites.forEach((s, k) => {
         if (k === m.vars.site || m.goal.includes(k) || !over(s)) return;
         m.goal.push(k);
-        m.say(sim, 'Two men and a fire. Nobody is being held there. Try the next one.');
+        m.say(sim, 'Two men and a fire. The captain isn’t there. Try the next one.');
       });
       if (found) m.settle(0, !m.vars.lost);
       if (!found && drones.length === 0) {
@@ -113,20 +118,19 @@ export const homecoming: MissionScript = {
           m.vars.lost = 1;
           launch(m, sim, bay);
           m.begin(sim, 0, 'drone', m.group('drone'), centre(bay));
-          m.say(sim, 'Drone down. That was the good one. Second drone is up.');
+          m.say(sim, 'They shot down the drone. The second one is up, and it’s the last we have.');
         } else {
           found = true;
-          m.say(sim, 'Both drones are gone, but we heard them on the radio. We know which camp.');
+          m.say(sim, 'Both drones are gone, but we heard them talking about it on the radio. We know which camp it is. Your team is in the trees to the west of it.');
         }
       }
       if (found) {
         const cell = sim.structures.find((s) => s.owner === ENEMY && s.kind === 'cell');
         m.marker = cell ? centre(cell) : { ...camp };
-        // The team has crept up to within reach of the camp, on the side facing home.
-        const at = { x: camp.x - 19, z: camp.z };
-        const team = m.muster(sim, 'team', PLAYER, at, EAST, [[UnitKind.Operator, 4]]);
+        const at = TREES[m.vars.site];
+        const team = m.muster(sim, 'team', PLAYER, at, Math.atan2(camp.x - at.x, camp.z - at.z), [[UnitKind.Operator, 4]]);
         m.begin(sim, 1, 'foot', team, at);
-        if (m.bonus[0] !== 'lost') m.say(sim, 'That is them. Four operators are outside the camp. Go and get them.');
+        if (m.bonus[0] !== 'lost') m.say(sim, 'There’s the cage. Four operators are in the trees to the west, well out of sight. Take your time, and don’t let anybody see you.');
       }
     } else if (m.stage === 1) {
       if (m.alarm) m.settle(1, false);
@@ -146,7 +150,7 @@ export const homecoming: MissionScript = {
         m.marker = { ...base };
         const party = [...team, officer];
         m.begin(sim, 2, 'command', party, { x: u.x[near], z: u.z[near] }, [party, cover]);
-        m.say(sim, 'You have the officer. The other camps are awake and coming. Get everyone west.');
+        m.say(sim, 'You have the captain! The other two camps have heard, and they’re coming. Get everybody home, to the west.');
         // The hunt: a party from each of the other camps.
         sim.enqueue({ type: 'stance', owner: ENEMY, ids: [...m.group('idle')], holdFire: false });
         m.sites.forEach((s, k) => {
@@ -156,15 +160,15 @@ export const homecoming: MissionScript = {
             [UnitKind.Gunner, 1],
           ]);
         });
-      } else if (team.length === 0) sim.finish('defeat', 'The team never reached the officer.');
+      } else if (team.length === 0) sim.finish('defeat', 'The team never reached Captain Vale.');
     } else {
       const [officer] = m.group('officer');
-      const home = m.check(sim, base, 4, m.group('officer'), 1, 'Home', 'Bring the officer here');
+      const home = m.check(sim, base, 4, m.group('officer'), 1, 'Home', 'Bring the captain here');
       m.spots = [home];
-      if (officer === undefined) sim.finish('defeat', 'The officer was killed.');
+      if (officer === undefined) sim.finish('defeat', 'Captain Vale was killed.');
       else if (home.done) {
         m.settle(2, m.losses === 0);
-        sim.finish('victory', 'The officer is home.');
+        sim.finish('victory', 'Captain Vale is home.');
       } else if ((sim.tick - m.since) % (5 * TICK_RATE) === 0) {
         for (const g of ['guards', 'hunters', 'idle']) m.sendAt(sim, g, u.x[officer], u.z[officer]);
       }

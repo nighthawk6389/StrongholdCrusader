@@ -733,6 +733,21 @@ docs/
     much per frame as High; not yet measured on a real graphics card. Still open: nights are brighter to look at than
     guards find them, and roofs and rocks are plain from above at sunset.
 
+27. **After the user played it** (spots, siege, convoy, Homecoming, story). *Places to be:* whatever a mission wants people
+    to stand in is a `Spot` (`common.ts`, `Mission.check`), and the same object draws the ring, sign and ticks
+    (`render/spots.ts`) and decides whether it counts. *Quick bang:* in `eve` the stores go up as soon as both are back.
+    *Siege:* the trucks only top up what you kept (`TRUCKS`), and `readiness()` in `fort.ts` turns what you've saved
+    (`means`: money, steel, fuel, weapons, vehicles) into rocket soldiers, riflemen, mines and up to three tanks. They are
+    `AiCommander.homeGuard`: they defend the fort and never join an attack. Before, an all-in rush from a rich camp won 18
+    of 18 played by script; now 1 of 18, and a modest camp meets the same fort as ever. In `hold` and `vigil` attacks
+    bring rockets for your tanks (`rockets`), and savings count towards the size of the crowd. *Convoy:* trucks never halt
+    when hit; each breaks down for good at 40% (the command truck at 65%, and then it's `Combat.spared`), its men get out,
+    and the nearest armor stays with it. Standing next to the command truck with nobody guarding it is enough to take it.
+    By script on Normal, any ambush beside the road usually wins and an empty road always loses; Hard takes real
+    preparation. *Homecoming:* the team starts in groves of its own (`TREES`), about 30 tiles from the camp. *Story:* the
+    header of `src/game/story.ts` holds what every text leans on (Port Merrin, Major Quill, Colonel Haldric, Old Sarge,
+    Captain Vale, the food running out); briefings, radio lines and rewards were rewritten to match.
+
 ---
 
 ## 9. Open questions

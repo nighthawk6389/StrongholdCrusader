@@ -12,7 +12,7 @@ export const blackout: MissionScript = {
   info: {
     key: 'blackout',
     title: 'Blackout',
-    brief: 'Slip over the wall with two operators, kill the power, then lead the assault through the dark.',
+    brief: 'Colonel Haldric’s fortress, lit up like a stadium. Slip over the wall with two operators, kill the power, then lead the assault through the dark.',
     views: 'On foot, then command',
     bonus: ['Cut the power before the alarm goes up', 'Both operators come home', 'Lose fewer than eight soldiers'],
     seed: 5150,
@@ -25,7 +25,7 @@ export const blackout: MissionScript = {
     {
       title: 'Take the fortress',
       mark: 'Their HQ',
-      text: 'The assault force is yours. Blow the wall where it is weakest, then destroy the HQ or kill their Commander.',
+      text: 'The assault force is yours. Blow the wall where it’s weakest, then destroy the HQ or kill their Commander.',
     },
   ],
   base,
@@ -75,7 +75,7 @@ export const blackout: MissionScript = {
       m.goal = [gen.id];
       m.marker = centre(gen);
       m.begin(sim, 0, 'foot', ops, base);
-      m.say(sim, 'Two operators in place. The generator is in the north-east corner. Lights out on your word.');
+      m.say(sim, 'Your two operators are in place. The generator is in the north-east corner, just inside the wall. Everybody else is waiting for it to get dark.');
     }
     if (m.stage === 0) {
       if (m.alarm) m.settle(0, false);
@@ -88,8 +88,8 @@ export const blackout: MissionScript = {
       if (out || ops.length === 0) {
         if (!out) {
           m.settle(0, false);
-          m.say(sim, 'We have lost the operators. The assault goes in with the lights on.');
-        } else m.say(sim, 'Lights out. The assault force is moving up: they are yours.');
+          m.say(sim, 'We’ve lost the operators. The attack has to go in with the lights on.');
+        } else m.say(sim, 'The lights are out! The assault force is moving up, and it’s yours to command.');
         if (ops.length < 2) m.settle(1, false);
         const at = { x: foe.x - 30, z: foe.z + 4 };
         const force = m.muster(sim, 'force', PLAYER, at, Math.PI / 2, [
@@ -108,7 +108,7 @@ export const blackout: MissionScript = {
       // Anything goes: an operator who gets their Commander ends it on the spot.
     } else if (!m.vars.relief && m.seconds(sim) > 300) {
       m.vars.relief = 1;
-      m.say(sim, 'Enemy relief column from the east. Finish it.');
+      m.say(sim, 'Help is coming for them from the east. Finish this before it gets here.');
       const ids = m.muster(sim, 'relief', ENEMY, { x: foe.x + 22, z: foe.z }, WEST, [
         [UnitKind.Rifleman, m.many(6)],
         [UnitKind.ArmoredCar, 1],

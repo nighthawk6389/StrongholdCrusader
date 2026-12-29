@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { missionOf, newCampaign, ordersFor, DAYS, settleDay, type Campaign, type DayKey, type Outcome } from '../src/game/campaign';
+import { missionOf, newCampaign, ordersFor, DAYS, settleDay, suggest, type Campaign, type DayKey, type Outcome } from '../src/game/campaign';
 import { castlePlans, castleRows } from '../src/game/castleReport';
+import { scene } from '../src/game/story';
 import { readCastle, rebuildCastle, recordCastle, restCastle, type Castle } from '../src/sim/castle';
 import { CAMP, FORT, RING } from '../src/sim/missions/fortGround';
 import { loadSim, saveSim } from '../src/sim/save';
@@ -172,4 +173,71 @@ describe('a castle that lasts', () => {
     }
     expect(tanks).toEqual([false, true]);
   }, 20000);
+
+  describe('how much you put by for the siege', () => {
+    const ids = (sim: Sim, owner: number, kind?: number): number[] => Array.from({ length: sim.units.count }, (_, i) => i).filter((i) => sim.units.alive[i] && sim.units.owner[i] === owner && (kind === undefined || sim.units.kind[i] === kind));
+    const camp = (() => {
+      const sim = start(at('founding'));
+      run(sim, 1);
+      return recordCastle(sim, PLAYER, sim.mission!.sent, true);
+    })();
+    const day = (over: Partial<Castle>, c: Partial<Campaign> = {}): Campaign => {
+      const d = at('fort', { castle: { ...camp, ...over }, ...c });
+      // (Without the crate of supplies you can pick as gear.)
+      return { ...d, picks: { ...suggest(d), kit: [] } };
+    };
+    const stock = (steel: number, fuel: number): number[] => camp.stock.map((n, r) => (r === Res.Steel ? steel : r === Res.Fuel ? fuel : n));
+    const modest = day({ funds: 300, stock: stock(20, 0) });
+    const rich = day({ funds: 3500, stock: stock(120, 80) });
+
+    it('a modest camp gets something from the trucks and finds the fort as it was; a rich one gets nothing and finds rockets, mines and tanks', () => {
+      const [a, b] = [start(modest), start(rich)];
+      expect(a.economy.player(PLAYER).funds).toBeGreaterThan(300);
+      expect(b.economy.player(PLAYER).funds).toBe(3500);
+      expect(b.economy.player(PLAYER).stock[Res.Steel]).toBe(120);
+      expect(ids(a, ENEMY, UnitKind.Tank)).toHaveLength(0);
+      expect(ids(b, ENEMY, UnitKind.Tank)).toHaveLength(3);
+      expect(ids(b, ENEMY, UnitKind.AT).length).toBeGreaterThan(ids(a, ENEMY, UnitKind.AT).length + 5);
+      const mines = (sim: Sim): number => sim.structures.filter((s) => s.owner === ENEMY && s.kind === 'mines').length;
+      expect(mines(b)).toBeGreaterThan(mines(a));
+      run(a, 1);
+      run(b, 1);
+      expect(a.mission!.clue).not.toContain('tanks');
+      expect(b.mission!.clue).toContain('tanks in front of the west gate');
+      // Whoever burned his stores burned half of that as well.
+      expect(ids(start({ ...rich, edge: ['burnt'] }), ENEMY, UnitKind.AT).length).toBeLessThan(ids(b, ENEMY, UnitKind.AT).length - 2);
+    });
+
+    it('the captain has seen it too', () => {
+      const told = (c: Campaign): boolean => scene(c).lines.some((l) => l.who === 'Captain Vale' && l.text.includes('tanks'));
+      expect(told(rich)).toBe(true);
+      expect(told(modest)).toBe(false);
+    });
+
+    it('what he got for it stays at home: it never comes for your camp', () => {
+      const sim = start(rich);
+      run(sim, 1);
+      const tanks = ids(sim, ENEMY, UnitKind.Tank);
+      let out = 0;
+      for (let k = 0; k < 40 && !sim.result; k++) {
+        run(sim, 10);
+        for (const i of sim.units.alive[tanks[0]] ? tanks : []) out = Math.max(out, Math.hypot(sim.units.x[i] - FORT.x, sim.units.z[i] - FORT.z));
+      }
+      expect(out).toBeGreaterThan(0);
+      expect(out).toBeLessThan(45);
+    }, 15000);
+
+    it('the day after, they bring rockets for your tanks', () => {
+      const rockets = [[], [[UnitKind.Tank, 4]]].map((more) => {
+        const sim = start(at('hold', { castle: { ...castle, troops: [...castle.troops, ...(more as [number, number][])] } }));
+        const seen = new Set<number>();
+        for (let k = 0; k < 22 && !sim.result; k++) {
+          run(sim, 10);
+          for (const i of ids(sim, ENEMY, UnitKind.AT)) seen.add(i);
+        }
+        return seen.size;
+      });
+      expect(rockets[1]).toBeGreaterThan(rockets[0]);
+    }, 15000);
+  });
 });

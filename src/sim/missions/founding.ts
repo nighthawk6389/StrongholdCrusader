@@ -87,29 +87,29 @@ function waiting(sim: Sim, have: number): string {
   const one = have === 1 ? 'One is ready. ' : '';
   if (!p.stock[Res.NVKit]) return `${one}${p.stock[Res.Steel] < 3 ? 'The factory is waiting for steel: three for each kit.' : 'The factory is working on a kit.'}`;
   const why = sim.economy.recruitBlocker(PLAYER, Operator);
-  return why ? `${one}There is a kit in the armory, but: ${why.toLowerCase()}.` : `${one}There is a kit in the armory. Open the barracks and train an operator.`;
+  return why ? `${one}There’s a kit in the armory, but: ${why.toLowerCase()}.` : `${one}There’s a kit in the armory. Open the barracks and train an operator.`;
 }
 
 export const founding: MissionScript = {
   info: {
     key: 'founding',
     title: 'Breaking Ground',
-    brief: 'An empty piece of desert down the road from the fort. Build a camp, train two operators in it, and get them to a hiding place before the night is too far gone.',
+    brief: 'An empty piece of desert down the road from the first fort. Build a camp, train two operators in it, and hide them near the fort before the night is too far gone.',
     views: 'Command',
     bonus: ['Have two operators in place before dark', 'Let nobody see them on the way', 'Lose no building to the people from the fort'],
     seed: 4411,
     chapter: true,
   },
   stages: [
-    { title: 'Build a camp', text: 'You need timber, food and steel, then an arms factory, an armory and a barracks. They will come and look before long, so put a wall round it too.' },
+    { title: 'Build a camp', text: 'You need timber, food and steel, then an arms factory, an armory and a barracks. They’ll come and look before long, so put a wall round it too.' },
     { title: 'Train two operators', text: 'Each takes a night-ops kit, some money and somebody who has nothing else to do.' },
     {
       title: 'Get them into place',
       text: 'Tonight they go in from where they hide: the river bed is nearest to the stores, the ruined house to the west gate, the farm to the generator. On the way anybody can see them. Lying still in one of those places, nobody will.',
     },
     {
-      title: 'Until it is dark',
-      text: 'Your operators stay where they are. Look after the camp: it is the one you fight from tomorrow, and everything you build now will still be there.',
+      title: 'Until it’s dark',
+      text: 'Your operators stay where they are. Look after the camp: it’s the one you fight from tomorrow, and everything you build now will still be there.',
     },
   ],
   base: CAMP,
@@ -182,16 +182,16 @@ export const founding: MissionScript = {
 
     if (m.stage < 0) {
       m.begin(sim, 0, 'command', [], CAMP, [m.group('army')]);
-      m.say(sim, 'This is the place. There is wood to the north, water to the south and scrap everywhere. Make it look like home, and keep the noise down.');
+      m.say(sim, 'This is the place. There’s wood to the north, water to the south and scrap everywhere. Start with timber and food, and get a wall up before they come to look.');
     }
     const next = missing(sim);
     if (m.stage === 0 && (!next || ops.length)) {
       m.begin(sim, 1, 'command', [], CAMP);
-      m.say(sim, 'That is everything you need. Now two people who are good at being quiet.');
+      m.say(sim, 'That’s everything you need. Now train two operators in the barracks.');
     }
     if (m.stage === 1 && ops.length >= PAIR) {
       m.begin(sim, 2, 'command', ops, { x: u.x[ops[0]], z: u.z[ops[0]] }, [m.group('army'), ops]);
-      m.say(sim, 'They are ready. Keep them off the road, and pick a spot that suits what you want to do tonight. They are group 2.');
+      m.say(sim, 'Your two operators are ready. They’re group 2. Keep them off the road, and pick the hiding place that suits what you want to break tonight.');
     }
     m.timer = Math.max(0, limit - t);
     if (m.stage === 0) m.clue = next ?? '';
@@ -216,9 +216,9 @@ export const founding: MissionScript = {
       [m.marker, m.places] = k >= 0 ? [SPOTS[k], m.stage === 3 ? [] : SPOTS.filter((_, j) => j !== k)] : [by[0], by.slice(1)];
       m.spots = m.stage === 3 && k >= 0 ? [near[k]] : near;
       const left = dusk - t;
-      m.clue = ops.length < PAIR ? `You need two of them, and ${ops.length ? 'one is' : 'both are'} gone. ${next ?? waiting(sim, ops.length)}` : k < 0 && m.stage === 3 ? 'They have left their hiding place. Two of them have to be there when the day ends.' : '';
+      m.clue = ops.length < PAIR ? `You need two of them, and ${ops.length ? 'one is' : 'both are'} gone. ${next ?? waiting(sim, ops.length)}` : k < 0 && m.stage === 3 ? 'They’ve left their hiding place. Two of them have to be there when the day ends.' : '';
       m.note = m.vars.placed
-        ? { text: m.vars.calm ? 'All quiet: you can end the day' : 'They are in place', good: true }
+        ? { text: m.vars.calm ? 'All quiet: you can end the day' : 'They’re in place', good: true }
         : left > 0 && left < 150
           ? { text: `Dark in ${Math.ceil(left)} s`, good: false }
           : near.some((s) => s.inside.length > 0)
@@ -229,14 +229,14 @@ export const founding: MissionScript = {
     // Seen: by anybody at all, once they've left the camp.
     if (m.bonus[1] === 'open' && ops.some((i) => Math.hypot(u.x[i] - CAMP.x, u.z[i] - CAMP.z) > 30 && sim.vision.suspicion(i) >= 1)) {
       m.settle(1, false);
-      m.say(sim, 'They have seen one of them. From now on they know that somebody is about.');
+      m.say(sim, 'They’ve seen one of your operators. From now on they know somebody is out there.');
     }
 
     if (!sim.economy.hqOf(PLAYER)) return sim.finish('defeat', 'Your HQ was destroyed.');
     if (sim.commanderOf(PLAYER) < 0) return sim.finish('defeat', 'Your Commander was killed.');
     if (t < limit && !m.ready) return;
     if (!m.vars.placed) {
-      if (t >= limit) sim.finish('defeat', ops.length >= PAIR ? 'The night is half over, and nobody is in place.' : 'The night is half over, and there is nobody to send.');
+      if (t >= limit) sim.finish('defeat', ops.length >= PAIR ? 'The night is half over, and nobody is in place.' : 'The night is half over, and there’s nobody to send.');
       m.ready = false;
       return;
     }
@@ -257,8 +257,8 @@ function raid(m: Mission, sim: Sim, sarge: (text: string) => void): void {
     launch(m, sim, ids);
     if (n === 0) {
       sarge('Smoke on my road? Somebody go and see who is cooking.');
-      m.say(sim, 'A few of them are coming down the road to have a look. Riflemen, no engineers: they cannot do anything about a wall.');
-    } else m.say(sim, n === 1 ? 'More of them on the road. They have told each other about you.' : 'That is a lot of people on the road, and they are in a hurry.');
+      m.say(sim, 'A few of them are coming down the road to have a look. They’re riflemen, without engineers, so they can’t do anything about a wall.');
+    } else m.say(sim, n === 1 ? 'More of them on the road. Word has got around about you.' : 'That’s a lot of people on the road, and they’re in a hurry.');
   }
   press(m, sim);
   if (sim.elapsed - (m.vars.raidAt ?? 0) > STAY) for (const c of m.columns) if (c.phase !== 'out') retreat(sim, c);
@@ -278,7 +278,7 @@ function keepOff(m: Mission, sim: Sim): void {
   for (let i = 0; i < u.count; i++) if (u.alive[i] && u.owner[i] === PLAYER && u.kind[i] !== Operator && UNIT_TYPES[u.kind[i]].armed && Math.hypot(u.x[i] - FORT.x, u.z[i] - FORT.z) < 30) n++;
   if (n < 4) return;
   m.vars.angry = sim.elapsed + 45;
-  m.say(sim, 'Not today. There are more of them in there than you have, and still more down the road. Bring your people home.');
+  m.say(sim, 'Don’t attack the fort today. There are far more of them in there than you have. Bring your people home, tomorrow is soon enough.');
   const ids = m.muster(sim, 'more', ENEMY, { x: 156, z: 87 }, WEST, [[Rifleman, m.many(8)], [Gunner, 2], [UnitKind.AT, 1]]);
   sim.enqueue({ type: 'attackMove', owner: ENEMY, ids, x: FORT.x - 14, z: FORT.z });
 }

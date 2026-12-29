@@ -234,13 +234,16 @@ export class Combat {
 
   // ------------------------------------------------------------------ targeting
 
+  /** Nobody opens fire on this one unless they're told to (a truck you want in one piece, say); -1 = nobody. */
+  spared = -1;
+
   /** Rescan (staggered) and return a valid target within range, or -1. */
   private scan(i: number): number {
     const u = this.sim.units;
     if ((this.sim.tick + i) % ENGAGE_INTERVAL === 0) u.target[i] = this.findTarget(i, this.rangeOf(i));
     const t = u.target[i];
     if (t < 0) return -1;
-    if (!u.alive[t] || u.owner[t] === u.owner[i] || !this.sim.vision.isSeen(u.owner[i], t)) {
+    if (!u.alive[t] || t === this.spared || u.owner[t] === u.owner[i] || !this.sim.vision.isSeen(u.owner[i], t)) {
       u.target[i] = -1;
       return -1;
     }
@@ -282,7 +285,7 @@ export class Combat {
     const { relief } = this.sim.map;
     if (relief) range *= 1.2;
     for (let j = 0; j < u.count; j++) {
-      if (!seen[j] || !u.alive[j] || u.owner[j] === owner || j === skip) continue;
+      if (!seen[j] || !u.alive[j] || u.owner[j] === owner || j === skip || j === this.spared) continue;
       const dx = u.x[j] - x;
       const dz = u.z[j] - z;
       if (dx > range || dx < -range || dz > range || dz < -range) continue;

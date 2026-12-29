@@ -83,7 +83,7 @@ function hunt(m: Mission, sim: Sim): void {
     m.vars.hunting = 1;
     m.vars.leg = -1;
     m.muster(sim, 'hunters', ENEMY, { x: foe.x - 13, z: foe.z + 0.5 }, WEST, [[UnitKind.Rifleman, m.many(4)]]);
-    m.say(sim, m.vars.heard ? 'They heard that. A search party is coming straight for where you fired from.' : 'They have worked out where it came from. A search party is on its way: stay off the road.');
+    m.say(sim, m.vars.heard ? 'They heard that. A search party is coming straight for where you fired from.' : 'They’ve worked out where it came from. A search party is on its way: stay off the road.');
   }
   const men = m.group('hunters');
   if (men.length === 0) return;
@@ -112,7 +112,7 @@ function flee(m: Mission, sim: Sim): void {
     if (Math.hypot(u.x[c] - u.x[car], u.z[c] - u.z[car]) < 2) {
       m.vanish(sim, c);
       m.vars.inCar = 1;
-      m.say(sim, 'He is in the car. Stop that car.');
+      m.say(sim, 'Haldric is in the car. Stop that car!');
     } else if (u.order[c] !== Order.Move && sim.tick % 10 === 0) {
       if (sim.setDestination(c, u.x[car] - 1.2, u.z[car], 0)) u.order[c] = Order.Move;
     }
@@ -126,7 +126,7 @@ export const longshot: MissionScript = {
   info: {
     key: 'longshot',
     title: 'The Long Shot',
-    brief: 'One of three officers in that camp is the colonel. A marksman finds a roof to shoot from, an operator creeps round to find out which one, and their own guns cover the shot.',
+    brief: 'One of three officers in that camp is Colonel Haldric. A marksman finds a roof to shoot from, an operator creeps round to find out which one he is, and their own guns cover the shot.',
     views: 'On foot, two specialists',
     bonus: ['No alarm before he is down', 'Nobody dies but the colonel', 'Both come home'],
     seed: 4417,
@@ -146,7 +146,7 @@ export const longshot: MissionScript = {
       mark: 'The officers',
       text: 'Back to the marksman. Shoot while their guns are firing, so nobody hears it. Hit the wrong man and the colonel runs for his car.',
     },
-    { title: 'Get out', text: 'Both of you to the truck track in the south-west. They will come looking, so stay low and off the road.' },
+    { title: 'Get out', text: 'Both of you to the truck track in the south-west. They’ll come looking, so stay low and off the road.' },
   ],
   base,
   foe,
@@ -247,7 +247,7 @@ export const longshot: MissionScript = {
     const tapped = !box || !sim.devices.works(m.goal[0]);
     if (m.stage < 0) {
       m.begin(sim, 0, 'foot', [shot], base, [pair]);
-      m.say(sim, 'You are in the ruins west of the village. Marksman first: get up somewhere with a view.');
+      m.say(sim, 'You’re in the ruins west of the village. The marksman goes first: find somewhere high with a view of the camp.');
     }
     salvo(m, sim);
     for (const o of m.group('officers')) if (u.hp[o] <= UNIT_TYPES[UnitKind.Commander].hp - FATAL) sim.combat.damageUnit(o, 1e6, u.alive[shot] ? shot : -1, true);
@@ -272,7 +272,7 @@ export const longshot: MissionScript = {
       m.vars.fromX ??= PERCHES[0].x;
       m.vars.fromZ ??= PERCHES[0].z;
       m.vars.huntAt = sim.tick + (m.vars.heard || m.alarm ? HUNT_SEC.heard : HUNT_SEC.unheard) * TICK_RATE;
-      m.say(sim, 'That was him. Both of you, back west, now.');
+      m.say(sim, 'That was Haldric. It’s done. Both of you, back west, now.');
     }
     if (m.stage === 0) {
       // Whichever is nearest; anywhere else with a view does as well.
@@ -297,7 +297,7 @@ export const longshot: MissionScript = {
           const see = HAUNTS.filter((_, k) => view[k]);
           const not = HAUNTS.filter((_, k) => !view[k]);
           if (m.vars.still >= SETTLE_SEC) m.say(sim, `Good place. You have ${list(see)} from there${not.length ? `, but not ${list(not)}` : ''}. Now the operator: all their calls go through a box behind the camp.`);
-        } else m.say(sim, 'We have lost the marksman. Operator, it is up to you: you will have to get close.');
+        } else m.say(sim, 'We’ve lost the marksman. Operator, it’s up to you: you’ll have to get close.');
         m.begin(sim, 1, 'foot', op.length ? op : [shot], op.length ? { x: u.x[op[0]], z: u.z[op[0]] } : base);
         if (box) m.marker = { x: box.tx + 0.5, z: box.tz + 0.5 };
       }
@@ -308,7 +308,7 @@ export const longshot: MissionScript = {
       if (tapped) {
         m.clue = `The colonel has ${WITH[m.vars.men]}.`;
         m.say(sim, `Got it. The real one has ${WITH[m.vars.men]}. The others are for show.`);
-      } else m.say(sim, 'We never got the call through. You will have to guess which one.');
+      } else m.say(sim, 'We’ll never hear that call now. You’ll have to guess which one he is.');
     }
     if (m.stage < 3) {
       const doubles = m.group('officers').length + (m.vars.inCar ? 1 : 0) < 3;
@@ -316,7 +316,7 @@ export const longshot: MissionScript = {
         m.vars.flee = 1;
         sim.awareness.post(c, { x: CAR.x, z: CAR.z, layer: 0, face: EAST, scan: 1 });
         u.order[c] = Order.Idle;
-        const gone = m.has('papers') ? ' He does not know yet that it is gone.' : '';
+        const gone = m.has('papers') ? ' He doesn’t know yet that it’s gone.' : '';
         m.say(sim, (doubles ? 'Not him. The real one is running for the car on the east side.' : 'The colonel is running for the car on the east side.') + gone);
       }
       if (m.vars.flee) {
@@ -334,7 +334,7 @@ export const longshot: MissionScript = {
       if (!out.done) return;
       m.settle(1, true);
       m.settle(2, true);
-      sim.finish('victory', 'The colonel is dead, and you are both gone before they know where to look.');
+      sim.finish('victory', 'The colonel is dead, and you’re both gone before they know where to look.');
     }
   },
 };

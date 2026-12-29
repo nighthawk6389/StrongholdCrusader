@@ -507,7 +507,8 @@ export class Devices {
     this.sim.emit({ type: 'structureAdded', id: s.id });
   }
 
-  private takeTruck(i: number, j: number): void {
+  /** Soldier i, standing next to it, drives truck j off. */
+  takeTruck(i: number, j: number): void {
     const { sim } = this;
     const u = sim.units;
     if (!u.isAlive(j) || this.truck(i) !== j) return;

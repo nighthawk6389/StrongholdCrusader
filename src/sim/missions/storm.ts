@@ -41,7 +41,7 @@ export const storm: MissionScript = {
   info: {
     key: 'storm',
     title: 'Eye of the Storm',
-    brief: 'A radar station in the open desert, in broad daylight. Cross the sand when the wind blows, lie low when it drops, and blow up the radar.',
+    brief: 'While that radar turns, no truck can move and nothing can fly. Cross the open sand when the wind blows, lie low when it drops, and blow it up.',
     views: 'On foot, squad of three',
     bonus: ['Destroy the radar before the alarm goes up', 'Destroy their mortar pit as well', 'All three walk out'],
     seed: 8128,
@@ -51,7 +51,7 @@ export const storm: MissionScript = {
       title: 'Cross the sand',
       text: 'They see for miles until the wind picks up: go from rock to rock with the gusts. A drain in the south-west comes up inside. The breaker by the south wall puts out their cameras.',
     },
-    { title: 'Blind them', text: 'You are in. Plant a charge against the radar. There is a mortar pit in the south-east corner, if you have the time.' },
+    { title: 'Blind them', text: 'You’re in. Plant a charge against the radar. There’s a mortar pit in the south-east corner, if you have the time.' },
     { title: 'Walk out on the wind', text: 'The storm is here and nobody can see ten steps. Get everyone to the helicopter in the north.' },
   ],
   base,
@@ -139,7 +139,7 @@ export const storm: MissionScript = {
       m.goal = [radar.id, pit.id];
       m.marker = centre(radar);
       m.begin(sim, 0, 'foot', team, base);
-      m.say(sim, 'Weather says gusts for the next hour, then the real thing. Use them.');
+      m.say(sim, 'There’ll be gusts for a while, and then the real storm. Move when it blows, and lie still when it stops.');
     }
     blow(m, sim);
     if (m.alarm && m.stage < 2) m.settle(0, false);
@@ -147,13 +147,13 @@ export const storm: MissionScript = {
     if (!sim.structureById(m.goal[1]) || sim.structureById(m.goal[1])!.owner === PLAYER) m.settle(1, true);
     if (m.stage === 0 && m.group('team').some((i) => !sim.devices.hidden(i) && Math.max(Math.abs(sim.units.x[i] - foe.x - 0.5), Math.abs(sim.units.z[i] - foe.z - 0.5)) < R)) {
       m.begin(sim, 1, 'command', [], base);
-      m.say(sim, 'You are inside. The radar is the big one with the dish.');
+      m.say(sim, 'You’re inside. Put a charge on the radar, the big thing with the dish.');
     }
     if (m.stage < 2 && !sim.structureById(m.goal[0])) {
       m.settle(0, !m.alarm);
       m.begin(sim, 2, 'command', [], base);
       m.marker = { ...PICKUP };
-      m.say(sim, 'Radar is off the air. The helicopter is setting down to the north. Walk out before they find their feet.');
+      m.say(sim, 'The radar is off the air. A helicopter is landing to the north for you. Get out while the storm hides you.');
       // Nobody slept through that.
       sim.devices.raise(ENEMY, foe.x, foe.z, foe.x, foe.z - 4);
       m.alarm = true;

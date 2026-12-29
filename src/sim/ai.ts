@@ -578,7 +578,7 @@ export const DUCHESS_VARGA: Personality = {
     tankNew: ['Warm up the engine. Rosie wants to say hello.', 'Rosie is out of the garage. Do be nice to her.'],
     tankAttack: ['Here comes Rosie, darling. Do try to look surprised.', 'Rosie, dear, lead the way.', 'Make way for Rosie.'],
     tankLost: ['You killed Rosie. You. Killed. Rosie.', 'Rosie! ...You will pay for every rivet.'],
-    tankBack: ['Rosie the {n}. Same temper, thicker armour.', 'Meet Rosie the {n}. She has heard all about you.', 'Rosie the {n} is ready. She holds grudges.'],
+    tankBack: ['Rosie the {n}. Same temper, thicker armor.', 'Meet Rosie the {n}. She has heard all about you.', 'Rosie the {n} is ready. She holds grudges.'],
   },
   namedTank: 'Rosie',
 };
@@ -701,6 +701,8 @@ export class AiCommander implements Controller {
   private readonly reserved: (tx: number, tz: number) => boolean;
   private readonly impossible = new Set<string>();
   private readonly garrison = new Set<number>();
+  /** Kept at home whatever happens (a mission says who): they defend the place, and never go out to attack. */
+  readonly homeGuard = new Set<number>();
   private nextAttackAt: number;
   private attackSize: number;
   private attackGroup: number[] = [];
@@ -1503,6 +1505,7 @@ export class AiCommander implements Controller {
       byKind.set(u.kind[i], (byKind.get(u.kind[i]) ?? 0) + 1);
     }
     for (const g of this.garrison) if (!u.isAlive(g)) this.garrison.delete(g);
+    for (const g of this.homeGuard) if (!u.isAlive(g)) this.homeGuard.delete(g);
     this.attackGroup = this.attackGroup.filter((id) => u.isAlive(id) && sim.combat.assault[id]);
     // Stragglers who never got out of the base (boxed in, lost the path) don't hold up the next attack.
     if (this.attackGroup.length && sim.elapsed - this.attackLaunchedAt > 120) {
@@ -1597,9 +1600,10 @@ export class AiCommander implements Controller {
     }
     if (this.scout >= 0 && !mine(this.scout)) this.scout = -1;
     const busy = new Set([...this.raidGroup, ...this.saboteurs, ...this.sieges.flatMap((sg) => [...sg.ids, ...sg.feint, ...(sg.inside ?? [])]), this.scout]);
-    const free = army.filter(
+    const here = army.filter(
       (i) => !this.garrison.has(i) && !busy.has(i) && !sim.combat.assault[i] && u.order[i] !== Order.Control && u.task[i] !== Task.Recruit,
     );
+    const free = here.filter((i) => !this.homeGuard.has(i));
     this.manageRaids(sim, free);
     this.updateIntel(sim);
     this.manageScout(sim, free);
@@ -1616,23 +1620,24 @@ export class AiCommander implements Controller {
       k++;
     }
     if (deck.length && this.garrison.size < this.tuning.garrison) {
-      const pick = [...free]
+      const pick = [...here]
         .filter((i) => !UNIT_TYPES[u.kind[i]].vehicle)
         .sort((a, b) => this.garrisonRank(u.kind[a]) - this.garrisonRank(u.kind[b]) || a - b)[0];
       if (pick !== undefined) {
         const t = deck[this.garrison.size % deck.length];
         this.garrison.add(pick);
         sim.enqueue({ type: 'move', owner: this.owner, ids: [pick], x: t.x, z: t.z, layer: 1 });
-        free.splice(free.indexOf(pick), 1);
+        here.splice(here.indexOf(pick), 1);
+        if (free.includes(pick)) free.splice(free.indexOf(pick), 1);
       }
     }
 
-    this.station(sim, free);
+    this.station(sim, here);
 
     // Defend: hit intruders near the base with whoever is free.
     const intruder = this.nearestIntruder(sim, 26);
     if (intruder >= 0) {
-      const idle = free.filter((i) => u.order[i] === Order.Idle || u.order[i] === Order.Move);
+      const idle = here.filter((i) => u.order[i] === Order.Idle || u.order[i] === Order.Move);
       if (idle.length) sim.enqueue({ type: 'attack', owner: this.owner, ids: idle, target: intruder });
       return;
     }

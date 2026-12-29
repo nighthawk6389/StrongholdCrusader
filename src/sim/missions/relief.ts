@@ -76,7 +76,7 @@ export const relief: MissionScript = {
     if (m.stage < 0) {
       m.marker = { x: base.x + 12, z: base.z };
       m.begin(sim, 0, 'command', [], base);
-      m.say(sim, 'Relief is on the road, but they will get to you first. Ninety seconds.');
+      m.say(sim, 'The relief column is on the road, but the enemy will get to you first. You have ninety seconds.');
     }
     if (m.stage === 0) {
       m.timer = Math.max(0, PREPARE_SEC - m.seconds(sim));
@@ -129,7 +129,7 @@ export const relief: MissionScript = {
           [UnitKind.Marksman, 1],
         ]);
         m.begin(sim, 2, 'command', column, west, [m.group('garrison'), column]);
-        m.say(sim, 'Relief column at your west side: two tanks and a car. Their guns are north-east and south-east of you.');
+        m.say(sim, 'The relief column is at your west gate: two tanks and an armored car. The enemy guns are north-east and south-east of you.');
       }
     } else {
       const guns = m.group('guns');

@@ -22,8 +22,13 @@ const ROADS: Point[][] = [
   [{ x: 88, z: 66 }, { x: 80, z: 90 }, { x: RIDGE, z: 91.5 }, { x: 52, z: 88 }, { x: 28, z: 72 }, { x: 5, z: 64 }],
 ];
 const GAP = 3.2;
-/** Seconds they stay put after being hit, before the rest push on. */
-const HALT_SEC = 14;
+/** A truck shot down to this much of its strength doesn't go any further. (The command post gives out sooner, so there's something left to take.) */
+const BROKEN = 0.4;
+const BROKEN_POST = 0.65;
+/** How many trucks try it. */
+const TRUCKS = { easy: 3, normal: 4, hard: 4 };
+/** Seconds somebody has to stand next to it to drive it off. */
+const TAKE_SEC = 1.6;
 /** Seconds their men need at a ditch to fill it in, when both passes are shut (three times that with nobody left to dig). */
 const FILL_SEC = 20;
 
@@ -73,7 +78,7 @@ function dig(m: Mission, sim: Sim, column: number[]): void {
   if (!column.some((i) => Math.hypot(u.x[i] - way[1].x, u.z[i] - way[1].z) < 9)) return;
   if (m.vars.dug === undefined) {
     m.vars.dug = 0;
-    m.say(sim, 'Both passes are shut, and they know it. Their men are getting out to fill in your ditch. Now would be a good time.');
+    m.say(sim, 'Both passes are shut, and they know it. Their men are getting out to fill in your ditch. This is your chance.');
   }
   for (const i of column) if (u.kind[i] === UnitKind.Truck) dismount(m, sim, i);
   const digging = m.group('escort').some((i) => dug.some((s) => Math.hypot(u.x[i] - s.tx - 0.5, u.z[i] - s.tz - 0.5) < 4));
@@ -83,23 +88,53 @@ function dig(m: Mission, sim: Sim, column: number[]): void {
   for (const s of dug) sim.damageStructure(s, s.hp + 1);
   m.vars.dug = 0;
   for (const i of column) if (u.x[i] > RIDGE + 1) m.vars[key('at', i)] = Math.min(m.vars[key('at', i)] ?? 0, 1);
-  m.say(sim, 'They have filled it in. Here they come.');
+  m.say(sim, 'They’ve filled in the ditch. Here they come.');
+}
+
+/** Under fire: a truck keeps going until its engine gives out. Then whoever is in the back gets out and fights. */
+function limp(m: Mission, sim: Sim, i: number): void {
+  const u = sim.units;
+  // (The driver has a foot on the floor and no eyes for anything but the road.)
+  u.suppressed[i] = 0;
+  if (m.vars[key('broken', i)] || u.hp[i] > UNIT_TYPES[UnitKind.Truck].hp * (i === m.vars.command ? BROKEN_POST : BROKEN)) return;
+  m.vars[key('broken', i)] = 1;
+  u.order[i] = Order.Idle;
+  const near = nearest(sim, u.x[i], u.z[i]);
+  for (const j of dismount(m, sim, i)) sim.awareness.alarm(j, near.x, near.z, 4);
+  // The nearest of the armor stays with it.
+  const far = (j: number): number => Math.hypot(u.x[j] - u.x[i], u.z[j] - u.z[i]);
+  const [guard] = m.group('convoy').filter((j) => u.kind[j] !== UnitKind.Truck && !m.vars[key('stays', j)] && far(j) < 26).sort((a, b) => far(a) - far(b));
+  if (guard !== undefined) m.vars[key('stays', guard)] = 1;
+  if (i === m.vars.command) {
+    // (In one piece is what it's wanted in.)
+    sim.combat.spared = i;
+    m.say(sim, 'Their command post has stopped, and the driver is running for it. Clear the men around it, then send somebody to the truck.');
+  } else if (!m.vars.stopped) m.say(sim, 'One truck has stopped for good. Watch the men getting out of it.');
+  m.vars.stopped = 1;
 }
 
 function drive(m: Mission, sim: Sim): void {
   const u = sim.units;
-  const column = m.group('convoy').filter((i) => u.owner[i] === ENEMY);
-  // Anybody hit? Everybody stops, and the men in the back get out and fight.
+  const all = m.group('convoy').filter((i) => u.owner[i] === ENEMY);
+  // Anybody hit? They put their foot down and shoot back on the move: they stop for nobody.
   let hp = 0;
-  for (const i of column) hp += u.hp[i];
+  for (const i of all) hp += u.hp[i];
   const hit = hp < (m.vars.hp ?? hp) - 0.5;
   m.vars.hp = hp;
-  if (hit) {
-    if (!m.vars.contact) m.say(sim, 'They have stopped. Men getting out of the trucks. Finish them before they pull themselves together.');
+  if (hit && !m.vars.contact) {
     m.vars.contact = 1;
-    m.vars.hit = sim.tick;
+    m.say(sim, 'They’re not stopping! The trucks are trying to drive right through. Don’t let them past!');
   }
-  const halted = m.vars.hit !== undefined && (sim.tick - m.vars.hit) * TICK_SEC < HALT_SEC;
+  for (const i of all) {
+    if (u.kind[i] === UnitKind.Truck) limp(m, sim, i);
+    else if (m.vars[key('stays', i)] && (sim.tick + i) % (3 * TICK_RATE) === 0) {
+      // (Whoever comes close is shot at from where it stands. It only goes looking when nobody does.)
+      const at = nearest(sim, u.x[i], u.z[i]);
+      if (Math.hypot(at.x - u.x[i], at.z - u.z[i]) < 15) u.order[i] = Order.Idle;
+      else sim.enqueue({ type: 'attackMove', owner: ENEMY, ids: [i], x: at.x, z: at.z });
+    }
+  }
+  const column = all.filter((i) => !m.vars[key('stays', i)] && !m.vars[key('broken', i)]);
   // The way is blocked: turn round and take the other one.
   if (sim.tick % 10 === 0) {
     const road = m.vars.road;
@@ -107,7 +142,7 @@ function drive(m: Mission, sim: Sim): void {
       m.vars.road = 1 - road;
       m.vars.turned = sim.tick;
       const caught = column.some((i) => u.x[i] > RIDGE && u.x[i] < 100);
-      m.say(sim, caught ? 'The road is shut in front of them. They are turning round for the other pass.' : `They will have seen that. They will come by the ${road ? 'north' : 'south'} road now.`);
+      m.say(sim, caught ? 'The road is shut in front of them. They’re turning round for the other pass.' : `They’ve noticed that. Now they’ll come through the ${road ? 'north' : 'south'} pass.`);
       for (const i of column) if (u.x[i] > RIDGE + 1) m.vars[key('at', i)] = 0;
     }
   }
@@ -115,12 +150,7 @@ function drive(m: Mission, sim: Sim): void {
   const turning = m.vars.turned !== undefined && (sim.tick - m.vars.turned) * TICK_SEC < 5 && column.some((i) => u.x[i] < 100);
   let ahead: number | null = null;
   for (const i of column) {
-    if (halted || turning) {
-      if (halted && u.kind[i] === UnitKind.Truck && !m.vars[key('out', i)] && (sim.tick - m.vars.hit) * TICK_SEC > 1.2 + (i % 3) * 0.5) {
-        const men = dismount(m, sim, i);
-        const near = nearest(sim, u.x[i], u.z[i]);
-        for (const j of men) sim.awareness.alarm(j, near.x, near.z, 4);
-      }
+    if (turning) {
       if (u.order[i] === Order.Move) u.order[i] = Order.Idle;
       ahead = i;
       continue;
@@ -174,7 +204,7 @@ export const convoy: MissionScript = {
   info: {
     key: 'convoy',
     title: "Dead Man's Road",
-    brief: 'A supply convoy with a tank behind it, and two passes through the ridge. Choose where to meet it: close one pass, mine the other, and wait.',
+    brief: 'A supply convoy that stops for nobody, and two passes through the ridge. Close one, mine the other, and stop the trucks before they’re past you.',
     views: 'Command, on foot, demolitions',
     bonus: ['Take the command truck in one piece', 'Not one truck gets through', 'Lose fewer than four soldiers'],
     seed: 9091,
@@ -183,12 +213,12 @@ export const convoy: MissionScript = {
     {
       title: 'Set the ambush',
       mark: 'They come through here',
-      text: 'They like the north pass. The rock above it is rigged: send a soldier to bring it down and they must go south, past an old fuel stop. Lay mines, wire and ditches from the Build menu.',
+      text: 'They like the north pass. The rock above it is rigged: send a soldier to bring it down, and they have to go south, past an old fuel stop. Lay mines and ditches from the Build menu, and put your people where they can fire at the road for a long time.',
     },
     {
       title: 'Stop the convoy',
       mark: 'Truck',
-      text: 'Three trucks, an armored car in front, a tank behind. They stop when they are hit, and then they fight. The middle truck is the command post: walk up to it and take it.',
+      text: 'The trucks stop for nobody, so shoot them to a standstill before they’re through: if two get away, you’ve lost. The marked one is the command post. Once it has stopped, send somebody to it and it’s yours.',
     },
   ],
   base,
@@ -279,34 +309,48 @@ export const convoy: MissionScript = {
     if (m.stage < 0) {
       // (Nobody picked out yet: on phones the Build button makes way for whoever is.)
       m.begin(sim, 0, 'command', [], base, [team]);
-      m.say(sim, 'Two and a half minutes. North pass is the short way, so that is the one they like. Your ground, your choice.');
+      m.say(sim, 'They’ll be here in two and a half minutes. The north pass is the short way, so that’s the one they like. You choose where to meet them.');
     }
     if (m.stage === 0) {
       m.timer = Math.max(0, PREPARE_SEC - m.seconds(sim));
       if (!open(sim, 0)) m.vars.road = 1;
       const way = ROADS[m.vars.road][2];
       m.marker = { ...way };
-      m.note = { text: `They will come by the ${m.vars.road ? 'south' : 'north'} pass`, good: true };
+      m.note = { text: `They’ll come by the ${m.vars.road ? 'south' : 'north'} pass`, good: true };
       if (m.ready || m.timer <= 0) {
-        const kinds = [UnitKind.ArmoredCar, UnitKind.Truck, UnitKind.Truck, UnitKind.Truck, UnitKind.Tank];
+        const kinds = [UnitKind.ArmoredCar, ...Array.from({ length: TRUCKS[m.difficulty] }, () => UnitKind.Truck), UnitKind.Tank];
         if (m.difficulty === 'hard') kinds.splice(2, 0, UnitKind.ArmoredCar);
         if (m.difficulty === 'easy') kinds.pop();
         kinds.forEach((k, n) => {
           m.muster(sim, 'convoy', ENEMY, { x: foe.x + n * GAP, z: foe.z }, WEST, [[k, 1]]);
         });
         const trucks = m.group('convoy').filter((i) => u.kind[i] === UnitKind.Truck);
-        m.vars.command = trucks[1];
+        m.vars.command = trucks[trucks.length >> 1];
         m.begin(sim, 1, 'command', [], base);
-        m.say(sim, 'Engines to the east. Here they come.');
+        m.say(sim, 'I hear engines in the east. Here they come.');
       }
     } else {
       drive(m, sim);
-      const trucks = m.group('convoy').filter((i) => u.kind[i] === UnitKind.Truck && u.owner[i] === ENEMY);
       const cmd = m.vars.command;
+      // (One that has broken down, with nobody left to look after it, is done for. The command post you'll want to fetch.)
+      const trucks = m.group('convoy').filter((i) => u.kind[i] === UnitKind.Truck && u.owner[i] === ENEMY && (i === cmd || !m.vars[key('broken', i)] || m.count(sim, ENEMY, { x: u.x[i], z: u.z[i] }, 10) > 0));
       const alive = u.alive[cmd] === 1 && m.group('convoy').includes(cmd);
       if (!alive) m.settle(0, false);
       if (m.losses >= 4) m.settle(2, false);
       const next = alive && u.owner[cmd] === ENEMY ? cmd : trucks[0];
+      const waiting = next === cmd && next !== undefined && !!m.vars[key('broken', cmd)];
+      m.spots = [];
+      m.note = null;
+      if (waiting) {
+        // Whoever stands next to it with nobody shooting at them has it going in no time.
+        const post = m.check(sim, { x: u.x[cmd], z: u.z[cmd] }, 1.7, team, 1, 'Command post', 'Send somebody to it');
+        const watched = m.count(sim, ENEMY, post, 7) > 0;
+        if (watched) post.hint = 'Clear the men around it first';
+        m.vars.taking = post.done && !watched ? (m.vars.taking ?? 0) + TICK_SEC : 0;
+        if (m.vars.taking >= TAKE_SEC) sim.devices.takeTruck(post.inside[0], cmd);
+        m.spots = [post];
+        m.note = { text: watched ? 'Clear the men around the command post' : post.done ? 'Getting the truck going' : 'Send somebody to the command post', good: !watched };
+      }
       m.marker = next !== undefined ? { x: u.x[next], z: u.z[next] } : null;
       // Those on foot go after whoever is shooting at them.
       if (sim.tick % (6 * TICK_RATE) === 0 && m.group('escort').length) {

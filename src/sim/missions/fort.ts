@@ -6,6 +6,7 @@ import { campPosts, doorPosts, fittingPosts, gatePosts, manPosts, towerPosts, wa
 import { Res, type Structure } from '../structures';
 import { Order } from '../units';
 import { UnitKind } from '../unitTypes';
+import { means } from './camp';
 import { centre, ENEMY, PLAYER, Site, type MissionScript, type Point } from './common';
 import { CAMP, FORT, LIE_UP, layFortroad, RING, SPOTS } from './fortGround';
 import type { Mission } from './mission';
@@ -75,7 +76,7 @@ export const eve: MissionScript = {
   info: {
     key: 'eve',
     title: 'A Look Around',
-    brief: 'Two operators, one night inside the fort you will have to take tomorrow. Whatever you break tonight stays broken.',
+    brief: 'Two operators, one night, inside the fort you’ll have to take tomorrow. Whatever you break tonight stays broken.',
     views: 'On foot',
     bonus: ['Put their generator out of action', 'Hide a charge in the west gate', 'Burn their stores'],
     seed: 4411,
@@ -156,7 +157,7 @@ export const eve: MissionScript = {
       m.marker = { x: FORT.x + 0.5, z: FORT.z + 0.5 };
       m.begin(sim, 0, 'foot', ops, lair);
       const way = ['The river bed runs all the way round to the north side of the fort.', 'The west gate is straight ahead, and so are the gunners above it. Go round.', 'Stay in the fields and you come out right under the south wall.'][m.spot];
-      m.say(sim, `${way} Be back here before first light. We are not coming in to get you.`);
+      m.say(sim, `${way} Be back here before first light. Nobody can come in to get you.`);
     }
     // The night goes by.
     const night = NIGHT_SEC[m.difficulty] + (m.has('early') ? EARLY_SEC : 0);
@@ -205,9 +206,9 @@ export const eve: MissionScript = {
     const fuse = Math.min(...[...sim.devices.fuses.values()].map((at) => (at - sim.tick) / TICK_RATE));
     const rest = night - sim.elapsed;
     m.note = Number.isFinite(fuse)
-      ? { text: `The stores go up in ${Math.ceil(fuse)} s, or as soon as you are ${ops.length > 1 ? 'both ' : ''}back`, good: fuse < 8 }
+      ? { text: `The stores go up in ${Math.ceil(fuse)} s, or as soon as you’re ${ops.length > 1 ? 'both ' : ''}back`, good: fuse < 8 }
       : rest < 120
-        ? { text: rest > 0 ? `First light in ${Math.ceil(rest)} s` : 'It is getting light: they can see you', good: false }
+        ? { text: rest > 0 ? `First light in ${Math.ceil(rest)} s` : 'It’s getting light: they can see you', good: false }
         : null;
 
     if (ops.length === 0) return sim.finish('defeat', deeds ? 'Neither of them came back. What they did in there still counts.' : 'Neither of them came back.');
@@ -226,11 +227,11 @@ export const eve: MissionScript = {
       m.vars.home ||= sim.tick;
       // (One who has only been waiting there gets longer to decide. Once the stores are gone there's nothing left to go back for.)
       const left = (m.bonus[2] !== 'open' ? 4 : ops.some((i) => m.vars[`out${i}`]) ? 6 : 20) - (sim.tick - m.vars.home) / TICK_RATE;
-      m.note = { text: `Leaving in ${Math.max(0, Math.ceil(left))} s. Walk away if you are not done`, good: true };
+      m.note = { text: `Leaving in ${Math.max(0, Math.ceil(left))} s. Walk away if you’re not done`, good: true };
       out.hint = `Leaving in ${Math.max(0, Math.ceil(left))} s`;
       if (left > 0) return;
-      const quiet = m.alarm ? '' : ' They still do not know that anybody was there.';
-      sim.finish('victory', `${['You got out, but the fort is as it was.', 'One thing less to worry about tomorrow.', 'Two things less to worry about tomorrow.', 'All three. Tomorrow they will wonder what is wrong with this place.'][deeds]}${quiet}`);
+      const quiet = m.alarm ? '' : ' They still don’t know that anybody was there.';
+      sim.finish('victory', `${['You got out, but the fort is as it was.', 'One thing less to worry about tomorrow.', 'Two things less to worry about tomorrow.', 'All three. They’ll have a bad morning.'][deeds]}${quiet}`);
     }
   },
 };
@@ -240,12 +241,19 @@ export const eve: MissionScript = {
 /** Seconds from the start until it's dark for the second time. */
 const START = 45;
 const SECOND_NIGHT = CYCLE_SEC + phaseStartSec('night') - START;
-/** What comes in overnight, on top of what's in your stores, and what there is at least. */
+/** What comes in overnight, on top of what's in your stores: at least so much is there in the morning, and full stores (twice that) get nothing more. */
 const TRUCKS = {
-  funds: 250,
-  least: { funds: 450 },
+  funds: [250, 450],
   stock: [[Res.Timber, 60, 120], [Res.Concrete, 60, 80], [Res.Steel, 14, 24], [Res.Rifle, 4, 6], [Res.Produce, 20, 50]] as const, // prettier-ignore
 };
+const load = (have: number, n: number, least: number): number => Math.max(have, least, Math.min(have + n, least * 2));
+/** What a camp may have put by without Old Sarge losing any sleep over it, what each step beyond that is, and how many he can do something about. */
+const MODEST = 1500;
+const STEP = 350;
+const STEPS = { easy: 3, normal: 9, hard: 11 };
+/** How ready he is for you, going by what you've put by. (Whoever burned his stores burned half of that too.) */
+export const readiness = (means: number, difficulty: keyof typeof STEPS, burnt: boolean): number =>
+  Math.min(STEPS[difficulty], Math.max(0, Math.floor((means - MODEST) / STEP))) >> (burnt ? 1 : 0);
 /** Riflemen who come along because nobody could touch your camp. */
 const VOLUNTEERS = 4;
 
@@ -253,16 +261,16 @@ export const fort: MissionScript = {
   info: {
     key: 'fort',
     title: 'The Fort on the Road',
-    brief: 'You have a camp down the road from Old Sarge. Now build an army in it and take the fort. It is the same one your people were in last night.',
+    brief: 'The same fort your people were in last night, by day. Build an army in your camp down the road and take it from Old Sarge.',
     views: 'Command',
     bonus: ['Take the fort before the second night', 'Take their stores in one piece', 'Lose fewer than twenty soldiers'],
     seed: eve.info.seed,
     chapter: true,
   },
   stages: [
-    { title: 'Raise an army', mark: 'Their HQ', text: 'Build, train soldiers and see to your own walls: they will come for you too. The fort is east along the road. To win, destroy its HQ or kill their Commander.' },
+    { title: 'Raise an army', mark: 'Their HQ', text: 'Build, train soldiers and see to your own walls: they’ll come for you too. The fort is east along the road. To win, destroy its HQ or kill their Commander.' },
     { title: 'The first night', mark: 'Their HQ', text: 'Darkness hides an army as well as a man. Destroy the HQ in the fort, or kill their Commander.' },
-    { title: 'Take the fort', mark: 'Their HQ', text: 'The column has reached your camp. Destroy the HQ in the fort, or kill their Commander.' },
+    { title: 'Take the fort', mark: 'Their HQ', text: 'The column has reached your camp, and its tanks are yours to use. Destroy the HQ in the fort, or kill their Commander.' },
   ],
   base: CAMP,
   foe: FORT,
@@ -277,8 +285,8 @@ export const fort: MissionScript = {
     if (m.castle) {
       // The camp you built yesterday, and what the first trucks have brought in overnight.
       rebuildCastle(sim, PLAYER, m.castle);
-      eco.funds = Math.max(TRUCKS.least.funds, eco.funds + TRUCKS.funds);
-      for (const [r, n, least] of TRUCKS.stock) eco.stock[r] = Math.max(least, eco.stock[r] + n);
+      eco.funds = load(eco.funds, TRUCKS.funds[0], TRUCKS.funds[1]);
+      for (const [r, n, least] of TRUCKS.stock) eco.stock[r] = load(eco.stock[r], n, least);
     } else {
       placeCore(sim, PLAYER, P.x, P.z, false);
       const s = new Site(sim, PLAYER, P);
@@ -331,10 +339,22 @@ export const fort: MissionScript = {
     }
     sim.economy.spawnArrivals(ENEMY, 12);
     sim.spawnUnit(UnitKind.Commander, ENEMY, FORT.x + 3.5, FORT.z + 0.5, WEST);
+    // He has watched you fill your stores all day, and he can guess what comes out of them: rockets, mines on the road, tanks
+    // of his own. All of that is for the fort: he doesn't send it out when he comes for your camp.
+    const ready = readiness(means(sim), m.difficulty, burnt);
+    m.vars.ready = ready;
+    if (ready) mineRoad(sim, ready > 2 ? 2 : 1);
+    if (ready > 3) new Site(sim, ENEMY, FORT).put('mortar', -5, 4);
     const men = Math.max(6, m.many(12) - Math.min(MISSED, m.night?.kills ?? 0)) + (m.night?.alarm ? m.many(6) : 0);
     const kinds: [number, number][] = [[UnitKind.Gunner, 2], [UnitKind.Marksman, 1], [UnitKind.Engineer, 2], [UnitKind.Rifleman, men]];
     if (!burnt && m.difficulty !== 'easy') kinds.push([UnitKind.AT, 1]);
     const ids = m.muster(sim, 'garrison', ENEMY, { x: FORT.x - 5, z: FORT.z + 1 }, WEST, kinds);
+    if (ready) {
+      ids.push(...m.muster(sim, 'garrison', ENEMY, { x: FORT.x - 5, z: FORT.z - 4 }, WEST, [[UnitKind.AT, ready], [UnitKind.Rifleman, ready]]));
+      // (Tanks are what stops tanks: they wait in front of the west gate.)
+      const tanks = ready > 1 ? m.muster(sim, 'garrison', ENEMY, { x: FORT.x - 15, z: FORT.z - 3 }, WEST, [[UnitKind.Tank, Math.min(3, ready >> 1)]]) : [];
+      for (const i of [...ids.slice(-2 * ready), ...tanks]) commander(sim)?.homeGuard.add(i);
+    }
     manPosts(sim, ids, campPosts(sim, ENEMY, FORT, RING, WEST));
     if (m.difficulty !== 'easy') m.muster(sim, 'garrison', ENEMY, { x: FORT.x - 16, z: FORT.z + 5 }, WEST, [[UnitKind.ArmoredCar, 1]]);
     if (dark) {
@@ -370,13 +390,14 @@ export const fort: MissionScript = {
     const sarge = (text: string): void => sim.emit({ type: 'taunt', owner: ENEMY, name: 'Old Sarge', text });
     if (m.stage < 0) {
       m.begin(sim, 0, 'command', [], CAMP);
-      m.clue = nightWork(m);
-      m.say(sim, m.castle ? 'Morning. The first trucks came in overnight, and the column is a day behind them. Until then it is you and whoever you can train.' : 'Camp is up. The column is a day behind you. Until then it is you and whoever you can train.');
+      m.clue = [nightWork(m), m.vars.ready ? `He saw how much you’ve put by: expect rockets on the walls and mines on the road${m.vars.ready > 1 ? ', and tanks in front of the west gate. Send infantry with rockets ahead of your own' : ''}.` : ''].filter(Boolean).join(' ');
+      m.say(sim, m.castle ? 'Morning. My first trucks came in overnight. The rest of the column is a day behind, so until then it’s you and whoever you can train.' : 'Your camp is up. The column is a day behind you, so until then it’s you and whoever you can train.');
     }
     // He has noticed.
     if (!m.vars.noticed && sim.elapsed > 22) {
       m.vars.noticed = 1;
-      if (dark) sarge('Somebody had the lid off my generator last night. That was you, kid, wasn’t it?');
+      if (m.vars.ready > 2) sarge('I counted your trucks yesterday, kid. You went shopping, so I went shopping too.');
+      else if (dark) sarge('Somebody had the lid off my generator last night. That was you, kid, wasn’t it?');
       else if (m.has('burnt')) sarge('My coffee was in those stores, kid. All of it.');
       else if (m.night?.alarm) sarge('Your people were in my yard last night. So I sent for a few more of mine.');
     }
@@ -386,12 +407,12 @@ export const fort: MissionScript = {
     }
     if (m.vars.blown && !m.vars.cursed && sim.tick - m.vars.blown > 70) {
       m.vars.cursed = 1;
-      sarge('My gate! Who hangs a charge in a gate? That is just rude.');
+      sarge('My gate! Who hangs a charge in a gate? That’s just rude.');
     }
     if (m.stage === 0 && sim.cycle.phase === 'night') {
       m.begin(sim, 1, 'command', [], CAMP);
-      m.clue = dark ? 'Their floodlights and searchlight are dead: nobody on that wall sees you until you are close.' : 'Their lights are on. Stay out of the beams, or shoot the lamps out.';
-      m.say(sim, dark ? 'It is dark, and over there it stays dark. If you want to go in, this is the night for it.' : 'Night. Their searchlights are up, so mind where you walk.');
+      m.clue = dark ? 'Their floodlights and searchlight are dead: nobody on that wall sees you until you’re close.' : 'Their lights are on. Stay out of the beams, or shoot the lamps out.';
+      m.say(sim, dark ? 'It’s dark, and thanks to you it stays dark over there. If you want to go in, this is the night for it.' : 'It’s dark. Their searchlights are on, so watch where you walk.');
     }
     if (m.stage === 1 && sim.cycle.day > 0) {
       const west = { x: 8, z: 92 };
@@ -403,7 +424,7 @@ export const fort: MissionScript = {
       const ids = m.muster(sim, 'column', PLAYER, west, EAST, kinds[m.difficulty]);
       sim.enqueue({ type: 'move', owner: PLAYER, ids, x: CAMP.x - 14, z: CAMP.z + 2 });
       m.begin(sim, 2, 'command', [], CAMP, [m.group('army'), ids]);
-      m.say(sim, 'Morning. The head of the column has reached your camp, and they brought armor. They are group 2.');
+      m.say(sim, 'Morning. The head of the column has reached your camp, and the tanks are with it. They’re group 2. Now go and get that fort.');
     }
 
     // The three goals.
@@ -420,6 +441,12 @@ export const fort: MissionScript = {
     sim.finish('victory', won);
   },
 };
+
+/** Mines across the road and the ground beside it, in front of the west gate. */
+function mineRoad(sim: Sim, rows: number): void {
+  const s = new Site(sim, ENEMY, FORT);
+  for (let k = 0; k < rows; k++) for (let dz = -6; dz <= 6; dz++) if ((dz + k) % 2 === 0) s.put('mines', -RING - 9 - 3 * k, dz);
+}
 
 const commander = (sim: Sim): AiCommander | undefined => sim.controllers.find((c): c is AiCommander => c instanceof AiCommander);
 

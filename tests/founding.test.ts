@@ -147,7 +147,7 @@ describe('the first day: a camp of your own', () => {
         run(1);
         kill(sim, m.group('raid'));
       }
-      expect(sim.result).toMatchObject(ops ? { result: 'defeat', reason: 'The night is half over, and there is nobody to send.' } : { result: 'victory' });
+      expect(sim.result).toMatchObject(ops ? { result: 'defeat', reason: 'The night is half over, and there’s nobody to send.' } : { result: 'victory' });
       expect(m.bonus[0]).toBe('lost');
       if (!ops) expect(sim.cycle.daylight).toBeLessThan(0.2);
     }

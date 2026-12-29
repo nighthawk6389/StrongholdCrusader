@@ -5,7 +5,7 @@ export function strength(foot: number, armor: number): string {
   const n =
     foot === 0 ? '' : foot === 1 ? 'one' : foot === 2 ? 'two' : foot < 5 ? 'three or four' : foot < 8 ? 'six or so' : foot < 13 ? 'ten or so' : foot < 21 ? 'more than a dozen' : 'twenty plus';
   if (!armor) return n;
-  const v = armor === 1 ? 'armour' : `${armor} vehicles`;
+  const v = armor === 1 ? 'armor' : `${armor} vehicles`;
   return n ? `${n} with ${v}` : v;
 }
 
@@ -25,11 +25,11 @@ export function radioText(m: RadioMessage): string {
     case 'takingFire':
       return pick(`Taking fire from the ${d.dir}. Can’t see them.`, `Shots from the ${d.dir}, nobody in sight.`);
     case 'needAntiTank':
-      return pick('Armour on us and nothing to stop it. Need anti-tank here.', 'Need anti-tank up here, now.');
+      return pick('Armor on us and nothing to stop it. Need anti-tank here.', 'Need anti-tank up here, now.');
     case 'needPeople':
       return pick('Too many for us. Send reinforcements.', 'We’re outnumbered. Need more people here.');
     case 'needMortar':
-      return 'They’re up on the walls. Need mortars or armour on them.';
+      return 'They’re up on the walls. Need mortars or armor on them.';
     case 'needRelief':
       return 'Everyone’s hit. We won’t last here without relief.';
     case 'losses':

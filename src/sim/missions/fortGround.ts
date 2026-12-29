@@ -31,7 +31,7 @@ export const SPOTS: readonly Hide[] = [
     name: 'The river bed',
     where: 'in the river bed',
     good: 'A long way out and well hidden. It comes out on the north side of the fort, by the stores.',
-    say: 'The river bed it is. It takes you all the way to the north side of the fort, and the stores are just behind that wall.',
+    say: 'The river bed, then. It takes you all the way to the north side of the fort, and the stores are just behind that wall.',
   },
   {
     x: 95.5,
@@ -39,7 +39,7 @@ export const SPOTS: readonly Hide[] = [
     name: 'The ruined house',
     where: 'in the ruined house',
     good: 'The nearest of the three, right in front of the west gate. The gunners on the towers look this way.',
-    say: 'The ruined house. That is close, and right in front of their west gate. Mind the gunners on the towers.',
+    say: 'The ruined house. That’s close, right in front of their west gate. Watch out for the gunners on the towers.',
   },
   {
     x: 96.5,
@@ -47,7 +47,7 @@ export const SPOTS: readonly Hide[] = [
     name: 'The farm',
     where: 'by the farm',
     good: 'Fields and orchards almost as far as the south wall, and the generator is right behind it.',
-    say: 'The farm. There is something growing almost as far as the south wall, and their generator is right behind it.',
+    say: 'The farm. There are fields almost as far as the south wall, and their generator is right behind it.',
   },
 ];
 

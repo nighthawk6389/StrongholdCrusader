@@ -508,7 +508,7 @@ export class GameRenderer {
 
   /**
    * Effects that run on their own: burning fuel trenches, smoke from badly damaged buildings,
-   * factory chimneys and the hub's cooking fire, dust behind moving vehicles.
+   * factory chimneys and the hub's cooking fire, dust behind moving vehicles, smoke out of shot-up ones.
    */
   private ambientFx(dt: number): void {
     if (dt <= 0) return;
@@ -569,6 +569,8 @@ export class GameRenderer {
       const t = UNIT_TYPES[u.kind[i]];
       if (!t.vehicle || t.fly) continue;
       if (u.owner[i] !== this.team && seen[i] !== 1) continue;
+      // (Shot to pieces: you can tell from the smoke.)
+      if (u.hp[i] < t.hp * 0.4 && chance(5)) p.blackSmoke(u.x[i] + Math.sin(u.heading[i]) * 0.6, map.heightAt(u.x[i], u.z[i]) + 0.7, u.z[i] + Math.cos(u.heading[i]) * 0.6, 0.55);
       const dx = u.x[i] - u.px[i];
       const dz = u.z[i] - u.pz[i];
       const sp = Math.hypot(dx, dz);

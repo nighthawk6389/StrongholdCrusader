@@ -85,7 +85,7 @@ describe('what gets reported', () => {
     expect(c.data.foot).toBeGreaterThan(2);
     expect(Math.hypot(c.x - 45.5, c.z - 27.5)).toBeLessThan(3);
     expect(sim.units.owner[c.target]).toBe(ENEMY);
-    expect(radioText(c)).toMatch(/^Contact, north-east, .+ with armour\.$/);
+    expect(radioText(c)).toMatch(/^Contact, north-east, .+ with armor\.$/);
     // Nobody here can stop a vehicle: they ask for somebody who can.
     const need = all.find((m) => m.key === 'needAntiTank')!;
     expect(need.prio).toBe(Prio.High);
@@ -182,7 +182,7 @@ describe('wording', () => {
 
   it('rough strength', () => {
     expect(strength(1, 0)).toBe('one');
-    expect(strength(6, 1)).toBe('six or so with armour');
+    expect(strength(6, 1)).toBe('six or so with armor');
     expect(strength(0, 2)).toBe('2 vehicles');
     expect(strength(40, 0)).toBe('twenty plus');
   });
