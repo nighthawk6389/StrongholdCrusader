@@ -160,7 +160,9 @@ export const storm: MissionScript = {
     }
     if (team.length === 0) sim.finish('defeat', 'Nobody came back from the station.');
     else if (m.stage === 2) {
-      if (m.near(sim, 'team', PICKUP, 5, true)) {
+      const pickup = m.check(sim, PICKUP, 5, team, team.length, 'Helicopter');
+      m.spots = [pickup];
+      if (pickup.done) {
         m.settle(1, false);
         m.settle(2, true);
         sim.finish('victory', 'The radar is gone and so are you.');

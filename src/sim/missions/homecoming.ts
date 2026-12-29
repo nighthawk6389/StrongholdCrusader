@@ -97,7 +97,8 @@ export const homecoming: MissionScript = {
     if (m.stage === 0) {
       const drones = m.group('drone');
       point(m, sim, drones[0]);
-      const over = (c: { x: number; z: number }): boolean => m.near(sim, 'drone', c, LOOK);
+      const over = (c: { x: number; z: number }): boolean => m.check(sim, c, LOOK, drones, 1, '').done;
+      m.spots = m.sites.filter((_, k) => !m.goal.includes(k)).map((c) => m.check(sim, c, LOOK, drones, 1, 'Camp', 'Fly over it'));
       let found = over(camp);
       m.sites.forEach((s, k) => {
         if (k === m.vars.site || m.goal.includes(k) || !over(s)) return;
@@ -158,8 +159,10 @@ export const homecoming: MissionScript = {
       } else if (team.length === 0) sim.finish('defeat', 'The team never reached the officer.');
     } else {
       const [officer] = m.group('officer');
+      const home = m.check(sim, base, 4, m.group('officer'), 1, 'Home', 'Bring the officer here');
+      m.spots = [home];
       if (officer === undefined) sim.finish('defeat', 'The officer was killed.');
-      else if (Math.hypot(u.x[officer] - base.x, u.z[officer] - base.z) < 4) {
+      else if (home.done) {
         m.settle(2, m.losses === 0);
         sim.finish('victory', 'The officer is home.');
       } else if ((sim.tick - m.since) % (5 * TICK_RATE) === 0) {

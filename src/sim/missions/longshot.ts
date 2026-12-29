@@ -2,7 +2,7 @@ import { phaseStartSec, TICK_RATE, TICK_SEC } from '../clock';
 import type { Sim } from '../sim';
 import { Order } from '../units';
 import { UNIT_TYPES, UnitKind } from '../unitTypes';
-import { ENEMY, PLAYER, Site, type MissionScript, type Point } from './common';
+import { ENEMY, PLAYER, Site, type MissionScript, type Point, type Spot } from './common';
 import { AWAY, CAMP, GUNS, layLongshot, LIE_UP, PERCHES, PICKUP } from './longshotGround';
 import type { Mission } from './mission';
 
@@ -22,6 +22,8 @@ const HAUNTS = ['the fire', 'the hut', 'the path between them'];
 /** How far off a marksman can be of any use, and how long they have to have settled. */
 const FAR = 33.5;
 const SETTLE_SEC = 1.2;
+/** Round each of the places to shoot from. */
+const PERCH_R = 2.4;
 
 /** Seconds after the shot before anybody sets out after you: if they heard it, and if they have to work it out. */
 const HUNT_SEC = { heard: 9, unheard: 38 };
@@ -52,6 +54,22 @@ function overlooks(m: Mission, sim: Sim, shot: number): boolean[] {
     if (Math.hypot(p.x - u.x[shot], p.z - u.z[shot]) > FAR) return false;
     return sim.map.clearLine(u.x[shot], sim.combat.shootY(shot), u.z[shot], p.x, sim.map.heightAt(p.x, p.z) + 0.6, p.z);
   });
+}
+
+/** Places to shoot from, and what the marksman can see from where he is. (Anywhere else with a view does as well.) */
+function perches(m: Mission, sim: Sim, shot: number, still: boolean, good: boolean): Spot[] {
+  const u = sim.units;
+  const word = !good
+    ? `You see ${m.vars.view ?? 0} of the 3 officers from here. Move along a little`
+    : !still
+      ? 'Good view: stop here'
+      : m.mood === 'quiet' || m.mood === 'uneasy'
+        ? 'Good view: keep still'
+        : 'Good view. Wait until they calm down';
+  const list = PERCHES.map((p) => m.check(sim, p, PERCH_R, [shot], 1, p.name, 'Marksman up here'));
+  if (good && still && !list.some((s) => s.done)) list.push(m.check(sim, { x: u.x[shot], z: u.z[shot] }, 1.4, [shot], 1, 'Good view'));
+  for (const s of list) if (s.done) [s.done, s.hint] = [good, word];
+  return list;
 }
 
 /** "the fire and the hut" */
@@ -120,10 +138,12 @@ export const longshot: MissionScript = {
     },
     {
       title: 'Find out which one',
+      mark: 'Telephone line',
       text: 'Two of the three officers are doubles. Take the operator round behind the camp and tap the telephone line: by the river bed in the north, or the crops in the south.',
     },
     {
       title: 'One shot',
+      mark: 'The officers',
       text: 'Back to the marksman. Shoot while their guns are firing, so nobody hears it. Hit the wrong man and the colonel runs for his car.',
     },
     { title: 'Get out', text: 'Both of you to the truck track in the south-west. They will come looking, so stay low and off the road.' },
@@ -262,7 +282,11 @@ export const longshot: MissionScript = {
         m.marker = { x: near.x, z: near.z };
         // (Pausing on the way there doesn't count.)
         const still = u.order[shot] !== Order.Move && Math.hypot(u.x[shot] - u.px[shot], u.z[shot] - u.pz[shot]) < 0.01;
-        m.vars.still = still && sim.tick % 5 === 0 ? (overlooks(m, sim, shot).filter(Boolean).length >= 2 ? (m.vars.still ?? 0) + 5 * TICK_SEC : 0) : still ? (m.vars.still ?? 0) : 0;
+        if (sim.tick % 5 === 0) m.vars.view = overlooks(m, sim, shot).filter(Boolean).length;
+        const good = (m.vars.view ?? 0) >= 2;
+        if (!still || !good) m.vars.still = 0;
+        else if (sim.tick % 5 === 0) m.vars.still = (m.vars.still ?? 0) + 5 * TICK_SEC;
+        m.spots = perches(m, sim, shot, still, good);
       }
       // (Not while they are after somebody: that would be a poor place to have to start again from.)
       const calm = m.mood === 'quiet' || m.mood === 'uneasy';
@@ -304,7 +328,10 @@ export const longshot: MissionScript = {
     } else hunt(m, sim);
     if (sim.result) return;
     if (pair.length === 0) sim.finish('defeat', m.stage === 3 ? 'The colonel is dead, but nobody came home.' : 'You lost them both.');
-    else if (m.stage === 3 && m.near(sim, 'pair', PICKUP, 4.5, true)) {
+    else if (m.stage === 3) {
+      const out = m.check(sim, PICKUP, 4.5, pair, pair.length, 'Truck track');
+      m.spots = [out];
+      if (!out.done) return;
       m.settle(1, true);
       m.settle(2, true);
       sim.finish('victory', 'The colonel is dead, and you are both gone before they know where to look.');

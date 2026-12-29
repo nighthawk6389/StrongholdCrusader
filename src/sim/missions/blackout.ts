@@ -24,6 +24,7 @@ export const blackout: MissionScript = {
     },
     {
       title: 'Take the fortress',
+      mark: 'Their HQ',
       text: 'The assault force is yours. Blow the wall where it is weakest, then destroy the HQ or kill their Commander.',
     },
   ],

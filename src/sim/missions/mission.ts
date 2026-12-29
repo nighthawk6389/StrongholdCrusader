@@ -10,7 +10,7 @@ import { UNIT_TYPES, UnitKind } from '../unitTypes';
 import type { Column } from './besiege';
 import { blackout } from './blackout';
 import { outfitFor, type CampaignOrders, type EdgeKey, type KitKey, type Night } from './orders';
-import { ENEMY, PLAYER, type MissionInfo, type MissionKey, type MissionScript, type Point } from './common';
+import { centre, ENEMY, PLAYER, type MissionInfo, type MissionKey, type MissionScript, type Point, type Spot } from './common';
 import { convoy } from './convoy';
 import { eve, fort } from './fort';
 import { founding } from './founding';
@@ -58,6 +58,8 @@ export interface MissionStatus {
   marker: Point | null;
   /** Other places that would do (somewhere to shoot from). */
   places: Point[];
+  /** Where people have to be right now. */
+  spots: readonly Spot[];
   bonus: { text: string; state: BonusState }[];
 }
 
@@ -81,6 +83,7 @@ export class Mission implements Controller {
   groups: Record<string, number[]> = {};
   marker: Point | null = null;
   places: Point[] = [];
+  spots: Spot[] = [];
   note: MissionStatus['note'] = null;
   timer: number | null = null;
   /** Something learnt on the way that belongs with the instructions. */
@@ -189,8 +192,17 @@ export class Mission implements Controller {
       note: this.note ?? this.shiftNote(sim),
       marker: this.marker,
       places: this.places,
+      spots: this.stage < 0 ? [] : this.spots,
       bonus: this.info.bonus.map((text, i) => ({ text, state: this.bonus[i] })),
     };
+  }
+
+  /** What a marker stands for: as the stage puts it, or the building it is on. */
+  nameOf(sim: Sim, at: Point): string {
+    const { mark } = this.script.stages[Math.max(0, this.stage)];
+    if (mark) return mark;
+    const s = sim.structures.find((b) => Math.hypot(centre(b).x - at.x, centre(b).z - at.z) < 0.8);
+    return s ? STRUCTURE_DEFS[s.kind].name : '';
   }
 
   /** What each stage asks for, in order (for the briefing). */
@@ -235,6 +247,7 @@ export class Mission implements Controller {
   begin(sim: Sim, stage: number, view: MissionViewKind, units: readonly number[], at: Point, groups: (readonly number[])[] = []): void {
     this.stage = stage;
     this.since = sim.tick;
+    this.spots = [];
     this.exposure = 0;
     this.timer = null;
     this.note = null;
@@ -352,12 +365,11 @@ export class Mission implements Controller {
     return false;
   }
 
-  /** Is anyone (or everyone) in the group within `d` of a point? */
-  near(sim: Sim, group: string, at: Point, d: number, all = false): boolean {
+  /** Who of these has got to a place, and whether that's enough. (Put it in `spots` and the player sees the same.) */
+  check(sim: Sim, at: Point, r: number, who: readonly number[], need: number, label: string, hint?: string): Spot {
     const u = sim.units;
-    const g = this.group(group);
-    const close = (i: number): boolean => !sim.devices.hidden(i) && Math.hypot(u.x[i] - at.x, u.z[i] - at.z) < d;
-    return g.length > 0 && (all ? g.every(close) : g.some(close));
+    const inside = who.filter((i) => !sim.devices.hidden(i) && Math.hypot(u.x[i] - at.x, u.z[i] - at.z) < r);
+    return { x: at.x, z: at.z, r, label, inside, need, done: need > 0 && inside.length >= need, ...(hint ? { hint } : {}) };
   }
 
   count(sim: Sim, owner: number, at: Point, d: number): number {

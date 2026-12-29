@@ -61,13 +61,15 @@ describe('chapter one: the night before', () => {
     expect(lit(sim)).toBe(0);
     expect(sim.devices.rigs.get(m.goal[1])).toBe(true);
     expect(sim.structureById(m.goal[1])).toBeTruthy();
-    // The fuse is long enough to walk home on.
+    // The fuse is long enough to walk home on, and once everybody is there it goes at once.
+    run(40);
     expect(m.bonus[2]).toBe('open');
-    place(sim, i, LIE_UP.x, LIE_UP.z);
-    run(40);
-    expect(sim.result).toBeNull();
     expect(m.status(sim).note?.text).toMatch(/stores go up/);
-    run(40);
+    place(sim, i, LIE_UP.x, LIE_UP.z);
+    run(1);
+    expect(m.bonus[2]).toBe('won');
+    expect(sim.result).toBeNull();
+    run(4.5);
     expect(m.bonus).toEqual(['won', 'won', 'won']);
     expect(sim.structureById(m.goal[2])).toBeFalsy();
     expect(sim.result?.result).toBe('victory');

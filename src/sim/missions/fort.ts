@@ -82,7 +82,7 @@ export const eve: MissionScript = {
     chapter: true,
   },
   stages: [
-    { title: 'Into the fort', text: 'The river bed goes round the north side of the fort, the ditch and the orchards to the south side. Throw a rope over the wall where nobody is looking.' },
+    { title: 'Into the fort', mark: 'The fort', text: 'The river bed goes round the north side of the fort, the ditch and the orchards to the south side. Throw a rope over the wall where nobody is looking.' },
     {
       title: 'Break what you can',
       text: 'The generator, the west gate, the stores: each one makes tomorrow easier. Do as many as you dare, in any order, then go back to where you were hiding. First light is at five.',
@@ -205,7 +205,7 @@ export const eve: MissionScript = {
     const fuse = Math.min(...[...sim.devices.fuses.values()].map((at) => (at - sim.tick) / TICK_RATE));
     const rest = night - sim.elapsed;
     m.note = Number.isFinite(fuse)
-      ? { text: `The stores go up in ${Math.ceil(fuse)} s`, good: fuse < 8 }
+      ? { text: `The stores go up in ${Math.ceil(fuse)} s, or as soon as you are ${ops.length > 1 ? 'both ' : ''}back`, good: fuse < 8 }
       : rest < 120
         ? { text: rest > 0 ? `First light in ${Math.ceil(rest)} s` : 'It is getting light: they can see you', good: false }
         : null;
@@ -213,13 +213,21 @@ export const eve: MissionScript = {
     if (ops.length === 0) return sim.finish('defeat', deeds ? 'Neither of them came back. What they did in there still counts.' : 'Neither of them came back.');
     // Everybody home, and nothing left that's about to go off: they leave, unless you walk away again.
     for (const i of ops) if (Math.hypot(u.x[i] - lair.x, u.z[i] - lair.z) > 14) m.vars[`out${i}`] = 1;
-    const home = (deeds > 0 || m.alarm || rest < 0) && !Number.isFinite(fuse) && m.near(sim, 'operators', lair, 6, true);
+    const out = m.check(sim, lair, 6, ops, ops.length, 'Way out');
+    m.spots = m.stage >= 1 ? [out] : [];
+    // (Nobody has to sit there watching a fuse burn down.)
+    const burning = Number.isFinite(fuse);
+    if (out.done && burning) for (const [id, at] of sim.devices.fuses) sim.devices.fuses.set(id, Math.min(at, sim.tick + 10));
+    const early = deeds === 0 && !m.alarm && rest >= 0;
+    if (out.done && (early || burning)) [out.done, out.hint] = [burning, burning ? 'Everybody is out: there it goes' : 'Not yet: break something first'];
+    const home = out.done && !burning;
     if (!home) m.vars.home = 0;
     else {
       m.vars.home ||= sim.tick;
-      // (One who has only been waiting there gets longer to decide.)
-      const left = (ops.some((i) => m.vars[`out${i}`]) ? 6 : 20) - (sim.tick - m.vars.home) / TICK_RATE;
+      // (One who has only been waiting there gets longer to decide. Once the stores are gone there's nothing left to go back for.)
+      const left = (m.bonus[2] !== 'open' ? 4 : ops.some((i) => m.vars[`out${i}`]) ? 6 : 20) - (sim.tick - m.vars.home) / TICK_RATE;
       m.note = { text: `Leaving in ${Math.max(0, Math.ceil(left))} s. Walk away if you are not done`, good: true };
+      out.hint = `Leaving in ${Math.max(0, Math.ceil(left))} s`;
       if (left > 0) return;
       const quiet = m.alarm ? '' : ' They still do not know that anybody was there.';
       sim.finish('victory', `${['You got out, but the fort is as it was.', 'One thing less to worry about tomorrow.', 'Two things less to worry about tomorrow.', 'All three. Tomorrow they will wonder what is wrong with this place.'][deeds]}${quiet}`);
@@ -252,9 +260,9 @@ export const fort: MissionScript = {
     chapter: true,
   },
   stages: [
-    { title: 'Raise an army', text: 'Build, train soldiers and see to your own walls: they will come for you too. The fort is east along the road. To win, destroy its HQ or kill their Commander.' },
-    { title: 'The first night', text: 'Darkness hides an army as well as a man. Destroy the HQ in the fort, or kill their Commander.' },
-    { title: 'Take the fort', text: 'The column has reached your camp. Destroy the HQ in the fort, or kill their Commander.' },
+    { title: 'Raise an army', mark: 'Their HQ', text: 'Build, train soldiers and see to your own walls: they will come for you too. The fort is east along the road. To win, destroy its HQ or kill their Commander.' },
+    { title: 'The first night', mark: 'Their HQ', text: 'Darkness hides an army as well as a man. Destroy the HQ in the fort, or kill their Commander.' },
+    { title: 'Take the fort', mark: 'Their HQ', text: 'The column has reached your camp. Destroy the HQ in the fort, or kill their Commander.' },
   ],
   base: CAMP,
   foe: FORT,

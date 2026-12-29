@@ -49,7 +49,8 @@ export class Overheads {
     return heard;
   }
 
-  update(sim: Sim, me: number, view: Projector, alpha: number, dt: number, controlled: number): void {
+  /** `placed`: those standing where the mission wants them. */
+  update(sim: Sim, me: number, view: Projector, alpha: number, dt: number, controlled: number, placed: ReadonlySet<number>): void {
     const u = sim.units;
     const { vision, awareness, tick } = sim;
     for (let k = this.lines.length - 1; k >= 0; k--) {
@@ -74,6 +75,7 @@ export class Overheads {
         // (The one you control has the big display round the crosshair.)
         const n = i === controlled || !vision.sneaks(i) ? 0 : vision.suspicion(i);
         if (n > 0.04) this.mark(sim, view, i, alpha, n >= 1 ? 'seen' : 'eye', Math.min(1, n));
+        else if (placed.has(i) && i !== controlled) this.mark(sim, view, i, alpha, 'placed', 1);
         continue;
       }
       if (!vision.isSeen(me, i) || this.lines.some((l) => l.unit === i)) continue;

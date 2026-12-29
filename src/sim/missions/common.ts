@@ -13,6 +13,19 @@ export interface Point {
   z: number;
 }
 
+/** Somewhere people have to be, and how that is going. What counts and what's shown to the player are this one thing. */
+export interface Spot extends Point {
+  /** How close is close enough. */
+  r: number;
+  label: string;
+  /** Who is there, how many it takes, and whether that's enough. */
+  inside: number[];
+  need: number;
+  done: boolean;
+  /** What to do here, when a head count doesn't say it. */
+  hint?: string;
+}
+
 export type MissionKey = 'blackout' | 'relief' | 'homecoming' | 'storm' | 'convoy' | 'longshot' | 'turncoat' | 'founding' | 'eve' | 'fort' | 'hold' | 'vigil';
 
 export interface MissionInfo {
@@ -31,6 +44,8 @@ export interface MissionInfo {
 interface Stage {
   title: string;
   text: string;
+  /** What the marker stands for. (Left out: the building it is on.) */
+  mark?: string;
 }
 
 /** Everything that makes one mission different from another. */

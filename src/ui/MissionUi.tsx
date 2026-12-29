@@ -65,6 +65,14 @@ export function MissionCard({ game }: { game: GameActions }) {
       {control ? `${Math.round(m.distance)} m` : 'marked'}
     </span>
   );
+  // Somebody is where they should be: that's worth more than the way there.
+  const spot = m.spots.find((s) => s.done) ?? m.spots.find((s) => s.inside.length > 0 && s.need > 1);
+  const here = spot && (
+    <span className={`mission-way ${spot.done ? 'done' : ''}`}>
+      {spot.done && <Icon name="check" size={14} />}
+      {spot.done ? 'In place' : `${spot.inside.length} of ${spot.need} here`}
+    </span>
+  );
   const exposure = m.exposure !== null && (
     <div className={`mission-seen ${m.mood === 'quiet' ? (m.exposure > 0.05 ? 'warm' : '') : m.mood === 'uneasy' ? 'warm' : m.mood}`}>
       <span>{m.mood === 'quiet' && m.exposure > 0.05 ? 'They see something' : MOOD[m.mood]}</span>
@@ -76,7 +84,7 @@ export function MissionCard({ game }: { game: GameActions }) {
   if (tucked) {
     return (
       <button type="button" className={`panel mission-card tucked ${control ? 'in-control' : ''}`} onClick={() => setHidden(false)}>
-        {m.title} {m.timer !== null ? clock(m.timer) : way}
+        {m.title} {m.timer !== null ? clock(m.timer) : (here ?? way)}
       </button>
     );
   }
@@ -87,7 +95,7 @@ export function MissionCard({ game }: { game: GameActions }) {
           {small && control ? 'Goal' : m.name} {m.stage + 1}/{m.stages}
           <Icon name="info" size={13} />
         </button>
-        {m.timer !== null ? <span className="mission-timer">{clock(m.timer)}</span> : way}
+        {m.timer !== null ? <span className="mission-timer">{clock(m.timer)}</span> : (here ?? way)}
         <button type="button" className="tut-x" onClick={() => setHidden(true)} title="Hide">
           –
         </button>

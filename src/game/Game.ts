@@ -19,6 +19,7 @@ import type { ShotEvent } from '../render/rounds';
 import { DeviceTags } from './deviceTags';
 import { LeaderTags } from './leaderTags';
 import { Overheads } from './overheads';
+import { SpotTags } from './spotTags';
 import { RadioLog, openCalls } from './radioLog';
 import { Soundscape } from './soundscape';
 import { aimedAt, nextInSquad, orderSquad, squadOf, successor, type GroundOrder } from './squad';
@@ -50,6 +51,8 @@ const TOO_SLOW = 300;
 /** Guns that don't throw out empty cases. */
 const CASELESS: ReadonlySet<string> = new Set(['cannon', 'rocket', 'shotgun', 'bolt']);
 const NO_SELECTION: ReadonlySet<number> = new Set();
+/** How far in from the edge of the screen a sign stays: left, top, right, bottom (clear of the bars and buttons). */
+const EDGE = { above: [90, 130, 90, 150], foot: [90, 198, 90, 130], smallAbove: [90, 92, 90, 84], smallFoot: [90, 152, 90, 84] };
 const SLOWMO_KEY = 'slowmo';
 /** Real seconds between autosaves while playing. */
 const AUTOSAVE_SEC = 30;
@@ -287,6 +290,8 @@ export class Game implements GameActions {
   private readonly leaderTags: LeaderTags;
   readonly deviceTags: DeviceTags;
   private readonly overheads: Overheads;
+  private readonly spotTags: SpotTags;
+  private cardAt: DOMRect | null = null;
   /** Last plain move order, to tell a second click on the same spot (= run). */
   private lastMove = { x: 0, z: 0, at: -1e9, ids: '' };
   private readonly basePos: { x: number; z: number };
@@ -347,6 +352,7 @@ export class Game implements GameActions {
     this.leaderTags = new LeaderTags(overlay);
     this.deviceTags = new DeviceTags(overlay);
     this.overheads = new Overheads(overlay);
+    this.spotTags = new SpotTags(overlay);
     this.renderer.rounds.heard = (e, offsets, every) => this.hearGun(e, offsets, every);
 
     const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
@@ -649,7 +655,8 @@ export class Game implements GameActions {
     }
     this.renderer.render(this.view(this.paused ? 1 : this.acc / TICK_SEC, dt, gameDt, events));
 
-    this.overheads.update(this.sim, this.player, this.renderer, this.paused ? 1 : this.acc / TICK_SEC, gameDt, this.controlled);
+    this.showSpots();
+    this.overheads.update(this.sim, this.player, this.renderer, this.paused ? 1 : this.acc / TICK_SEC, gameDt, this.controlled, this.spotTags.placed);
     this.leaderTags.update(this.sim, this.controlled >= 0 || this.controlledStruct >= 0 ? NO_SELECTION : this.selected, this.renderer, this.paused ? 1 : this.acc / TICK_SEC);
 
     this.deviceTags.update(this.sim, this.controlledStruct >= 0 || this.sim.result ? NO_SELECTION : this.selected, this.controlled, this.renderer);
@@ -1122,6 +1129,15 @@ export class Game implements GameActions {
   }
 
   // ------------------------------------------------------------------ missions
+
+  /** Signs over the places the mission is about; a sound when somebody gets to where they should be. */
+  private showSpots(): void {
+    const small = window.innerHeight <= 500;
+    const foot = this.controlled >= 0 || this.controlledStruct >= 0;
+    if (this.sim.mission && this.frames % 15 === 0) this.cardAt = document.querySelector('.mission-card')?.getBoundingClientRect() ?? null;
+    const news = this.spotTags.update(this.sim, this.controlled, this.renderer, !this.briefing && !this.sim.result, EDGE[small ? (foot ? 'smallFoot' : 'smallAbove') : foot ? 'foot' : 'above'], this.cardAt);
+    if (news && !this.paused) audio.play(news === 'all' ? 'hire' : 'click', undefined, undefined, news === 'all' ? 0.6 : 1);
+  }
 
   private pushMission(): void {
     const m = this.sim.mission;
@@ -2200,10 +2216,12 @@ export class Game implements GameActions {
       ctx.fillRect((s.tx + s.w / 2) * sx - 3, (s.tz + s.h / 2) * sz - 3, 6, 6);
     }
     const goal = sim.mission?.status(sim).marker;
+    // (Green: somebody is where they should be.)
+    const reached = (p: { x: number; z: number }): boolean => !!sim.mission?.spots.some((s) => s.done && Math.hypot(p.x - s.x, p.z - s.z) < 2);
     for (const p of sim.mission?.places ?? []) {
       if (goal && Math.hypot(p.x - goal.x, p.z - goal.z) < 2) continue;
       const [gx, gz] = [p.x * sx, p.z * sz];
-      ctx.strokeStyle = '#ffc65c';
+      ctx.strokeStyle = reached(p) ? '#7dff8a' : '#ffc65c';
       ctx.lineWidth = 1.3;
       ctx.beginPath();
       ctx.moveTo(gx, gz - 3.6);
@@ -2215,7 +2233,7 @@ export class Game implements GameActions {
     }
     if (goal) {
       const [gx, gz] = [goal.x * sx, goal.z * sz];
-      ctx.fillStyle = '#ffc65c';
+      ctx.fillStyle = reached(goal) ? '#7dff8a' : '#ffc65c';
       ctx.strokeStyle = 'rgba(0, 0, 0, 0.7)';
       ctx.lineWidth = 1;
       ctx.beginPath();

@@ -87,9 +87,9 @@ export const vigil: MissionScript = {
     chapter: true,
   },
   stages: [
-    { title: 'Last light', text: 'The marker shows where they would get in as things stand. Light the walls, put somebody next to the generator and the gates, and keep a few soldiers ready to go out.' },
+    { title: 'Last light', mark: 'Your weakest spot', text: 'The marker shows where they would get in as things stand. Light the walls, put somebody next to the generator and the gates, and keep a few soldiers ready to go out.' },
     { title: 'Somebody is out there', text: 'They send special forces first, for your lights and for a gate. Everybody else is waiting for that gate to open.' },
-    { title: 'The guns', text: 'Two howitzers are shelling you, and no wall stops that. Go out and destroy them.' },
+    { title: 'The guns', mark: 'Howitzer', text: 'Two howitzers are shelling you, and no wall stops that. Go out and destroy them.' },
     { title: 'Until it gets light', text: 'One last push before the sun is up. Keep the HQ and your Commander safe.' },
   ],
   base: CAMP,

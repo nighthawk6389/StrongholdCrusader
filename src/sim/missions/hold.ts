@@ -68,9 +68,9 @@ export const hold: MissionScript = {
     chapter: true,
   },
   stages: [
-    { title: 'Put the place in order', text: 'The marker shows where they would get in as things stand, and it moves as you build. Close the holes, man the walls and train whoever you can pay for.' },
-    { title: 'Hold the road', text: 'Keep the HQ and your Commander safe. The fort will be attacked too: group 2 is there.' },
-    { title: 'Everything they have left', text: 'One last push, wherever you are weakest. Keep the HQ and your Commander safe.' },
+    { title: 'Put the place in order', mark: 'Your weakest spot', text: 'The marker shows where they would get in as things stand, and it moves as you build. Close the holes, man the walls and train whoever you can pay for.' },
+    { title: 'Hold the road', mark: 'The fort', text: 'Keep the HQ and your Commander safe. The fort will be attacked too: group 2 is there.' },
+    { title: 'Everything they have left', mark: 'The fort', text: 'One last push, wherever you are weakest. Keep the HQ and your Commander safe.' },
   ],
   base: CAMP,
   foe: FORT,

@@ -24,9 +24,9 @@ export const relief: MissionScript = {
     seed: 6021,
   },
   stages: [
-    { title: 'Dig in', text: 'They come from the east. Build, lay mines, man the walls and put someone on the gun tower. The fuel drums out there burn well: one round is enough.' },
+    { title: 'Dig in', mark: 'They come from here', text: 'They come from the east. Build, lay mines, man the walls and put someone on the gun tower. The fuel drums out there burn well: one round is enough.' },
     { title: 'Hold the outpost', text: 'Keep the HQ standing. Select the gun tower and take control to fire it yourself.' },
-    { title: 'Silence the guns', text: 'The relief column is here. Two howitzers are shelling you from the east: destroy them both.' },
+    { title: 'Silence the guns', mark: 'Howitzer', text: 'The relief column is here. Two howitzers are shelling you from the east: destroy them both.' },
   ],
   base,
   foe,

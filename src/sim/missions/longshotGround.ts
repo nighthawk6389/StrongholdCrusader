@@ -22,10 +22,10 @@ export const GUNS: readonly Spot[] = [
 ];
 
 /** Places to shoot from: the best roof in the village, the hut on the bluff, the water tank in the fields. */
-export const PERCHES: readonly (Spot & { key: 'roof' | 'bluff' | 'tank' })[] = [
-  { key: 'roof', x: 78, z: 75 },
-  { key: 'bluff', x: 90.5, z: 51.5 },
-  { key: 'tank', x: 92, z: 104 },
+export const PERCHES: readonly (Spot & { key: 'roof' | 'bluff' | 'tank'; name: string })[] = [
+  { key: 'roof', name: 'Tall house', x: 78, z: 75 },
+  { key: 'bluff', name: 'Hut on the bluff', x: 90.5, z: 51.5 },
+  { key: 'tank', name: 'Water tank', x: 92, z: 104 },
 ];
 
 export function layLongshot(seed: number): GameMap {

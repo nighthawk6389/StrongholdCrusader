@@ -10,6 +10,7 @@ import { ShaderGate } from './gate';
 import { gunOf, KNEEL_CLIMB } from '../sim/guns';
 import { Posture } from '../sim/units';
 import { ViewCones } from './cones';
+import { SpotRings } from './spots';
 import { Rounds } from './rounds';
 import { RopeRenderer } from './ropes';
 import { Sandstorm } from './storm';
@@ -104,6 +105,7 @@ export class GameRenderer {
   readonly storm = new Sandstorm();
   /** Enemies' fields of view, shown while special forces are selected or under control. */
   readonly cones: ViewCones;
+  private readonly spots: SpotRings;
   /** Shots, spread out into the rounds they stand for. */
   readonly rounds = new Rounds((i) => this.sim.units.kind[i]);
   readonly fx: Fx;
@@ -208,6 +210,8 @@ export class GameRenderer {
     this.scene.add(this.ropes.group, this.storm.group);
     this.cones = new ViewCones(sim);
     this.scene.add(this.cones.mesh);
+    this.spots = new SpotRings(sim.map);
+    this.scene.add(this.spots.mesh);
     this.fx = new Fx(sim.map, (i) => sim.units.kind[i], quality.name === 'low');
     this.scene.add(this.fx.group);
     this.dayNight = new DayNight(this.scene, this.structures, quality.shadows);
@@ -480,6 +484,7 @@ export class GameRenderer {
       if (u.isAlive(f.controlled) && vision.sneaks(f.controlled)) this.sneaks.push(f.controlled);
     } else for (const i of f.selected) if (u.isAlive(i) && vision.sneaks(i)) this.sneaks.push(i);
     this.cones.update(f.dt, team, getSettings().cones ? this.sneaks : [], f.controlled >= 0 ? 0.4 : 0.9);
+    this.spots.update(f.dt, this.sim.result ? [] : (this.sim.mission?.spots ?? []));
     this.renderer.toneMappingExposure = this.nvg ? 1 + 0.8 * this.dayNight.night : (this.dayNight.rich?.palette.exposure ?? 1);
     if (this.rich) {
       this.rich.update(gdt, this.closeUp!.view, this.dayNight.rich!.palette.lamps);
@@ -746,6 +751,30 @@ export class GameRenderer {
     out.x = rect.left + ((v.x + 1) / 2) * rect.width;
     out.y = rect.top + ((1 - v.y) / 2) * rect.height;
     return true;
+  }
+
+  /**
+   * The same, but a point that's out of view (or behind you) goes to the edge of the screen, `inset` pixels in from
+   * its sides ([left, top, right, bottom]). `turn`: which way it lies from there, radians clockwise from up; null when it's in view.
+   */
+  toEdge(x: number, y: number, z: number, inset: readonly number[], out: { x: number; y: number; turn: number | null }): void {
+    const rect = this.canvas.getBoundingClientRect();
+    const [w, h] = [rect.width, rect.height];
+    const v = this.tmp2.set(x, y, z).applyMatrix4(this.camera.matrixWorldInverse);
+    const ahead = v.z < -0.2;
+    // (Behind you: off to whichever side it is, never straight up or down.)
+    if (ahead) v.applyMatrix4(this.camera.projectionMatrix);
+    else v.set((v.x < 0 ? -1 : 1) * Math.max(4, Math.abs(v.x)), Math.max(-1, Math.min(1, v.y / Math.max(1, Math.abs(v.x)))), 0);
+    const [px, py] = [((v.x + 1) / 2) * w, ((1 - v.y) / 2) * h];
+    const [l, t, r, b] = [inset[0], inset[1], w - inset[2], h - inset[3]];
+    if (ahead && px >= l && px <= r && py >= t && py <= b) {
+      [out.x, out.y, out.turn] = [rect.left + px, rect.top + py, null];
+      return;
+    }
+    const [cx, cy] = [(l + r) / 2, (t + b) / 2];
+    const [dx, dy] = [px - cx, py - cy];
+    const k = Math.min((r - l) / 2 / Math.max(1e-3, Math.abs(dx)), (b - t) / 2 / Math.max(1e-3, Math.abs(dy)));
+    [out.x, out.y, out.turn] = [rect.left + cx + dx * k, rect.top + cy + dy * k, Math.atan2(dx, -dy)];
   }
 }
 

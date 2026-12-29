@@ -201,8 +201,8 @@ export const founding: MissionScript = {
     keepOff(m, sim);
 
     // In place? (Whichever spot has two of them.)
-    const near = SPOTS.map((p) => ops.filter((i) => Math.hypot(u.x[i] - p.x, u.z[i] - p.z) < HIDE_R).length);
-    const k = near.findIndex((n) => n >= PAIR);
+    const near = SPOTS.map((p) => m.check(sim, p, HIDE_R, ops, PAIR, p.name));
+    const k = near.findIndex((s) => s.done);
     m.vars.placed = k + 1;
     if (k >= 0 && t < dusk) m.settle(0, true);
     if (m.stage === 2 && k >= 0) {
@@ -214,13 +214,14 @@ export const founding: MissionScript = {
       const from = ops.length ? { x: u.x[ops[0]], z: u.z[ops[0]] } : CAMP;
       const by = [...SPOTS].sort((a, b) => Math.hypot(a.x - from.x, a.z - from.z) - Math.hypot(b.x - from.x, b.z - from.z));
       [m.marker, m.places] = k >= 0 ? [SPOTS[k], m.stage === 3 ? [] : SPOTS.filter((_, j) => j !== k)] : [by[0], by.slice(1)];
+      m.spots = m.stage === 3 && k >= 0 ? [near[k]] : near;
       const left = dusk - t;
       m.clue = ops.length < PAIR ? `You need two of them, and ${ops.length ? 'one is' : 'both are'} gone. ${next ?? waiting(sim, ops.length)}` : k < 0 && m.stage === 3 ? 'They have left their hiding place. Two of them have to be there when the day ends.' : '';
       m.note = m.vars.placed
         ? { text: m.vars.calm ? 'All quiet: you can end the day' : 'They are in place', good: true }
         : left > 0 && left < 150
           ? { text: `Dark in ${Math.ceil(left)} s`, good: false }
-          : near.some((n) => n > 0)
+          : near.some((s) => s.inside.length > 0)
             ? { text: 'One of them is there. It takes two', good: false }
             : null;
     }

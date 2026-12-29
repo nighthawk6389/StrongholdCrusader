@@ -182,10 +182,12 @@ export const convoy: MissionScript = {
   stages: [
     {
       title: 'Set the ambush',
+      mark: 'They come through here',
       text: 'They like the north pass. The rock above it is rigged: send a soldier to bring it down and they must go south, past an old fuel stop. Lay mines, wire and ditches from the Build menu.',
     },
     {
       title: 'Stop the convoy',
+      mark: 'Truck',
       text: 'Three trucks, an armored car in front, a tank behind. They stop when they are hit, and then they fight. The middle truck is the command post: walk up to it and take it.',
     },
   ],

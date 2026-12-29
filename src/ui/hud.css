@@ -2328,6 +2328,9 @@ kbd {
   white-space: nowrap;
   color: #ffc65c;
 }
+.mission-way.done {
+  color: #8dff9a;
+}
 .mission-seen {
   display: grid;
   gap: 4px;
@@ -2988,6 +2991,131 @@ kbd {
   to {
     box-shadow: 0 0 0 5px rgba(255, 90, 46, 0.35);
   }
+}
+
+/* Standing where the mission wants them. */
+.head-mark[data-kind='placed'] {
+  width: 17px;
+  height: 17px;
+  background: #7dff8a;
+}
+.head-mark[data-kind='placed']::after,
+.spot-tag.done b::before {
+  content: '';
+  display: inline-block;
+  width: 4px;
+  height: 8px;
+  margin: 2px 0 0;
+  border: solid #0d2412;
+  border-width: 0 2.4px 2.4px 0;
+  rotate: 42deg;
+  vertical-align: top;
+}
+
+/* Signs over where the mission wants somebody (with a circle on the ground), and over what it wants done. */
+.spot-tag {
+  --tint: #ffc65c;
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  color: var(--tint);
+  font: 700 12.5px/16px system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0.85;
+}
+.spot-tag.main,
+.spot-tag.some,
+.spot-tag.done {
+  opacity: 1;
+}
+.spot-tag.done {
+  --tint: #8dff9a;
+}
+/* What points down at it, or (at the edge of the screen) toward it. */
+.spot-tag em {
+  position: absolute;
+  left: -7px;
+  top: -9px;
+  border: 7px solid transparent;
+  border-top: 9px solid var(--tint);
+  border-bottom: 0;
+}
+.spot-tag.edge em {
+  top: -5px;
+  rotate: calc(var(--turn, 0rad) + 180deg);
+}
+.spot-tag.here em {
+  display: none;
+}
+.spot-tag > div {
+  position: absolute;
+  left: 0;
+  bottom: 9px;
+  translate: -50% 0;
+  padding: 3px 9px 4px;
+  border-radius: 7px;
+  border: 1px solid var(--tint);
+  background: rgba(18, 15, 9, 0.8);
+  text-align: center;
+}
+.spot-tag.edge > div {
+  bottom: 14px;
+}
+.spot-tag > div > div {
+  display: flex;
+  justify-content: center;
+  gap: 7px;
+}
+.spot-tag i {
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  color: #f3e6cf;
+}
+.spot-tag i:empty,
+.spot-tag span:empty {
+  display: none;
+}
+.spot-tag span {
+  display: block;
+  font-weight: 600;
+  font-size: 11.5px;
+  line-height: 14px;
+  color: #f3e6cf;
+}
+.spot-tag.some:not(.done) span {
+  color: var(--tint);
+}
+.spot-tag.done b::before {
+  border-color: var(--tint);
+  margin: 1px 7px 0 2px;
+}
+.spot-tag.target {
+  font-size: 11.5px;
+}
+@media (max-height: 500px) {
+  .spot-tag {
+    font-size: 11.5px;
+    line-height: 14px;
+  }
+  /* All on one line: there's little room between the bars and the crosshair. */
+  .spot-tag > div {
+    display: flex;
+    gap: 7px;
+    padding: 2px 7px 3px;
+  }
+  .spot-tag span {
+    font-size: 11px;
+  }
+}
+.spot-tag.target > div {
+  padding: 1px 7px 2px;
+  border-color: transparent;
+}
+.spot-tag.target.main > div {
+  border-color: var(--tint);
 }
 
 /* Names over things that can be used; the bar underneath fills while somebody is at it. */

@@ -82,7 +82,7 @@ export const BRIEFINGS: Record<MissionKey, BriefingText> = {
       'There is a wind tonight, so they hear only half of what they otherwise would, and most of them have their backs to what they are guarding',
       'Generator: switch it off by hand. Then every lamp in the fort is out, the ones on the west gate too, so it pays to start here',
       'Gate: you hide the charge from the inside, behind the barracks. Nothing happens to it until you say so tomorrow',
-      'Stores: set a fuse to the fuel drums beside them. It burns for a minute, and then nobody in the fort is asleep any more. So keep that for last',
+      'Stores: set a fuse to the fuel drums beside them. It burns for a minute, or until you are both back where you started, and then nobody in the fort is asleep any more. So keep that for last',
       'Every guard you take down tonight is one less on the wall tomorrow',
     ],
     quiet: true,
