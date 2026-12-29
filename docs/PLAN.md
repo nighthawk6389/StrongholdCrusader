@@ -710,6 +710,19 @@ docs/
     come goes by how many soldiers you have, never by your walls. `camp.ts` moves you in and shows where they would get
     in. In every battle, soldiers looking for a way through a wall now take a hole next to it (`flowfield.ts`).
     If this is liked: the missions in between draw on the castle's stores, and the finale is fought at your own castle.
+26. **The campaign begins with building** (`src/sim/missions/founding.ts`, key `founding`, "Breaking Ground"): the day
+    before the night in the fort. An HQ, a few crates and nine people; the card always says which link of the chain is
+    missing (timber, food, scrap, arms factory set to night-ops kits, armory, barracks). Two operators trained there have
+    to lie in one of three hiding places (`SPOTS` in `fortGround.ts`) before the night is too far gone. Three small raids
+    come at set hours, or sooner once the operators are in place; when all are seen off the day can be ended early. Hiding
+    places are real (`MissionScript.hides`, `HIDE_R` in `vision.ts`): nobody notices whoever keeps still in one. What comes of
+    it: `CampaignOrders.spot` is where `eve` starts and ends; those you trained join the squad, which starts without any
+    operators; the camp is written down (`recordCastle(..., own)`) and `fort` is fought from it, with a few truckloads on top
+    so that a poor one can still win. Bonus goals: `early`, `unseen` (both on `eve`), `volunteers` (on `fort`). Campaigns are
+    `v: 4` now; older ones carry on where they were. Found on the way: buildings put close together could shut in each
+    other's doors, so that recruits never got to the barracks. Doors now move to a side people can reach, and nothing can be
+    put where it would shut another building in (`economy.ts`: `pocket`, `open`, `shutsIn`). And somebody trained the moment
+    an attacker fell could take that attacker's place in the mission's lists (`Mission.onSpawn`).
 
 ---
 

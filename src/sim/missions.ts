@@ -34,5 +34,5 @@ export function createMission(key: MissionKey, difficulty: Difficulty, orders?: 
   const ai = battle ? new AiCommander(2, 1, { ...foe }, PERSONALITIES[battle], difficulty) : null;
   if (ai) sim.controllers.push(ai);
   mission.setUp(sim);
-  return { sim, ai, base: { ...base }, foe: { ...foe } };
+  return { sim, ai, base: { ...mission.base }, foe: { ...foe } };
 }

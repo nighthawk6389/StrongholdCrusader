@@ -78,6 +78,9 @@ export const WITS: Record<Difficulty, Wits> = {
   normal: { keen: 1.15, reach: 1, checks: 0.75, think: 0.9, patience: 2, slack: 1 },
   hard: { keen: 1.5, reach: 1.12, checks: 0.6, think: 0.4, patience: 1, slack: 0.55 },
 };
+/** Keeping still in a good hiding place: they'd have to walk right over you. And how big such a place is. */
+const LAID_UP = 1.6;
+export const HIDE_R = 4;
 /** How far a look carries in daylight. */
 const DAY_SIGHT = 1.25;
 const ROCK_TOP = 1.6;
@@ -560,10 +563,16 @@ export class Vision {
     return this.reachAt(w, j, u.x[j], u.z[j], moving, this.pace(j), u.posture[j]);
   }
 
+  /** In one of the mission's hiding places. */
+  private laidUp(x: number, z: number): boolean {
+    return !!this.sim.mission?.hides.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < HIDE_R ** 2);
+  }
+
   private reachAt(w: Watcher, j: number, x: number, z: number, moving: boolean, pace: number, posture: number): number {
     const lit = this.lightAt(x, z);
     const dark = 1 - lit;
     if (w.above) return w.sight * (lit + dark * w.nv);
+    if (!moving && this.laidUp(x, z)) return LAID_UP;
     const low = posture === Posture.Stand ? 1 : posture === Posture.Kneel ? 0.8 : 0.65;
     // The dark hides people; standing in a light doesn't, but somebody still has to be looking.
     const hide = 1 - (1 - this.stealthOf(j) * (moving ? 1 : 0.7)) * dark;

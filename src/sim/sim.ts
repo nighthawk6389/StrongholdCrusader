@@ -513,6 +513,7 @@ export class Sim {
     this.quiet.onSpawn(id);
     this.hands.onSpawn(id);
     this.vision.onSpawn(id);
+    this.mission?.onSpawn(id);
     return id;
   }
 

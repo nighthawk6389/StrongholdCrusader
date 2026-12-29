@@ -59,7 +59,8 @@ function openSides(c: Castle): string[] {
     .map(([name]) => name);
 }
 
-export function castleRows(c: Castle): CastleRow[] {
+/** `fort`: the fort is yours by now. */
+export function castleRows(c: Castle, fort = true): CastleRow[] {
   const rows: CastleRow[] = [];
   const camp = (kind: StructureKind): number => c.built.filter((b) => b[0] === kind && near(b[1], b[2], CAMP, 40)).length;
   const inFort = (kind: StructureKind): boolean => c.built.some((b) => b[0] === kind && near(b[1], b[2], FORT, RING));
@@ -72,20 +73,22 @@ export function castleRows(c: Castle): CastleRow[] {
   else if (open.length) rows.push({ key: 'camp', good: false, name: `Your camp is open in the ${and(open)}`, text: `${what}. They can simply walk in from there.` });
   else rows.push({ key: 'camp', good: true, name: 'Your camp is walled all round', text: `${what}, all where you put them.` });
 
-  const gone = gaps(c);
-  const sides = [...new Set(gone.map((p) => p.side))].filter((s) => s !== 'corner');
-  const gate = gone.filter((p) => p.kind === 'gate').map((p) => p.side);
-  if (gone.length > FORT_WALL.length * 0.6) rows.push({ key: 'fort', good: false, name: 'The fort is a ruin', text: 'Hardly a piece of its wall is left standing.' });
-  else if (gone.length) rows.push({ key: 'fort', good: false, name: 'The fort has holes in it', text: `${sides.length ? `In the ${and(sides)}` : 'At the corners'}${gate.length ? `, and the ${and(gate)} gate is gone` : ''}. Whatever was knocked down is still down.` });
-  else rows.push({ key: 'fort', good: true, name: 'The fort is whole', text: 'You took it without leaving a hole in the wall.' });
-  if (!inFort('depot')) rows.push({ key: 'stores', good: false, name: 'No stores in the fort', text: 'Whatever was in there is gone, for you as well.' });
+  if (fort) {
+    const gone = gaps(c);
+    const sides = [...new Set(gone.map((p) => p.side))].filter((s) => s !== 'corner');
+    const gate = gone.filter((p) => p.kind === 'gate').map((p) => p.side);
+    if (gone.length > FORT_WALL.length * 0.6) rows.push({ key: 'fort', good: false, name: 'The fort is a ruin', text: 'Hardly a piece of its wall is left standing.' });
+    else if (gone.length) rows.push({ key: 'fort', good: false, name: 'The fort has holes in it', text: `${sides.length ? `In the ${and(sides)}` : 'At the corners'}${gate.length ? `, and the ${and(gate)} gate is gone` : ''}. Whatever was knocked down is still down.` });
+    else rows.push({ key: 'fort', good: true, name: 'The fort is whole', text: 'You took it without leaving a hole in the wall.' });
+    if (!inFort('depot')) rows.push({ key: 'stores', good: false, name: 'No stores in the fort', text: 'Whatever was in there is gone, for you as well.' });
+  }
   if (!c.built.some((b) => b[0] === 'generator')) rows.push({ key: 'power', good: false, name: 'No generator', text: 'Without one, no lamp and no searchlight works.' });
 
   const men = c.troops.reduce((n, [k, m]) => n + (UNIT_TYPES[k].vehicle ? 0 : m), 0);
   const cars = c.troops.reduce((n, [k, m]) => n + (UNIT_TYPES[k].vehicle ? m : 0), 0);
   const who = [men && count(men, 'soldier'), cars && count(cars, 'vehicle')].filter((t): t is string => !!t);
   if (who.length) rows.push({ key: 'men', good: true, name: 'Who stayed', text: `${and(who)} besides your squad, and ${count(c.people, 'civilian')}.` });
-  else rows.push({ key: 'men', good: false, name: 'Nobody else came through it', text: 'Your squad, and the handful the column can spare for the fort.' });
+  else rows.push({ key: 'men', good: false, name: fort ? 'Nobody else came through it' : 'Nobody else to hold it', text: fort ? 'Your squad, and the handful the column can spare for the fort.' : 'Your squad, and whoever comes with the trucks.' });
   return rows;
 }
 
@@ -105,8 +108,8 @@ export interface CastlePlan {
   boxes: PlanBox[];
 }
 
-/** Both places from above. */
-export function castlePlans(c: Castle): CastlePlan[] {
+/** Both places from above (the fort only once it's yours). */
+export function castlePlans(c: Castle, fort = true): CastlePlan[] {
   const boxes = c.built.map(([kind, tx, tz, rot]): PlanBox => {
     const def = STRUCTURE_DEFS[kind];
     const { w, h } = footprint(kind, rot);
@@ -119,5 +122,5 @@ export function castlePlans(c: Castle): CastlePlan[] {
     view: { x: at.x - r, z: at.z - r, w: 2 * r + 1, h: 2 * r + 1 },
     boxes: [...boxes, ...(key === 'fort' ? gone : [])].filter((b) => near(b.x, b.z, at, r)),
   });
-  return [plan('camp', 'Your camp', CAMP, 21), plan('fort', 'The fort', FORT, 14)];
+  return [plan('camp', 'Your camp', CAMP, 21), ...(fort ? [plan('fort', 'The fort', FORT, 14)] : [])];
 }

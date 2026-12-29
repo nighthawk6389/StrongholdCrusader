@@ -157,6 +157,13 @@ export function launch(m: Mission, sim: Sim, ids: number[], opts: { at?: Structu
   sim.enqueue({ type: 'move', owner: ENEMY, ids: [...ids, ...inside], x: col.route[0].x, z: col.route[0].z });
 }
 
+/** Enough: back to where they came from. */
+export function retreat(sim: Sim, c: Column): void {
+  c.phase = 'out';
+  const ids = [...c.ids, ...c.inside, ...c.guns];
+  if (ids.length) sim.enqueue({ type: 'move', owner: ENEMY, ids, x: c.from.x, z: c.from.z });
+}
+
 /** What the guns fire at: a gun tower that covers the way in, and once those are gone the wall itself. */
 function mark(sim: Sim, c: Column): Structure | undefined {
   const towers = sim.structures.filter((s) => s.owner === PLAYER && (s.kind === 'guntower' || s.kind === 'mortar') && Math.hypot(centre(s).x - c.ox, centre(s).z - c.oz) < COVERED);
@@ -208,8 +215,7 @@ export function press(m: Mission, sim: Sim, onOpen?: (c: Column, how: 'gate' | '
           m.columns.splice(m.columns.indexOf(c), 1);
           launch(m, sim, [...c.ids, ...c.guns], { at: c.at ? target(sim, c.at) : undefined, from: c.from });
         } else {
-          c.phase = 'out';
-          sim.enqueue({ type: 'move', owner: ENEMY, ids: [...c.ids, ...c.guns], x: c.from.x, z: c.from.z });
+          retreat(sim, c);
         }
       }
       continue;

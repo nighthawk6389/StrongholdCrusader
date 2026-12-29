@@ -52,6 +52,42 @@ describe('economy: starting state', () => {
 });
 
 describe('economy: placement', () => {
+  it('nothing can be put where it would leave a building without a way in, and a door that is built up moves', () => {
+    const { sim } = createM0Scenario(1337);
+    const p = sim.economy.player(PLAYER);
+    p.stock[Res.Timber] = p.stock[Res.Concrete] = 200;
+    sim.economy.recount();
+    const { map } = sim;
+    // An open piece of ground, a house in the middle of it.
+    const hq = sim.economy.hqOf(PLAYER)!;
+    let at: [number, number] | null = null;
+    for (let r = 8; r < 40 && !at; r++) {
+      for (let k = -r; k <= r && !at; k++) {
+        const [x, z] = [hq.tx + k, hq.tz + r];
+        let clear = true;
+        for (let dz = -2; dz < 6 && clear; dz++) for (let dx = -2; dx < 6 && clear; dx++) clear = map.isWalkableTile(x + dx, z + dz) && map.structAt[map.idx(x + dx, z + dz)] === 0 && map.treeAt[map.idx(x + dx, z + dz)] < 0;
+        if (clear) at = [x, z];
+      }
+    }
+    const [x, z] = at!;
+    const s = sim.placeStructure('house', PLAYER, x, z)!;
+    const { w, h } = s;
+    // Walls are your own business, and leave it one way in: beside the last gap, a hut won't go.
+    const ring: [number, number][] = [];
+    for (let dz = -1; dz <= h; dz++) for (let dx = -1; dx <= w; dx++) if (dx < 0 || dz < 0 || dx === w || dz === h) ring.push([x + dx, z + dz]);
+    const gap = ring.filter(([a, b]) => b === z + h && a >= x && a < x + w);
+    for (const [a, b] of ring) if (!gap.some(([c, d]) => c === a && d === b)) sim.placeStructure('wall', PLAYER, a, b);
+    const d = sim.economy.door(s);
+    expect(gap.some(([a, b]) => a === Math.floor(d.x) && b === Math.floor(d.z))).toBe(true);
+    const over = sim.economy.canPlace(PLAYER, 'house', x, z + h);
+    expect(over).toMatchObject({ ok: false, reason: 'Would shut in the housing block' });
+    // A gap somewhere else instead, and the door is there.
+    for (const [a, b] of gap) sim.placeStructure('wall', PLAYER, a, b);
+    sim.removeStructure(sim.structureAt(x, z - 1)!);
+    const e = sim.economy.door(s);
+    expect([Math.floor(e.x), Math.floor(e.z)]).toEqual([x, z - 1]);
+  });
+
   it('rejects blocked ground, enforces requirements and charges the cost', () => {
     const { sim } = createM0Scenario(1337);
     const hq = sim.economy.hqOf(PLAYER)!;

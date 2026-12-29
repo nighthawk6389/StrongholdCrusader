@@ -1,4 +1,4 @@
-import { placeCore, stockUp } from '../castle';
+import { placeCore, rebuildCastle, stockUp } from '../castle';
 import { CYCLE_SEC, phaseStartSec, TICK_RATE } from '../clock';
 import { AiCommander } from '../ai';
 import type { Sim } from '../sim';
@@ -7,13 +7,14 @@ import { Res, type Structure } from '../structures';
 import { Order } from '../units';
 import { UnitKind } from '../unitTypes';
 import { centre, ENEMY, PLAYER, Site, type MissionScript, type Point } from './common';
-import { CAMP, FORT, LIE_UP, layFortroad, RING } from './fortGround';
+import { CAMP, FORT, LIE_UP, layFortroad, RING, SPOTS } from './fortGround';
 import type { Mission } from './mission';
 import { MISSED } from './orders';
 
 /**
- * The first chapter, in two halves on the same ground: the night before, on foot inside Old Sarge's fort, and the siege
- * of it the day after. Whatever was done to the fort in the night is still done to it in the morning.
+ * The rest of the first chapter (see founding.ts for how it begins), in two halves on the same ground: the night, on
+ * foot inside Old Sarge's fort, and the siege of it the day after, from the camp you've built. Whatever was done to the
+ * fort in the night is still done to it in the morning.
  */
 
 const EAST = Math.PI / 2;
@@ -29,7 +30,7 @@ interface Fort {
 }
 
 /** The fort as it stands on both days (where the computer commander would have put everything). */
-function buildFort(sim: Sim): Fort {
+export function buildFort(sim: Sim): Fort {
   const s = new Site(sim, ENEMY, FORT);
   placeCore(sim, ENEMY, FORT.x, FORT.z, true);
   s.ring(RING, ['east', 'west', 'north', 'south']);
@@ -57,11 +58,13 @@ const WATCH = {
   hard: { wall: 2, inside: 7, rounds: 2, yard: 1, scan: 0.7 },
 };
 /** They've sat behind that wall for years and nothing ever came over it: a good deal less sharp than elsewhere. */
-const DROWSY = {
+export const DROWSY = {
   easy: { keen: 0.5, reach: 0.75 },
   normal: { keen: 0.7, reach: 0.85, checks: 1.1, think: 1.6 },
   hard: { keen: 1.1, reach: 1, checks: 0.75, think: 0.9 },
 };
+/** In place before it was dark: they set out sooner. */
+const EARLY_SEC = 90;
 /** What a steady wind leaves of the noise you make. */
 const WIND = 0.55;
 const FROM = phaseStartSec('night') + 19;
@@ -79,20 +82,24 @@ export const eve: MissionScript = {
     chapter: true,
   },
   stages: [
-    { title: 'Into the fort', text: 'The river bed takes you to the north side of the fort, the ditch and the orchards to the south side. Throw a rope over the wall where nobody is looking.' },
+    { title: 'Into the fort', text: 'The river bed goes round the north side of the fort, the ditch and the orchards to the south side. Throw a rope over the wall where nobody is looking.' },
     {
       title: 'Break what you can',
-      text: 'The generator, the west gate, the stores: each one makes tomorrow easier. Do as many as you dare, in any order, then go back to the river bed. First light is at five.',
+      text: 'The generator, the west gate, the stores: each one makes tomorrow easier. Do as many as you dare, in any order, then go back to where you were hiding. First light is at five.',
     },
-    { title: 'Back to the river bed', text: 'Time to go. Over the wall and back to where you were dropped off.' },
+    { title: 'Back into hiding', text: 'Time to go. Over the wall and back to where you started from.' },
   ],
   base: LIE_UP,
   foe: FORT,
   map: layFortroad,
+  hides: SPOTS,
   sneaking: { 0: 'operators', 1: 'operators', 2: 'operators' },
 
   setUp(m, sim) {
     const fort = buildFort(sim);
+    // They start from where they were hiding, and that's where they go back to.
+    const lair = SPOTS[m.spot];
+    Object.assign(m.base, { x: lair.x, z: lair.z });
     const E = FORT;
     const s = new Site(sim, ENEMY, E);
     // Fuel for the trucks, stacked against the stores.
@@ -103,7 +110,9 @@ export const eve: MissionScript = {
     sim.devices.fuseSec = LONG_FUSE;
     sim.ropes.stay = 15 * TICK_RATE;
     const yard = (dx: number, dz: number, face: number, scan = 1.2) => ({ x: E.x + dx, z: E.z + dz, layer: 0, face, scan });
-    const n = WATCH[m.difficulty];
+    // (Nobody saw anything during the day: one fewer on the wall, and one fewer in the yard.)
+    const n = { ...WATCH[m.difficulty] };
+    if (m.has('unseen')) [n.wall, n.inside] = [Math.max(0, n.wall - 1), n.inside - 1];
     const wall = (face: number) => wallPosts(sim, ENEMY, E, face, 6).slice(0, 1).map((p) => ({ ...p, scan: n.scan }));
     m.station(sim, 'guards', ENEMY, [[UnitKind.Gunner, 2]], towerPosts(sim, ENEMY, E).filter((p) => p.x < E.x).map((p) => ({ ...p, face: WEST, scan: n.scan })));
     m.station(sim, 'guards', ENEMY, [[UnitKind.Rifleman, n.wall]], [...wall(0), ...wall(WEST)]);
@@ -132,7 +141,7 @@ export const eve: MissionScript = {
     m.patrol(sim, 'guards', UnitKind.Rifleman, { x: E.x - 13, z: E.z - 16 }, { x: E.x + 13, z: E.z - 16 }, n.rounds);
     m.patrol(sim, 'guards', UnitKind.Rifleman, { x: E.x + 13, z: E.z + 16.5 }, { x: E.x - 13, z: E.z + 16.5 }, n.rounds);
     m.patrol(sim, 'guards', UnitKind.Rifleman, { x: E.x - 7.5, z: E.z + 8.7 }, { x: E.x + 8.5, z: E.z + 8.7 }, n.yard);
-    m.muster(sim, 'operators', PLAYER, LIE_UP, EAST, [[UnitKind.Operator, 2]]);
+    m.muster(sim, 'operators', PLAYER, lair, EAST, [[UnitKind.Operator, 2]]);
     sim.economy.player(ENEMY).mains = 20;
     sim.holdClock = FROM;
     sim.awareness.hush = WIND;
@@ -142,13 +151,15 @@ export const eve: MissionScript = {
   update(m, sim) {
     const u = sim.units;
     const ops = m.group('operators');
+    const lair = m.base;
     if (m.stage < 0) {
       m.marker = { x: FORT.x + 0.5, z: FORT.z + 0.5 };
-      m.begin(sim, 0, 'foot', ops, LIE_UP);
-      m.say(sim, 'The river bed runs all the way round to the north side of the fort. Be back here before first light. We are not coming in to get you.');
+      m.begin(sim, 0, 'foot', ops, lair);
+      const way = ['The river bed runs all the way round to the north side of the fort.', 'The west gate is straight ahead, and so are the gunners above it. Go round.', 'Stay in the fields and you come out right under the south wall.'][m.spot];
+      m.say(sim, `${way} Be back here before first light. We are not coming in to get you.`);
     }
     // The night goes by.
-    const night = NIGHT_SEC[m.difficulty];
+    const night = NIGHT_SEC[m.difficulty] + (m.has('early') ? EARLY_SEC : 0);
     const gone = sim.elapsed / night;
     sim.holdClock = gone < 1 ? FROM + (CYCLE_SEC - FROM) * gone : CYCLE_SEC + Math.min(26, sim.elapsed - night);
 
@@ -179,7 +190,7 @@ export const eve: MissionScript = {
 
     const deeds = m.vars.deeds ?? 0;
     const lead = ops.find((i) => u.order[i] === Order.Control) ?? ops[0];
-    const from = lead === undefined ? LIE_UP : { x: u.x[lead], z: u.z[lead] };
+    const from = lead === undefined ? lair : { x: u.x[lead], z: u.z[lead] };
     const open = m.goal
       .filter((_, k) => m.bonus[k] === 'open')
       .map((id) => sim.structureById(id))
@@ -187,9 +198,9 @@ export const eve: MissionScript = {
       .map(centre)
       .sort((a, b) => Math.hypot(a.x - from.x, a.z - from.z) - Math.hypot(b.x - from.x, b.z - from.z));
     if (m.stage === 0 && (deeds || ops.some((i) => u.layer[i] === 0 && inFort(u.x[i], u.z[i])))) m.begin(sim, 1, 'command', [], FORT);
-    if (m.stage === 1 && (deeds === 3 || m.alarm)) m.begin(sim, 2, 'command', [], LIE_UP);
-    if (m.stage === 1) [m.marker, m.places] = [open[0] ?? LIE_UP, [...open.slice(1), LIE_UP]];
-    if (m.stage === 2) [m.marker, m.places] = [LIE_UP, open];
+    if (m.stage === 1 && (deeds === 3 || m.alarm)) m.begin(sim, 2, 'command', [], lair);
+    if (m.stage === 1) [m.marker, m.places] = [open[0] ?? lair, [...open.slice(1), lair]];
+    if (m.stage === 2) [m.marker, m.places] = [lair, open];
 
     const fuse = Math.min(...[...sim.devices.fuses.values()].map((at) => (at - sim.tick) / TICK_RATE));
     const rest = night - sim.elapsed;
@@ -201,8 +212,8 @@ export const eve: MissionScript = {
 
     if (ops.length === 0) return sim.finish('defeat', deeds ? 'Neither of them came back. What they did in there still counts.' : 'Neither of them came back.');
     // Everybody home, and nothing left that's about to go off: they leave, unless you walk away again.
-    for (const i of ops) if (Math.hypot(u.x[i] - LIE_UP.x, u.z[i] - LIE_UP.z) > 14) m.vars[`out${i}`] = 1;
-    const home = (deeds > 0 || m.alarm || rest < 0) && !Number.isFinite(fuse) && m.near(sim, 'operators', LIE_UP, 6, true);
+    for (const i of ops) if (Math.hypot(u.x[i] - lair.x, u.z[i] - lair.z) > 14) m.vars[`out${i}`] = 1;
+    const home = (deeds > 0 || m.alarm || rest < 0) && !Number.isFinite(fuse) && m.near(sim, 'operators', lair, 6, true);
     if (!home) m.vars.home = 0;
     else {
       m.vars.home ||= sim.tick;
@@ -221,19 +232,27 @@ export const eve: MissionScript = {
 /** Seconds from the start until it's dark for the second time. */
 const START = 45;
 const SECOND_NIGHT = CYCLE_SEC + phaseStartSec('night') - START;
+/** What comes in overnight, on top of what's in your stores, and what there is at least. */
+const TRUCKS = {
+  funds: 250,
+  least: { funds: 450 },
+  stock: [[Res.Timber, 60, 120], [Res.Concrete, 60, 80], [Res.Steel, 14, 24], [Res.Rifle, 4, 6], [Res.Produce, 20, 50]] as const, // prettier-ignore
+};
+/** Riflemen who come along because nobody could touch your camp. */
+const VOLUNTEERS = 4;
 
 export const fort: MissionScript = {
   info: {
     key: 'fort',
     title: 'The Fort on the Road',
-    brief: 'Set up camp down the road from Old Sarge, build an army, and take the fort. It is the same one your people were in last night.',
+    brief: 'You have a camp down the road from Old Sarge. Now build an army in it and take the fort. It is the same one your people were in last night.',
     views: 'Command',
     bonus: ['Take the fort before the second night', 'Take their stores in one piece', 'Lose fewer than twenty soldiers'],
     seed: eve.info.seed,
     chapter: true,
   },
   stages: [
-    { title: 'Set up camp', text: 'Build, train soldiers and see to your own walls: they will come for you too. The fort is east along the road. To win, destroy its HQ or kill their Commander.' },
+    { title: 'Raise an army', text: 'Build, train soldiers and see to your own walls: they will come for you too. The fort is east along the road. To win, destroy its HQ or kill their Commander.' },
     { title: 'The first night', text: 'Darkness hides an army as well as a man. Destroy the HQ in the fort, or kill their Commander.' },
     { title: 'Take the fort', text: 'The column has reached your camp. Destroy the HQ in the fort, or kill their Commander.' },
   ],
@@ -246,24 +265,34 @@ export const fort: MissionScript = {
   setUp(m, sim) {
     // Yours.
     const P = CAMP;
-    placeCore(sim, PLAYER, P.x, P.z, false);
-    const s = new Site(sim, PLAYER, P);
-    s.put('breaker', -6, -7);
-    s.put('floodlight', 4, 3, EAST);
-    s.put('floodlight', -5, -1, WEST);
-    stockUp(sim, PLAYER, { timber: 60, concrete: 60, funds: 250 });
     const eco = sim.economy.player(PLAYER);
-    eco.stock[Res.Rifle] = 6;
-    eco.stock[Res.Steel] = 24;
+    if (m.castle) {
+      // The camp you built yesterday, and what the first trucks have brought in overnight.
+      rebuildCastle(sim, PLAYER, m.castle);
+      eco.funds = Math.max(TRUCKS.least.funds, eco.funds + TRUCKS.funds);
+      for (const [r, n, least] of TRUCKS.stock) eco.stock[r] = Math.max(least, eco.stock[r] + n);
+    } else {
+      placeCore(sim, PLAYER, P.x, P.z, false);
+      const s = new Site(sim, PLAYER, P);
+      s.put('breaker', -6, -7);
+      s.put('floodlight', 4, 3, EAST);
+      s.put('floodlight', -5, -1, WEST);
+      stockUp(sim, PLAYER, { timber: 60, concrete: 60, funds: 250 });
+      eco.stock[Res.Rifle] = 6;
+      eco.stock[Res.Steel] = 24;
+    }
     if (m.kit.includes('supplies')) {
       eco.funds += 250;
       eco.stock[Res.Concrete] += 40;
       eco.stock[Res.Steel] += 30;
     }
-    sim.economy.spawnArrivals(PLAYER, 10);
-    sim.spawnUnit(UnitKind.Commander, PLAYER, P.x - 3.5, P.z + 0.5, EAST);
+    sim.economy.recount();
+    sim.economy.spawnArrivals(PLAYER, Math.max(10, Math.min(m.castle?.people ?? 0, eco.housing)));
+    m.muster(sim, 'boss', PLAYER, { x: P.x - 3.5, z: P.z + 0.5 }, EAST, [[UnitKind.Commander, 1]]);
+    // (Those you trained yesterday keep watch at the camp.)
+    if (m.castle?.troops.length) manPosts(sim, m.muster(sim, 'camp', PLAYER, { x: P.x + 3, z: P.z + 3 }, EAST, m.castle.troops), campPosts(sim, PLAYER, P, RING, EAST));
     m.muster(sim, 'army', PLAYER, { x: P.x + 11, z: P.z }, EAST, [
-      [UnitKind.Rifleman, 10],
+      [UnitKind.Rifleman, 10 + (m.has('volunteers') ? VOLUNTEERS : 0)],
       [UnitKind.Gunner, 2],
       [UnitKind.Marksman, 2],
       [UnitKind.Engineer, 2],
@@ -334,7 +363,7 @@ export const fort: MissionScript = {
     if (m.stage < 0) {
       m.begin(sim, 0, 'command', [], CAMP);
       m.clue = nightWork(m);
-      m.say(sim, 'Camp is up. The column is a day behind you. Until then it is you and whoever you can train.');
+      m.say(sim, m.castle ? 'Morning. The first trucks came in overnight, and the column is a day behind them. Until then it is you and whoever you can train.' : 'Camp is up. The column is a day behind you. Until then it is you and whoever you can train.');
     }
     // He has noticed.
     if (!m.vars.noticed && sim.elapsed > 22) {

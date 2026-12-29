@@ -30,6 +30,7 @@ import { mapInfo } from '../sim/maps';
 import { clearMission, missionSetup, missionTitle } from './missionProgress';
 import { DEFAULT_SEED, MATCH_PARAMS, TRAIL, clearTrailStage, setupQuery, trailSetup, type MatchSetup } from './setup';
 import { castleRows } from './castleReport';
+import { SPOTS } from '../sim/missions/fortGround';
 import { recordCastle } from '../sim/castle';
 import { dayLabel, DAYS, EDGE_INFO, edgeText, isToday, KIT_INFO, nightRows, loadCampaign, ROLES, missionOf, ordersFor, RECORDED, saveCampaign, settleDay, type Outcome } from './campaign';
 import { keepVeterans, veteranRank, veteransFor } from './veterans';
@@ -810,7 +811,7 @@ export class Game implements GameActions {
     const d = DAYS.findIndex((k) => k === key);
     if (!o || !key || d < 0) return null;
     const squad = ROLES.map((r) => ({ role: r.name, names: o.men.filter((v) => v.kind === r.kind).map((v) => rankedName(v.who, rankFor(v.xp))) })).filter((r) => r.names.length);
-    return { day: dayLabel(d), squad, extras: [...o.kit.map((k) => KIT_INFO[k]), ...o.edge.filter((e) => EDGE_INFO[e].on.includes(key)).map((e) => ({ name: EDGE_INFO[e].name, text: edgeText(e, key) })), ...(o.night ? nightRows(o.night) : []), ...(o.castle ? castleRows(o.castle) : [])] };
+    return { day: dayLabel(d), squad, extras: [...o.kit.map((k) => KIT_INFO[k]), ...o.edge.filter((e) => EDGE_INFO[e].on.includes(key)).map((e) => ({ name: EDGE_INFO[e].name, text: edgeText(e, key) })), ...(o.night ? nightRows(o.night) : []), ...(key === 'eve' ? [{ name: SPOTS[o.spot ?? 0].name, text: SPOTS[o.spot ?? 0].good }] : []), ...(o.castle ? castleRows(o.castle, key !== 'fort') : [])] };
   }
 
   /** Campaign: the day is won (or the night is over, whoever came back). Write down what became of everybody, and what it has earned. */
@@ -824,7 +825,7 @@ export class Game implements GameActions {
       if (!u.alive[i] || u.owner[i] !== this.player || !serves(u.kind[i]) || !u.who[i]) continue;
       alive.push({ who: u.who[i], kind: u.kind[i], xp: u.xp[i], kills: u.kills[i], battles: u.battles[i], hp: u.hp[i] / UNIT_TYPES[u.kind[i]].hp });
     }
-    const next = settleDay(c, { key: m.key, stars: m.stars, alive, sent: m.sent, night: m.key === 'eve' ? { kills: m.vars.kills ?? 0, alarm: m.alarm && !m.vars.late } : undefined, castle: RECORDED.includes(m.key) ? recordCastle(this.sim, this.player, [...c.squad.map((s) => s.who), ...m.sent]) : undefined });
+    const next = settleDay(c, { key: m.key, stars: m.stars, alive, sent: m.sent, night: m.key === 'eve' ? { kills: m.vars.kills ?? 0, alarm: m.alarm && !m.vars.late } : undefined, castle: RECORDED.includes(m.key) ? recordCastle(this.sim, this.player, [...c.squad.map((s) => s.who), ...m.sent], m.key === 'founding') : undefined, spot: m.key === 'founding' ? (m.vars.spot ?? 0) : undefined });
     if (!saveCampaign(next)) this.toast("Couldn't save the campaign: this browser isn't letting the game store data", 6);
     const tomorrow = missionOf(next);
     setHud({ campaignDay: { report: next.last!, next: tomorrow && missionTitle(tomorrow) } });

@@ -18,6 +18,39 @@ export const RING = 11;
 /** Where the two of them are dropped off, and where they're fetched: the bend in the river bed. */
 export const LIE_UP: Spot = { x: 88, z: 52 };
 
+/** Where two people can hide within reach of the fort, and what each place is good for. */
+export interface Hide extends Spot {
+  name: string;
+  where: string;
+  good: string;
+  say: string;
+}
+export const SPOTS: readonly Hide[] = [
+  {
+    ...LIE_UP,
+    name: 'The river bed',
+    where: 'in the river bed',
+    good: 'A long way out and well hidden. It comes out on the north side of the fort, by the stores.',
+    say: 'The river bed it is. It takes you all the way to the north side of the fort, and the stores are just behind that wall.',
+  },
+  {
+    x: 95.5,
+    z: 75.5,
+    name: 'The ruined house',
+    where: 'in the ruined house',
+    good: 'The nearest of the three, right in front of the west gate. The gunners on the towers look this way.',
+    say: 'The ruined house. That is close, and right in front of their west gate. Mind the gunners on the towers.',
+  },
+  {
+    x: 96.5,
+    z: 108.5,
+    name: 'The farm',
+    where: 'by the farm',
+    good: 'Fields and orchards almost as far as the south wall, and the generator is right behind it.',
+    say: 'The farm. There is something growing almost as far as the south wall, and their generator is right behind it.',
+  },
+];
+
 export function layFortroad(seed: number): GameMap {
   const L = new Land(SIDE, SIDE, seed);
   L.roll(1.7, 64, 0.4);

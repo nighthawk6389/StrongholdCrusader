@@ -5,6 +5,7 @@ import {
   checkPicks,
   dayLabel,
   DAYS,
+  DAYS_EAST,
   EDGE_INFO,
   edgeText,
   gearAllowed,
@@ -25,6 +26,7 @@ import { CAMPAIGN_BLURB, CAMPAIGN_TITLE, scene } from '../game/story';
 import type { Difficulty } from '../sim/ai';
 import type { Castle } from '../sim/castle';
 import { MISSIONS, type KitKey } from '../sim/missions';
+import { SPOTS } from '../sim/missions/fortGround';
 import { rankedName, rankFor, RANKS, soldierName } from '../sim/service';
 import { UNIT_TYPES } from '../sim/unitTypes';
 import { Stars } from './MissionUi';
@@ -48,6 +50,8 @@ export function DayChanges({ report }: { report: DayReport }) {
   if (report.joined.length) rows.push({ key: 'joined', cls: 'good', head: 'Joined you', text: list(report.joined) });
   if (report.rose.length) rows.push({ key: 'rose', cls: 'good', head: 'Promoted', text: report.rose.map((r) => `${soldierName(r.who)}, now ${RANKS[r.rank].name}`).join('; ') });
   for (const r of report.night ? nightRows(report.night) : []) rows.push({ key: r.key, cls: r.good ? 'won' : 'warn', head: r.name, text: r.text });
+  const spot = report.spot === undefined ? undefined : SPOTS[report.spot];
+  if (spot) rows.push({ key: 'spot', cls: 'won', head: `In hiding: ${spot.name.toLowerCase()}`, text: spot.good });
   for (const k of report.edge) rows.push({ key: k, cls: 'won', head: EDGE_INFO[k].name, text: EDGE_INFO[k].text });
   if (!dead.length && !missing.length) rows.unshift({ key: 'all', cls: 'good', head: 'Everyone came back', text: 'Nobody from your squad was lost.' });
   return (
@@ -76,11 +80,11 @@ function Trooper({ m, going, onToggle }: { m: Member; going: boolean; onToggle: 
 }
 
 /** What you built, from above, and what that means: the next battle is fought in it. */
-function YourCastle({ castle }: { castle: Castle }) {
-  const plans = castlePlans(castle);
+function YourCastle({ castle, fort }: { castle: Castle; fort: boolean }) {
+  const plans = castlePlans(castle, fort);
   return (
     <div className="castle">
-      <div className="castle-plans">
+      <div className={`castle-plans ${plans.length < 2 ? 'one' : ''}`}>
         {plans.map((p) => (
           <figure key={p.key} className={p.key}>
             <svg viewBox={`${p.view.x} ${p.view.z} ${p.view.w} ${p.view.h}`} role="img" aria-label={`${p.name} from above`}>
@@ -96,10 +100,10 @@ function YourCastle({ castle }: { castle: Castle }) {
         <span className="wall">Walls</span>
         <span className="gun">Guns</span>
         <span className="house">Buildings</span>
-        <span className="gone">Knocked down</span>
+        {fort && <span className="gone">Knocked down</span>}
       </p>
       <dl className="day-changes">
-        {castleRows(castle).map((r) => (
+        {castleRows(castle, fort).map((r) => (
           <div key={r.key} className={r.good ? 'good' : 'warn'}>
             <dt>{r.name}</dt>
             <dd>{r.text}</dd>
@@ -153,6 +157,8 @@ export function CampaignScreen({
   const toggleKit = (k: KitKey): void => change({ ...picks, kit: picks.kit.includes(k) ? picks.kit.filter((x) => x !== k) : [...picks.kit, k] });
   const helps = key ? c.edge.filter((e) => EDGE_INFO[e].on.includes(key)).map((e) => ({ key: e as string, good: true, name: EDGE_INFO[e].name, text: edgeText(e, key) })) : [];
   if (key === 'fort' && c.night) helps.push(...nightRows(c.night));
+  const lair = key === 'eve' ? SPOTS[c.spot ?? 0] : null;
+  if (lair) helps.unshift({ key: 'spot', good: true, name: lair.name, text: lair.good });
   const allowed = gearAllowed(c);
   const roles = key ? ROLES.map((r) => ({ ...r, places: placesFor(key, r.kind), men: c.squad.filter((m) => m.kind === r.kind).sort((a, b) => b.xp - a.xp || a.who - b.who) })) : [];
   const needed = roles.filter((r) => r.places > 0);
@@ -170,7 +176,14 @@ export function CampaignScreen({
           <ol className="campaign-days" aria-label="The days">
             {DAYS.map((k, d) => (
               <li key={k} className={d < c.day ? 'done' : d === c.day ? 'now' : ''} aria-current={d === c.day ? 'step' : undefined}>
-                <span className="day-num">{d ? dayLabel(d) : 'Night before'}</span>
+                <span className="day-num">
+                  {['Before', 'Night'][d] ?? (
+                    <>
+                      <span className="word">Day </span>
+                      {d - 1}
+                    </>
+                  )}
+                </span>
                 <span className="day-name">{d <= c.day ? missionTitle(k) : ''}</span>
                 {d < c.day && <Stars bits={c.stars[d] ?? 0} />}
               </li>
@@ -190,7 +203,7 @@ export function CampaignScreen({
             </dl>
             {c.last && (
               <>
-                <h3>{over ? 'The last day' : c.day === 1 ? 'Last night' : 'Yesterday'}</h3>
+                <h3>{over ? 'The last day' : c.last.key === 'founding' ? 'Today' : c.last.key === 'eve' ? 'Last night' : 'Yesterday'}</h3>
                 <DayChanges report={c.last} />
               </>
             )}
@@ -198,8 +211,8 @@ export function CampaignScreen({
           <section className="campaign-squad">
             {key && c.castle && AT_HOME.includes(key) && (
               <>
-                <h3>Your castle, as you left it</h3>
-                <YourCastle castle={c.castle} />
+                <h3>{key === 'fort' ? 'Your camp, as you left it' : 'Your castle, as you left it'}</h3>
+                <YourCastle castle={c.castle} fort={key !== 'fort'} />
                 <h3>Who goes on duty</h3>
               </>
             )}
@@ -254,7 +267,7 @@ export function CampaignScreen({
                 </div>
                 {helps.length > 0 && (
                   <>
-                    <h3>{key === 'fort' ? 'What last night did for today' : 'Won earlier, and it helps today'}</h3>
+                    <h3>{key === 'fort' ? 'What yesterday and last night did for today' : key === 'eve' ? 'What today did for tonight' : 'Won earlier, and it helps today'}</h3>
                     <dl className="day-changes">
                       {helps.map((e) => (
                         <div key={e.key} className={e.good ? 'won' : 'warn'}>
@@ -309,7 +322,7 @@ export function CampaignScreen({
 /** Where you are in it: "Day 3 of 7: Homecoming". */
 export function whenText(c: Campaign): string {
   const key = missionOf(c);
-  return key ? `${c.day ? `${dayLabel(c.day)} of ${DAYS.length - 1}` : dayLabel(0)}: ${missionTitle(key)}` : '';
+  return key ? `${dayLabel(c.day)}${c.day < DAYS.length - DAYS_EAST ? '' : ` of ${DAYS_EAST}`}: ${missionTitle(key)}` : '';
 }
 
 /** The campaign's page in the menu: what it is, and starting it, going on, or starting again. */

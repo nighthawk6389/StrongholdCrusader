@@ -3052,7 +3052,7 @@ kbd {
 .campaign-days {
   flex: 1 1 420px;
   display: grid;
-  grid-template-columns: repeat(10, minmax(0, 1fr));
+  grid-template-columns: repeat(11, minmax(0, 1fr));
   gap: 5px;
   margin: 0;
   padding: 0;
@@ -3263,6 +3263,11 @@ kbd {
   }
   .campaign-days {
     flex-basis: 100%;
+    /* (Only the number has room, except for the two that haven't got one.) */
+    grid-template-columns: 2fr 1.7fr repeat(9, minmax(0, 1fr));
+  }
+  .campaign-days .day-num .word {
+    display: none;
   }
   .campaign-days .day-name,
   .campaign-days .stars {
@@ -3425,6 +3430,9 @@ kbd {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 12px;
+}
+.castle-plans.one {
+  grid-template-columns: minmax(0, 260px);
 }
 .castle-plans figure {
   margin: 0;

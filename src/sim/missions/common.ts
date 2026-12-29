@@ -13,7 +13,7 @@ export interface Point {
   z: number;
 }
 
-export type MissionKey = 'blackout' | 'relief' | 'homecoming' | 'storm' | 'convoy' | 'longshot' | 'turncoat' | 'eve' | 'fort' | 'hold' | 'vigil';
+export type MissionKey = 'blackout' | 'relief' | 'homecoming' | 'storm' | 'convoy' | 'longshot' | 'turncoat' | 'founding' | 'eve' | 'fort' | 'hold' | 'vigil';
 
 export interface MissionInfo {
   key: MissionKey;
@@ -55,6 +55,8 @@ export interface MissionScript {
   battle?: OpponentKey;
   /** The same rules, but the attacks on you are the mission's own. */
   siege?: boolean;
+  /** Places so good to hide in that nobody notices whoever keeps still there. */
+  hides?: readonly Point[];
   /** Something you can do once, from the card: what it says on the button (null: not now), and doing it. */
   action?(m: Mission, sim: Sim): string | null;
   act?(m: Mission, sim: Sim): void;

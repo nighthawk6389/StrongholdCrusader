@@ -13,6 +13,8 @@ import { outfitFor, type CampaignOrders, type EdgeKey, type KitKey, type Night }
 import { ENEMY, PLAYER, type MissionInfo, type MissionKey, type MissionScript, type Point } from './common';
 import { convoy } from './convoy';
 import { eve, fort } from './fort';
+import { founding } from './founding';
+import { SPOTS } from './fortGround';
 import { hold } from './hold';
 import { homecoming } from './homecoming';
 import { longshot } from './longshot';
@@ -22,10 +24,12 @@ import { turncoat } from './turncoat';
 import { vigil } from './vigil';
 
 /** In the order they are offered. */
-export const SCRIPTS: Record<MissionKey, MissionScript> = { blackout, relief, homecoming, storm, convoy, longshot, turncoat, eve, fort, hold, vigil };
+export const SCRIPTS: Record<MissionKey, MissionScript> = { blackout, relief, homecoming, storm, convoy, longshot, turncoat, founding, eve, fort, hold, vigil };
 
 /** How the player should be looking at the battle when a stage begins. */
 export type MissionViewKind = 'foot' | 'drone' | 'command';
+
+const NOWHERE: readonly Point[] = [];
 
 export type BonusState = 'open' | 'won' | 'lost';
 
@@ -100,6 +104,8 @@ export class Mission implements Controller {
   readonly battle: boolean;
   /** The castle as you left it on an earlier day. */
   readonly castle: Castle | null;
+  /** Where the two of them spent the evening before the night in the fort. */
+  readonly spot: number;
   /** Attacks under way, and where earlier ones were beaten back (of: 0 the HQ, 1 the fort). */
   columns: Column[] = [];
   beaten: { angle: number; at: number; of: number }[] = [];
@@ -120,6 +126,7 @@ export class Mission implements Controller {
     this.night = orders?.night ? { ...orders.night } : null;
     this.battle = !!SCRIPTS[key].battle || !!SCRIPTS[key].siege;
     this.castle = orders?.castle ?? null;
+    this.spot = SPOTS[orders?.spot ?? 0] ? (orders?.spot ?? 0) : 0;
   }
 
   /** Won on an earlier day of the campaign. */
@@ -129,6 +136,10 @@ export class Mission implements Controller {
 
   private get script(): MissionScript {
     return SCRIPTS[this.key];
+  }
+
+  get hides(): readonly Point[] {
+    return this.script.hides ?? NOWHERE;
   }
 
   get info(): MissionInfo {
@@ -171,7 +182,7 @@ export class Mission implements Controller {
       text: this.clue ? `${this.clue} ${s.text}` : s.text,
       timer: this.timer,
       builds: this.script.builds === 'traps' && k > 0 ? null : (this.script.builds ?? null),
-      skippable: this.timer !== null && this.timer > 1 && !this.ready && !!this.script.builds && k === 0,
+      skippable: this.timer !== null && this.timer > 1 && !this.ready && !!this.script.builds && !this.script.act && k === 0,
       action: this.stage >= 0 ? (this.script.action?.(this, sim) ?? null) : null,
       exposure: sneaking ? (this.alarm ? 1 : Math.min(1, this.exposure)) : null,
       mood: this.alarm ? 'alarm' : this.mood,
@@ -317,6 +328,13 @@ export class Mission implements Controller {
     const u = sim.units;
     ids.forEach((i) => sim.awareness.post(i, { x: u.x[i], z: u.z[i], layer: 0, face: u.heading[i], scan: 0.5, beat: { x: b.x + (u.x[i] - a.x), z: b.z + (u.z[i] - a.z) } }));
     return ids;
+  }
+
+  /** Somebody new, who may have been given the number of one who fell a moment ago: they're nobody's yet. */
+  onSpawn(i: number): void {
+    const drop = (ids: number[]): number[] => (ids.includes(i) ? ids.filter((j) => j !== i) : ids);
+    for (const k of Object.keys(this.groups)) this.groups[k] = drop(this.groups[k]);
+    for (const c of this.columns) [c.ids, c.inside, c.guns] = [drop(c.ids), drop(c.inside), drop(c.guns)];
   }
 
   /** Off the map, without anybody getting hurt. */

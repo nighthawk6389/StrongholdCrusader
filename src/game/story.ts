@@ -1,11 +1,13 @@
 import { rankedName, rankFor } from '../sim/service';
+import { UnitKind } from '../sim/unitTypes';
 import { castleRows } from './castleReport';
+import { SPOTS } from '../sim/missions/fortGround';
 import { leaderOf, missionOf, type Campaign, type DayKey } from './campaign';
 
 /** Nine Days East, in the words of the people in it. */
 export const CAMPAIGN_TITLE = 'Nine Days East';
 export const CAMPAIGN_BLURB =
-  'One squad, one story, one castle. Break into a fort at night, besiege it in the morning, then hold what you have built when they come to take it back. What you build stays built and what you break stays broken. Whoever falls is gone, and every day changes the next.';
+  'One squad, one story, one castle. Build a camp from nothing and train operators in it, send them into a fort at night, besiege it in the morning, then hold what you have built when they come to take it back. What you build stays built and what you break stays broken. Whoever falls is gone, and every day changes the next.';
 
 export interface Line {
   who: string;
@@ -37,18 +39,33 @@ export function scene(c: Campaign): Scene {
   const fell = c.last?.lost ?? [];
   const dead = fell.filter((l) => l.how === 'killed');
   const gone = fell.filter((l) => l.how === 'missing');
+  const two = c.squad.filter((m) => m.kind === UnitKind.Operator);
   const mourn: Line[] = [];
   if (dead.length) mourn.push(squad(dead.length === 1 ? `We buried ${names(dead)} this morning.` : `We buried ${names(dead)} this morning. That is too many.`));
   if (gone.length) mourn.push(control(`Nobody saw what became of ${names(gone)}. We are listening on every channel we have.`));
 
   const say: Record<DayKey, () => Scene> = {
+    founding: () => ({
+      title: 'Nothing here yet',
+      lines: [
+        control('This is it. An HQ, a few crates, and as much sand as you can carry.'),
+        squad('Lovely spot. What is wrong with it?'),
+        control('The neighbors. One road runs through this desert, and Colonel Haldric has put a fort on it, half an hour from where you are standing. Our column has to come past there the day after tomorrow.'),
+        squad('So we take the fort.'),
+        control('Not today, and not with nine of you. Today you build a camp: wood, food, steel, and a wall, because they will see your smoke. And by tonight I need two operators who can get into that fort in the dark.'),
+        squad('We do not have any operators.'),
+        control('That is what the camp is for. Train two, and hide them somewhere close before the night is too far gone. And build it well. You will be fighting from it for a while.'),
+      ],
+    }),
     eve: () => ({
       title: 'A fort on the only road',
       lines: [
-        control('Evening. The short version: one road runs through this desert, and Colonel Haldric has put a fort on it. Our column has to come past there the day after tomorrow.'),
-        control('The man who holds it for him is known as Old Sarge. In forty years nobody has got through a wall of his.'),
-        squad('And we are the ones to do it.'),
-        control('Tomorrow. Tonight two of you go in and have a look around. There is a generator, a west gate and a store full of everything he needs. It would be a shame if something happened to them.'),
+        ...mourn,
+        control(c.last?.key === 'founding' && has('volunteers') ? 'This morning there was nothing there but sand. Now it is a camp, and they could not touch it. Good work.' : 'This morning there was nothing there but sand. Now it is a camp. Good work.'),
+        control(`${two.length ? `And ${names(two, 2)} ${two.length === 1 ? 'is' : 'are'} lying ${SPOTS[c.spot ?? 0].where}, waiting for the lights to go out over there` : 'And the two of them are out there, waiting for the lights to go out'}.${has('unseen') ? ' Nobody has any idea.' : ''}`),
+        control('The man who holds that fort is known as Old Sarge. In forty years nobody has got through a wall of his. Tomorrow you will have to. So tonight the two of them go in and have a look around.'),
+        squad('Only a look?'),
+        control('There is a generator, a west gate and a store full of everything he needs. It would be a shame if something happened to them.'),
         squad('To which one?'),
         control('You decide, once you are inside. Whatever you break tonight is still broken tomorrow. Just do not let them ring for help.'),
       ],
@@ -62,10 +79,10 @@ export function scene(c: Campaign): Scene {
           control(broken.length ? `${mourn.length ? 'It was not for nothing' : "Not a bad night's work"}: ${broken.length < 2 ? broken[0] : `${broken.slice(0, -1).join(', ')}, and ${broken[broken.length - 1]}`}.` : 'So the fort is just as it was. Then we do it the long way.'),
           ...(c.night?.alarm ? [control('They did ring for help, though. More men came up the road before dawn.')] : []),
           squad('What do we have?'),
-          control('A camp half an hour down the road, some money, and whoever you can train. The head of the column gets to you tomorrow morning, with armor.'),
+          control(`${!c.castle ? 'A camp half an hour down the road' : castleRows(c.castle, false).some((r) => r.key === 'camp' && !r.good) ? 'The camp you built, though I would do something about that wall' : 'The camp you built, with a wall all round it'}. The first trucks came in overnight, and there is whoever you can train. The head of the column gets to you tomorrow morning, with armor.`),
           ...(has('burnt') ? [] : [control('One more thing. If you can take his stores in one piece, do. We will be hungry later.')]),
           squad('And he just sits there and lets us build?'),
-          control('No. So build a wall as well.'),
+          control(has('volunteers') ? 'No. But you have some people who came to see the camp nobody could touch, and they brought their rifles.' : 'No. He will be over as soon as it is dark, so look after your own walls too.'),
         ],
       };
     },
@@ -179,7 +196,7 @@ function ending(c: Campaign): Scene {
   if (dead.length === 0) lines.push({ who: me, text: 'Nine days, and everybody is here. Count again if you like. I did.' });
   else if (dead.length <= 3) lines.push({ who: me, text: `We would like to stop at the ridge on the way back. For ${names(dead)}.` });
   else lines.push({ who: me, text: `There were more of us when this started. ${names(dead, 4)}. Write that down somewhere.` });
-  lines.push({ who: 'Captain Vale', text: stars >= 22 ? 'I have read a lot of reports. Nobody is going to believe this one.' : stars >= 11 ? 'It was not pretty. It was the job, and it is done. Go home.' : 'We got there in the end, and that is the part they will remember. Go home.' });
+  lines.push({ who: 'Captain Vale', text: stars >= 24 ? 'I have read a lot of reports. Nobody is going to believe this one.' : stars >= 12 ? 'It was not pretty. It was the job, and it is done. Go home.' : 'We got there in the end, and that is the part they will remember. Go home.' });
   return { title: 'The road is open', lines };
 }
 

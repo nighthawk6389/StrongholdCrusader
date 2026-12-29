@@ -18,6 +18,8 @@ export interface CampaignOrders {
   night?: Night | null;
   /** What you've built, as you left it. */
   castle?: Castle | null;
+  /** Where the two who go into the fort at night are hiding (one of SPOTS). */
+  spot?: number | null;
 }
 
 /** Of those taken down in the night, this many at most are missed in the morning. */
@@ -34,7 +36,7 @@ export interface Night {
 export const KITS = ['plates', 'soles', 'gloves', 'charges', 'dressings', 'supplies'] as const;
 export type KitKey = (typeof KITS)[number];
 
-export const EDGES = ['stores', 'schedule', 'shortages', 'captain', 'skies', 'papers', 'leaderless', 'dark', 'charge', 'burnt', 'road', 'guns'] as const;
+export const EDGES = ['early', 'unseen', 'volunteers', 'stores', 'schedule', 'shortages', 'captain', 'skies', 'papers', 'leaderless', 'dark', 'charge', 'burnt', 'road', 'guns'] as const;
 export type EdgeKey = (typeof EDGES)[number];
 
 /** What your soldiers wear and carry, as multipliers on what every soldier does. */

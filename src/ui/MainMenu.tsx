@@ -254,7 +254,7 @@ export function MainMenu({
     continue: { label: 'Continue', sub: saved ? `${savedText(saved)}, saved ${agoText(saved.savedAt)}` : '', go: onContinue },
     campaign: { label: 'Continue the campaign', sub: campaign ? whenText(campaign) : '', go: onCampaign },
     training: { label: 'Start training', sub: 'New here? It takes about ten minutes.', go: () => onStart(TRAINING) },
-    begin: { label: 'Start the campaign', sub: 'Nine days, one squad, one castle. It starts with a break-in.', go: () => open('campaign') },
+    begin: { label: 'Start the campaign', sub: 'Nine days, one squad, one castle. It starts with nothing but an HQ.', go: () => open('campaign') },
   };
   const first = main[door];
 

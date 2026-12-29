@@ -32,11 +32,13 @@ world (high quality only). `?scale=1` turns off the adaptive resolution. `?seed=
   you build an economy, wall in, man the walls, train a soldier, set rations and taxes, light up for the night and
   storm an enemy outpost. Each step completes when you do it (or skip it). A card shows the current step; on small
   phones it tucks away while a panel is open.
-- **Campaign, Nine Days East:** one story, with one squad of named soldiers and one castle. It opens in two halves: at
-  night two operators break into Old Sarge's fort and choose what to spoil (the generator, the west gate, the stores),
-  and the next day you build a camp down the road and lay siege to that same fort, with whatever they broke still
-  broken, every guard they took down missing, and more men on the walls if the alarm went off. From then on the castle is
-  yours, and it stays the way you leave it: your camp and the captured fort, every wall, hole, upgrade and sack of food in
+- **Campaign, Nine Days East:** one story, with one squad of named soldiers and one castle. It opens in three
+  parts. First you build a camp from nothing (timber, food, steel, an arms factory, an armory, a barracks) while people
+  from Old Sarge's fort come to see where the smoke is from, train two operators in it, and hide them in one of three
+  places near the fort. That night they set out from there, break in and choose what to spoil (the generator, the west
+  gate, the stores). The next day you lay siege to that same fort from the camp you built, with whatever they broke still
+  broken, every guard they took down missing, and more men on the walls if the alarm went off. From then on both are
+  yours, and they stay the way you leave them: your camp and the captured fort, every wall, hole, upgrade and sack of food in
   it, and whoever is still standing. The day after, they come to take the road back, wherever you are weakest. Some days
   later they come again at night, for your lights and your gate, with howitzers out in the dark. The missions in between
   follow in story order. Before each day you

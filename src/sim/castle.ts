@@ -62,11 +62,11 @@ const HANDS = 60;
 
 const lasts = (kind: StructureKind): boolean => kind === 'hq' || STRUCTURE_DEFS[kind].buildable;
 
-/** The place as it stands, with whatever was taken from the enemy. `squad`: who isn't counted, because they're somebody. */
-export function recordCastle(sim: Sim, owner: number, squad: readonly number[]): Castle {
+/** The place as it stands, with whatever was taken from the enemy (unless it's still theirs: `own`). `squad`: who isn't counted, because they're somebody. */
+export function recordCastle(sim: Sim, owner: number, squad: readonly number[], own = false): Castle {
   const u = sim.units;
   const p = sim.economy.player(owner);
-  const all = sim.structures.filter((s) => s.owner !== 0 && lasts(s.kind));
+  const all = sim.structures.filter((s) => (own ? s.owner === owner : s.owner !== 0) && lasts(s.kind));
   // (Your own first: the first HQ on the list is the one that counts.)
   all.sort((a, b) => Number(a.owner !== owner) - Number(b.owner !== owner) || a.id - b.id);
   const troops = new Map<number, number>();

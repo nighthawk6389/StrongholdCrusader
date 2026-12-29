@@ -1,4 +1,5 @@
 import { ENEMY } from '../sim/missions/common';
+import { SPOTS } from '../sim/missions/fortGround';
 import type { Difficulty } from '../sim/ai';
 import type { MissionKey } from '../sim/missions';
 import type { Sim } from '../sim/sim';
@@ -41,10 +42,35 @@ export const BRIEFINGS: Record<MissionKey, BriefingText> = {
     ],
     quiet: true,
   },
+  founding: {
+    situation:
+      'You have an HQ, a few crates and a handful of people in the middle of nowhere, half an hour down the road from the fort. By tonight there has to be a camp here, and two operators in it who can get into that fort. Nobody sends you any: you train them yourself. Then you hide them near the fort, so that they can go in as soon as it is dark.',
+    have: [
+      'An HQ, an arrivals hub, one house and two small stores, with nine people who will do any job you build for them',
+      '6 riflemen, a machine gunner, a marksman and an engineer',
+      'Wood to the north and south-east, water and green ground to the south, rock to the north-east. Scrap is everywhere',
+    ],
+    watch: [
+      'They will see your smoke. The first few come down the road before long, and each time there are more of them',
+      'They bring nothing that opens a wall. But they shoot whoever is outside it, and whatever stands outside it',
+      'Guards walk the road west of the fort and the fields south of it. By day they see a long way, but nobody finds whoever lies still in one of the three hiding places',
+      'The clock runs out in the middle of the night. No two operators in place by then, and the day is lost',
+      'The fort itself is not for today. There are far too many of them in there',
+    ],
+    tips: [
+      'An operator takes a night-ops kit, 60 funds and somebody with nothing else to do. A kit takes three pieces of steel',
+      'So this is the order: timber, food, a scrap yard for steel, an arms factory set to night-ops kits, an armory, a barracks',
+      'The card in the corner always says what is still missing',
+      'Leave two people without a job, or there is nobody to train. More houses bring more people',
+      'A wall round the camp is worth it twice: they come for you today, and tomorrow you fight a whole siege from in here',
+      'River bed: the long way round, well hidden, ends up by the stores. Ruined house: close, right in front of the west gate. Farm: fields all the way to the generator',
+    ],
+    quiet: false,
+  },
   eve: {
     situation:
       'Tomorrow you take this fort. Tonight you decide what it will be like. The fort stands on the road, with a gate on every side, and tomorrow you will come from the west. Three things in there are worth your time: the generator, the west gate and the stores. Do one and go home, or stay for all three.',
-    have: ['Two operators with silenced rifles, ropes, night vision and a charge each', 'One more charge, small enough to hide in the hinges of a gate', 'The night: it gets light at five'],
+    have: ['Two operators with silenced rifles, ropes, night vision and a charge each. They start where you hid them', 'One more charge, small enough to hide in the hinges of a gate', 'The night: it gets light at five'],
     watch: [
       'Two alarm boxes in the yard. If one of them rings, more men come up the road before morning',
       'Guards on their rounds outside the north and south walls. Let them go past before you climb',
@@ -52,7 +78,7 @@ export const BRIEFINGS: Record<MissionKey, BriefingText> = {
       'If you are still inside when it gets light, everybody can see you',
     ],
     tips: [
-      'Two ways in: the river bed comes out right under the north wall, the ditch and the orchards lead to the south side',
+      'Two ways in: the river bed comes out right under the north wall, the ditch and the orchards lead to the south side. Take whichever is nearer to where you are',
       'There is a wind tonight, so they hear only half of what they otherwise would, and most of them have their backs to what they are guarding',
       'Generator: switch it off by hand. Then every lamp in the fort is out, the ones on the west gate too, so it pays to start here',
       'Gate: you hide the charge from the inside, behind the barracks. Nothing happens to it until you say so tomorrow',
@@ -63,18 +89,19 @@ export const BRIEFINGS: Record<MissionKey, BriefingText> = {
   },
   fort: {
     situation:
-      'Your camp is down the road from the fort, and Old Sarge knows it. You have until dark to build and train in peace, more or less. Then comes the first night, and in the morning the head of the column with armor. You win when their HQ is down or their Commander is dead. You lose if either happens to you.',
+      'It is morning, and Old Sarge knows exactly where your camp is. You have until dark to build and train in peace, more or less. Then comes the first night, and in the morning the head of the column with armor. You win when their HQ is down or their Commander is dead. You lose if either happens to you.',
     have: [
-      'A camp with the basics, some money and materials, and everything on the build menu',
+      'The camp as you left it last night, and whoever you trained in it',
+      'Money, materials and a few rifles from the first trucks',
       '10 riflemen, 2 machine gunners, 2 marksmen, 2 engineers, a rocket soldier and 2 operators',
       'On the second morning: a tank or two, and more soldiers',
     ],
     watch: [
-      'His walls are finished; yours are not. His first attack comes around nightfall',
+      'His first attack comes around nightfall, and he brings engineers. A wall slows them down; it does not stop them',
       'If your HQ falls or your Commander dies, it is over',
     ],
     tips: [
-      'Food, a quarry and a scrap yard come first. Without them the barracks soon stands still',
+      'Food, a quarry and a scrap yard come first, if you do not have them yet. Without them the barracks soon stands still',
       'The village half-way has roofs that look a long way down the road',
       'If his generator is broken, the first night is your best chance: the whole west wall is dark',
       'If there is a charge in the west gate, bring everybody close first. The hole is only a surprise once',
@@ -239,7 +266,7 @@ export const BRIEFINGS: Record<MissionKey, BriefingText> = {
 
 // ------------------------------------------------------------------ the map
 
-export type MarkKind = 'you' | 'goal' | 'away' | 'alarm' | 'breaker' | 'tunnel' | 'camera' | 'gun' | 'fuel' | 'rock' | 'phone' | 'maybe' | 'force' | 'perch' | 'weak';
+export type MarkKind = 'you' | 'goal' | 'away' | 'alarm' | 'breaker' | 'tunnel' | 'camera' | 'gun' | 'fuel' | 'rock' | 'phone' | 'maybe' | 'force' | 'perch' | 'weak' | 'hide';
 
 export interface Mark {
   kind: MarkKind;
@@ -280,6 +307,7 @@ export const MARKS: Record<MarkKind, { letter: string; name: string }> = {
   force: { letter: '▲', name: 'More of yours, later' },
   perch: { letter: 'S', name: 'Good place to shoot from' },
   weak: { letter: '!', name: 'Your weakest spots' },
+  hide: { letter: 'H', name: 'Good place to hide' },
 };
 
 export const ROUTE_NAMES: Record<Route['kind'], string> = { rounds: 'Guards on their rounds', road: 'Their road', attack: 'Where they attack from' };
@@ -301,7 +329,8 @@ const EXTRA: Record<MissionKey, { marks?: (Mark & { until?: number })[]; routes?
       { kind: 'attack', points: [{ x: 98, z: 64 }, { x: 60, z: 64 }] },
     ],
   },
-  eve: { marks: [{ kind: 'away', x: 88, z: 52 }] },
+  founding: { marks: SPOTS.map((s) => ({ kind: 'hide' as const, x: s.x, z: s.z })), routes: [{ kind: 'attack', points: [{ x: 111, z: 86 }, { x: 55, z: 88 }] }] },
+  eve: {},
   fort: {},
   hold: { routes: APPROACH },
   vigil: { routes: APPROACH },
@@ -364,8 +393,9 @@ export function briefingMap(sim: Sim, key: MissionKey, difficulty: string, playe
   else if (key === 'longshot' && stage < 3) {
     for (const i of m.group('officers')) add('maybe', u.x[i], u.z[i]);
   }
-  // (Three things to do in any order, and a way out: all of them are on the map from the start.)
-  const free = key === 'eve';
+  // (Three things to do in any order, and a way out: all of them are on the map from the start. Or three places to hide.)
+  const free = key === 'eve' || key === 'founding';
+  if (key === 'eve') add('away', m.base.x, m.base.z);
   // (Before an attack on your castle: where it would come in.)
   const siege = (key === 'hold' || key === 'vigil') && stage === 0;
   if (!free) for (const p of m.places) add(siege ? 'weak' : 'perch', p.x, p.z);
@@ -404,7 +434,7 @@ export function briefingMap(sim: Sim, key: MissionKey, difficulty: string, playe
     routes,
     blocks,
     view: { x: x0, z: z0, w: x1 - x0, h: z1 - z0 },
-    note: guessing ? 'Three camps, one officer. The drone will tell.' : !rounds && BRIEFINGS[key].quiet ? 'On Hard, the map does not show where their patrols walk.' : null,
+    note: guessing ? 'Three camps, one officer. The drone will tell.' : !rounds && (BRIEFINGS[key].quiet || key === 'founding') ? 'On Hard, the map does not show where their patrols walk.' : null,
   };
 }
 
@@ -417,7 +447,7 @@ function goals(sim: Sim, key: MissionKey): { x: number; z: number }[] {
       return s ? [{ x: s.tx + s.w / 2, z: s.tz + s.h / 2 }] : [];
     });
   }
-  const kind = { blackout: 'generator', storm: 'radar', longshot: null, turncoat: 'cell', relief: 'hq', eve: null, fort: 'hq', hold: null, vigil: null, homecoming: null, convoy: null }[key];
+  const kind = { blackout: 'generator', storm: 'radar', longshot: null, turncoat: 'cell', relief: 'hq', founding: null, eve: null, fort: 'hq', hold: null, vigil: null, homecoming: null, convoy: null }[key];
   const s = kind && sim.structures.find((o) => o.kind === kind && (key === 'relief' || o.owner === ENEMY));
   return s ? [{ x: s.tx + s.w / 2, z: s.tz + s.h / 2 }] : [];
 }

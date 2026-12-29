@@ -90,6 +90,16 @@ function unevenness(map: GameMap, tx: number, tz: number, w: number, h: number):
 
 const HAUNTS = new Set<StructureKind>(['hub', 'hq', 'house', 'rations', 'market', 'depot']);
 const DEFENSE_KINDS: StructureKind[] = ['wall', 'tower', 'gate', 'stairs', 'guntower'];
+/** Room for fewer tiles than this and no way out: a gap between buildings, not a courtyard. */
+const POCKET = 150;
+
+interface Rect {
+  tx: number;
+  tz: number;
+  w: number;
+  h: number;
+}
+const within = (r: Rect, x: number, z: number): boolean => x >= r.tx && z >= r.tz && x < r.tx + r.w && z < r.tz + r.h;
 
 export interface MoraleFactor {
   key: string;
@@ -288,12 +298,16 @@ export class Economy {
     if (def.requires === 'besideWall' && this.stairsFacing(tx, tz, owner) === null) {
       return { ok: false, reason: 'Must be right next to your wall' };
     }
-    if (!DEFENSE_KINDS.includes(kind) && this.findDoor(tx, tz, w, h, owner) === null) {
+    if (!DEFENSE_KINDS.includes(kind) && this.findDoor(tx, tz, w, h, owner, true) === null) {
       return { ok: false, reason: 'No access' };
     }
     const p = this.player(owner);
     const short = p.shortOf(def.cost);
     if (short) return { ok: false, reason: short };
+    if (!DEFENSE_KINDS.includes(kind) && def.blocks) {
+      const shut = this.shutsIn(owner, { tx, tz, w, h });
+      if (shut) return { ok: false, reason: `Would shut in the ${STRUCTURE_DEFS[shut.kind].name.toLowerCase()}` };
+    }
     return { ok: true };
   }
 
@@ -468,20 +482,26 @@ export class Economy {
   }
 
   /** Walkable tile next to the footprint, preferring the side facing the owner's HQ. */
-  findDoor(tx: number, tz: number, w: number, h: number, owner: number): { x: number; z: number } | null {
-    const map = this.sim.map;
+  findDoor(tx: number, tz: number, w: number, h: number, owner: number, strict = false): { x: number; z: number } | null {
+    const { map } = this.sim;
     const hq = this.hqOf(owner);
     const fx = hq ? hq.tx + hq.w / 2 : map.width / 2;
     const fz = hq ? hq.tz + hq.h / 2 : map.height / 2;
-    let best: { x: number; z: number } | null = null;
-    let bestD = Infinity;
+    const far = ([x, z]: readonly [number, number]): number => Math.hypot(x + 0.5 - fx, z + 0.5 - fz);
+    const all = this.sides({ tx, tz, w, h })
+      .map((p, k) => ({ p, k, d: far(p) }))
+      .sort((a, b) => a.d - b.d || a.k - b.k);
+    // The nearest side that people can get to. (Failing that, any side: whatever shuts it in may be gone later.)
+    const best = all.find(({ p: [x, z] }) => this.open(x, z, owner)) ?? (strict ? undefined : all[0]);
+    return best ? { x: best.p[0] + 0.5, z: best.p[1] + 0.5 } : null;
+  }
+
+  /** The free ground all along a building's walls, not counting what `less` would cover. */
+  private sides({ tx, tz, w, h }: Rect, less?: Rect): [number, number][] {
+    const { map } = this.sim;
+    const out: [number, number][] = [];
     const consider = (x: number, z: number): void => {
-      if (!map.isWalkableTile(x, z) || map.structAt[map.idx(x, z)] !== 0) return;
-      const d = Math.hypot(x + 0.5 - fx, z + 0.5 - fz);
-      if (d < bestD) {
-        bestD = d;
-        best = { x: x + 0.5, z: z + 0.5 };
-      }
+      if (map.isWalkableTile(x, z) && map.structAt[map.idx(x, z)] === 0 && !(less && within(less, x, z))) out.push([x, z]);
     };
     for (let x = tx; x < tx + w; x++) {
       consider(x, tz - 1);
@@ -491,19 +511,66 @@ export class Economy {
       consider(tx - 1, z);
       consider(tx + w, z);
     }
-    return best;
+    return out;
   }
 
-  /** The door of `s`, recomputed if something has since been built on it. */
+  /** Everywhere `owner`'s people can get to from this tile, if that isn't far: they're shut in (null: there's a way out). */
+  private pocket(tx: number, tz: number, owner: number, less?: Rect): Set<number> | null {
+    const { map } = this.sim;
+    const seen = new Set([map.idx(tx, tz)]);
+    for (const i of seen) {
+      if (seen.size > POCKET) return null;
+      const x = i % map.width;
+      const z = Math.floor(i / map.width);
+      for (const [nx, nz] of [[x + 1, z], [x - 1, z], [x, z + 1], [x, z - 1]]) if (map.walkable(nx, nz, 0, owner) && !(less && within(less, nx, nz))) seen.add(map.idx(nx, nz)); // prettier-ignore
+    }
+    return seen;
+  }
+
+  /** Can people get here from outside? (If the HQ itself is walled in without a gate, then from the HQ.) */
+  private open(tx: number, tz: number, owner: number): boolean {
+    const p = this.pocket(tx, tz, owner);
+    if (!p) return true;
+    const hq = this.hqOf(owner);
+    const round = hq ? this.sides(hq) : [];
+    return round.some(([x, z]) => p.has(this.sim.map.idx(x, z))) && round.every(([x, z]) => this.pocket(x, z, owner) !== null);
+  }
+
+  /** The building of yours nobody could get to any more if something stood here. */
+  private shutsIn(owner: number, at: Rect): Structure | null {
+    const { map } = this.sim;
+    const cut = new Set<number>();
+    for (let z = at.tz - 1; z <= at.tz + at.h; z++) {
+      for (let x = at.tx - 1; x <= at.tx + at.w; x++) {
+        if (within(at, x, z) || !map.walkable(x, z, 0, owner) || cut.has(map.idx(x, z))) continue;
+        for (const i of this.pocket(x, z, owner, at) ?? []) cut.add(i);
+      }
+    }
+    const reach = Math.max(at.w, at.h) + POCKET / 4;
+    for (const s of this.sim.structures) {
+      if (s.owner !== owner || DEFENSE_KINDS.includes(s.kind) || !STRUCTURE_DEFS[s.kind].blocks || Math.hypot(s.tx - at.tx, s.tz - at.tz) > reach) continue;
+      const left = this.sides(s, at);
+      if (left.every(([x, z]) => cut.has(map.idx(x, z))) && this.sides(s).length > 0) return s;
+    }
+    return null;
+  }
+
+  /** The map as it was when each building's door was last looked at. */
+  private readonly doorsAt = new Map<number, number>();
+
+  /** The door of `s`, moved to another side if something has since been built on it, or in the way to it. */
   door(s: Structure): { x: number; z: number } {
-    const map = this.sim.map;
-    const tx = Math.floor(s.doorX);
-    const tz = Math.floor(s.doorZ);
-    if (!map.isWalkableTile(tx, tz) || map.structAt[map.idx(tx, tz)] !== 0) {
-      const d = this.findDoor(s.tx, s.tz, s.w, s.h, s.owner);
-      if (d) {
-        s.doorX = d.x;
-        s.doorZ = d.z;
+    const { map } = this.sim;
+    if (this.doorsAt.get(s.id) !== map.version) {
+      this.doorsAt.set(s.id, map.version);
+      const tx = Math.floor(s.doorX);
+      const tz = Math.floor(s.doorZ);
+      if (!map.isWalkableTile(tx, tz) || map.structAt[map.idx(tx, tz)] !== 0 || !this.open(tx, tz, s.owner)) {
+        const d = this.findDoor(s.tx, s.tz, s.w, s.h, s.owner);
+        if (d) {
+          s.doorX = d.x;
+          s.doorZ = d.z;
+        }
       }
     }
     return { x: s.doorX, z: s.doorZ };
