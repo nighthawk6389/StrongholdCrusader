@@ -2016,6 +2016,9 @@ export class Game implements GameActions {
       this.toast(blocker);
       return;
     }
+    // Asked for more than there is a weapon, a civilian or the money for: say what ran out.
+    const most = this.sim.economy.recruitLimit(this.player, kind);
+    if (most.n < count) this.toast(`Training ${most.n} of ${count}: ${most.why}`, 5);
     this.sim.enqueue({ type: 'recruit', owner: this.player, barracks: s.id, kind, count });
     setTimeout(() => this.pushHud(), 120);
   }

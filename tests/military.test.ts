@@ -137,6 +137,27 @@ describe('military chain', () => {
     sim.economy.player(PLAYER).stock[Res.MG] = 0;
     expect(sim.economy.recruitBlocker(PLAYER, UnitKind.Gunner)).toMatch(/machine guns/i);
   });
+
+  it('asked for five, trains as many as it can and knows what ran out', () => {
+    const cases: [string, (p: { stock: Float64Array; funds: number }) => void, number, RegExp][] = [
+      ['plenty', () => {}, 5, /civilians/],
+      ['one rifle', (p) => (p.stock[Res.Rifle] = 1), 1, /rifles in the armory/],
+      ['little money', (p) => (p.funds = 45), 2, /funds/],
+    ];
+    for (const [name, change, want, why] of cases) {
+      const { sim } = createScenario('skirmish', 1);
+      sim.step();
+      const p = sim.economy.player(PLAYER);
+      p.funds = 5000;
+      p.stock[Res.Rifle] = 20;
+      change(p);
+      const barracks = sim.structures.find((s) => s.kind === 'barracks' && s.owner === PLAYER)!;
+      const most = sim.economy.recruitLimit(PLAYER, UnitKind.Rifleman);
+      expect(most.why, name).toMatch(why);
+      expect(Math.min(5, most.n), name).toBe(want);
+      expect(sim.economy.recruit(PLAYER, barracks.id, UnitKind.Rifleman, 5), name).toBe(want);
+    }
+  });
 });
 
 describe('combat', () => {

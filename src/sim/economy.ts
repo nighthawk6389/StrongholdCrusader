@@ -653,6 +653,20 @@ export class Economy {
     return null;
   }
 
+  /** How many of `kind` could be trained right now, and what runs out first. */
+  recruitLimit(owner: number, kind: number): { n: number; why: string } {
+    const t = UNIT_TYPES[kind];
+    const p = this.player(owner);
+    const limits: { n: number; why: string }[] = [];
+    if (t.vehicle) {
+      limits.push({ n: p.stock[Res.Steel] / t.steel, why: 'not enough steel for more' }, { n: p.stock[Res.Fuel] / t.fuel, why: 'not enough fuel for more' });
+    } else if (t.gear === null) return { n: 0, why: 'cannot be trained' };
+    else limits.push({ n: p.stock[t.gear], why: `no more ${RES_INFO[t.gear].name.toLowerCase()} in the armory. An Arms Factory makes them` });
+    limits.push({ n: p.funds / t.funds, why: 'not enough funds for more' }, { n: this.idleCivilians(owner).length, why: 'no more idle civilians' });
+    const least = limits.reduce((a, b) => (Math.floor(b.n) < Math.floor(a.n) ? b : a));
+    return { n: Math.max(0, Math.floor(least.n)), why: least.why };
+  }
+
   /** Send idle civilians to the barracks (soldiers) or motor pool (vehicles); costs are paid up front. Returns how many. */
   recruit(owner: number, barracksId: number, kind: number, count: number): number {
     const b = this.sim.structureById(barracksId);

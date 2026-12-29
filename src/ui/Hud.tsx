@@ -511,10 +511,10 @@ function BuildingPanel({ game }: { game: GameActions }) {
                   <span className="muted"> · {r.note ?? `${r.stock} in armory`}</span>
                 </div>
                 <div className="row nowrap">
-                  <Btn className="primary" disabled={!!r.blocker} onClick={() => game.recruit(r.kind, 1)}>
+                  <Btn className="primary" disabled={!!r.blocker} onClick={() => game.recruit(r.kind, 1)} title={r.blocker ?? 'Train one'}>
                     +1
                   </Btn>
-                  <Btn disabled={!!r.blocker} onClick={() => game.recruit(r.kind, 5)}>
+                  <Btn disabled={!!r.blocker} onClick={() => game.recruit(r.kind, 5)} title={r.blocker ?? 'Train up to five, as far as what you have goes'}>
                     +5
                   </Btn>
                 </div>
