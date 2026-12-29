@@ -2,7 +2,7 @@ import { TICK_SEC } from './clock';
 import { distToRect } from './combat';
 import type { Sim } from './sim';
 import { turnToward } from './sim';
-import { RES_INFO, Res, STRUCTURE_DEFS, type ResId, type Structure } from './structures';
+import { inText, RES_INFO, Res, STRUCTURE_DEFS, type ResId, type Structure } from './structures';
 import { UNIT_TYPES, UnitKind } from './unitTypes';
 import { Order } from './units';
 
@@ -53,7 +53,7 @@ export class Drones {
     const p = this.sim.economy.player(owner);
     if (p.funds < cost.funds) return 'Not enough funds';
     if (p.stock[Res.Steel] < cost.steel) return 'Not enough steel';
-    if (cost.gear !== undefined && p.stock[cost.gear] < 1) return `No ${RES_INFO[cost.gear].name.toLowerCase()} in the armory`;
+    if (cost.gear !== undefined && p.stock[cost.gear] < 1) return `No ${inText(RES_INFO[cost.gear].name)} in the armory`;
     return null;
   }
 

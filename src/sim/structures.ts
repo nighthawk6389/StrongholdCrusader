@@ -38,6 +38,9 @@ const res = (id: ResId, key: string, name: string, store: StoreKind): ResInfo =>
   food: store === 'food',
 });
 
+/** A name in the middle of a sentence: small letters, but AT, SF and HQ stay as they are. */
+export const inText = (name: string): string => name.replace(/\S+/g, (w) => (/^[A-Z]{2,}$/.test(w) ? w : w.toLowerCase()));
+
 export const RES_INFO: ResInfo[] = [
   res(Res.Timber, 'timber', 'Timber', 'materials'),
   res(Res.Concrete, 'concrete', 'Concrete', 'materials'),

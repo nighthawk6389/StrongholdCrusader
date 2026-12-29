@@ -7,7 +7,7 @@ import { loadSim, saveSim } from '../sim/save';
 import { briefingMap, patrolRounds, type BriefingMap, type Route } from './briefings';
 import { claimSlot, clearCheckpoint, clearGame, newInstanceId, ownsSlot, readCheckpoint, readMeta, writeCheckpoint, writeGame, type StageBegin, type StoredGame } from './saveSlot';
 import type { Sim, SimEvent } from '../sim/sim';
-import { PRICES, RES_INFO, Res, STRUCTURE_DEFS, costText, footprint, maxHp, nextUpgrade, type ResId, type StructureKind } from '../sim/structures';
+import { PRICES, inText, RES_INFO, Res, STRUCTURE_DEFS, costText, footprint, maxHp, nextUpgrade, type ResId, type StructureKind } from '../sim/structures';
 import type { Difficulty } from '../sim/ai';
 import { DRONE_KINDS, RECRUITABLE, UNIT_TYPES, UnitKind, VEHICLES } from '../sim/unitTypes';
 import { DRONE_COST } from '../sim/drones';
@@ -1662,7 +1662,7 @@ export class Game implements GameActions {
                   kind: k,
                   name: t.name,
                   blurb: t.blurb,
-                  cost: `$${cost.funds} · ${cost.steel} steel${cost.gear !== undefined ? ` · 1 ${RES_INFO[cost.gear].name.toLowerCase().replace(/s$/, '')}` : ''}`,
+                  cost: `$${cost.funds} · ${cost.steel} steel${cost.gear !== undefined ? ` · 1 ${inText(RES_INFO[cost.gear].name).replace(/s$/, '')}` : ''}`,
                   blocker: this.sim.drones.launchBlocker(this.player, s.id, k),
                 };
               }),
@@ -1703,6 +1703,7 @@ export class Game implements GameActions {
                 stock: 0,
                 note: 'crewed by an idle civilian',
                 blocker: this.sim.economy.recruitBlocker(this.player, k),
+                fiveBlocker: this.sim.economy.shortOf(this.player, k, 5),
               };
             })
           : s.kind === 'barracks' && mine
@@ -1715,6 +1716,7 @@ export class Game implements GameActions {
                 cost: `${RES_INFO[t.gear!].name.replace(/s$/, '')} + $${t.funds}`,
                 stock: Math.floor(p.stock[t.gear!]),
                 blocker: this.sim.economy.recruitBlocker(this.player, k),
+                fiveBlocker: this.sim.economy.shortOf(this.player, k, 5),
               };
             })
           : null,
@@ -2394,7 +2396,7 @@ export class Game implements GameActions {
       const f = this.sim.service.fallen.filter((v) => v.owner === this.player && v.who === u.who[i]).at(-1);
       if (f) return rankedName(f.who, f.rank);
     }
-    return u.who[i] ? rankedName(u.who[i], u.rank[i]) : `the ${UNIT_TYPES[u.kind[i]].name.toLowerCase()}`;
+    return u.who[i] ? rankedName(u.who[i], u.rank[i]) : `the ${inText(UNIT_TYPES[u.kind[i]].name)}`;
   }
 
   switchSoldier(): void {

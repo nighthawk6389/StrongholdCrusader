@@ -514,7 +514,7 @@ function BuildingPanel({ game }: { game: GameActions }) {
                   <Btn className="primary" disabled={!!r.blocker} onClick={() => game.recruit(r.kind, 1)} title={r.blocker ?? 'Train one'}>
                     +1
                   </Btn>
-                  <Btn disabled={!!r.blocker} onClick={() => game.recruit(r.kind, 5)} title={r.blocker ?? 'Train up to five, as far as what you have goes'}>
+                  <Btn disabled={!!r.fiveBlocker} onClick={() => game.recruit(r.kind, 5)} title={r.blocker ?? r.fiveBlocker ?? 'Train five'}>
                     +5
                   </Btn>
                 </div>
@@ -566,7 +566,10 @@ function BuildingPanel({ game }: { game: GameActions }) {
           </>
         )}
         {b.recruit && b.recruit.every((r) => r.blocker) && (
-          <div className="muted small">{b.recruit[0].blocker}: weapons come from an Arms Factory (needs steel).</div>
+          <div className="muted small">
+            {b.recruit[0].blocker}
+            {/armory$/.test(b.recruit[0].blocker ?? '') ? ': weapons come from an Arms Factory (needs steel).' : '.'}
+          </div>
         )}
         {b.burning && <div className="small badge bad"><Icon name="fire" size={13} /> Burning</div>}
         {b.upgrade && !b.enemy && (

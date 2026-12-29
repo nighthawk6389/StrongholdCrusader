@@ -6,6 +6,7 @@ import {
   PRICES,
   RES_COUNT,
   RES_INFO,
+  inText,
   Res,
   STRUCTURE_DEFS,
   maxHp,
@@ -306,7 +307,7 @@ export class Economy {
     if (short) return { ok: false, reason: short };
     if (!DEFENSE_KINDS.includes(kind) && def.blocks) {
       const shut = this.shutsIn(owner, { tx, tz, w, h });
-      if (shut) return { ok: false, reason: `Would shut in the ${STRUCTURE_DEFS[shut.kind].name.toLowerCase()}` };
+      if (shut) return { ok: false, reason: `Would shut in the ${inText(STRUCTURE_DEFS[shut.kind].name)}` };
     }
     return { ok: true };
   }
@@ -646,7 +647,7 @@ export class Economy {
       if (p.stock[Res.Fuel] < t.fuel) return 'Not enough fuel';
     } else {
       if (t.gear === null) return 'Cannot be trained';
-      if (p.stock[t.gear] < 1) return `No ${RES_INFO[t.gear].name.toLowerCase()} in the armory`;
+      if (p.stock[t.gear] < 1) return `No ${inText(RES_INFO[t.gear].name)} in the armory`;
     }
     if (p.funds < t.funds) return 'Not enough funds';
     if (this.idleCivilians(owner).length === 0) return t.vehicle ? 'No idle civilians to crew it' : 'No idle civilians';
@@ -661,10 +662,16 @@ export class Economy {
     if (t.vehicle) {
       limits.push({ n: p.stock[Res.Steel] / t.steel, why: 'not enough steel for more' }, { n: p.stock[Res.Fuel] / t.fuel, why: 'not enough fuel for more' });
     } else if (t.gear === null) return { n: 0, why: 'cannot be trained' };
-    else limits.push({ n: p.stock[t.gear], why: `no more ${RES_INFO[t.gear].name.toLowerCase()} in the armory. An Arms Factory makes them` });
+    else limits.push({ n: p.stock[t.gear], why: `no more ${inText(RES_INFO[t.gear].name)} in the armory. An Arms Factory makes them` });
     limits.push({ n: p.funds / t.funds, why: 'not enough funds for more' }, { n: this.idleCivilians(owner).length, why: 'no more idle civilians' });
     const least = limits.reduce((a, b) => (Math.floor(b.n) < Math.floor(a.n) ? b : a));
     return { n: Math.max(0, Math.floor(least.n)), why: least.why };
+  }
+
+  /** Why `count` of them can't be trained in one go right now, or null if they can. */
+  shortOf(owner: number, kind: number, count: number): string | null {
+    const most = this.recruitLimit(owner, kind);
+    return most.n >= count ? null : `Enough for ${most.n} right now: ${most.why}`;
   }
 
   /** Send idle civilians to the barracks (soldiers) or motor pool (vehicles); costs are paid up front. Returns how many. */

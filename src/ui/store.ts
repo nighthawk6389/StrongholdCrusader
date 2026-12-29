@@ -61,6 +61,8 @@ export interface RecruitOption {
   note?: string;
   /** Why it can't be trained right now (null = it can). */
   blocker: string | null;
+  /** Why five of them can't (null = they can). */
+  fiveBlocker: string | null;
 }
 
 export interface BuildingInfo {

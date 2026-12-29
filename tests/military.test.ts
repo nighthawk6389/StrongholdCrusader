@@ -155,6 +155,9 @@ describe('military chain', () => {
       const most = sim.economy.recruitLimit(PLAYER, UnitKind.Rifleman);
       expect(most.why, name).toMatch(why);
       expect(Math.min(5, most.n), name).toBe(want);
+      // (The +5 button can be clicked only when all five can be had.)
+      expect(sim.economy.shortOf(PLAYER, UnitKind.Rifleman, 5) === null, name).toBe(want === 5);
+      expect(sim.economy.shortOf(PLAYER, UnitKind.Rifleman, want), name).toBeNull();
       expect(sim.economy.recruit(PLAYER, barracks.id, UnitKind.Rifleman, 5), name).toBe(want);
     }
   });
