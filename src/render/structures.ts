@@ -8,6 +8,7 @@ import { detailMaterial } from './detail/detailMaterial';
 import { LodField, type FieldItem, type LodView } from './detail/lod';
 import { lineShape, LINE_SHAPES, SHAPED } from './detail/lines';
 import type { Models } from './detail/models';
+import type { LampSource } from './rich/lamps';
 
 export interface Floodlight {
   id: number;
@@ -732,6 +733,8 @@ export class StructureRenderer {
   private dressed = new Map<number, Dressed[]>();
   private lineFields = new Map<StructureKind, LodField>();
   private wallsDirty = true;
+  /** Goes up whenever something is built, destroyed or gets another model. */
+  outfit = 0;
   /** Which enemy mines you've spotted (changes as engineers and dogs find them). */
   private mineSig = -1;
   private frame = 0;
@@ -777,8 +780,17 @@ export class StructureRenderer {
     if (this.wallsDirty) this.rebuildWalls();
   }
 
+  /** Everything detailed that might have lamps in it, with where it stands. */
+  lampSources(out: LampSource[]): void {
+    for (const [id, list] of this.dressed) {
+      this.objects.get(id)!.updateMatrixWorld(true);
+      for (const d of list) out.push({ geometry: d.full, matrix: d.mesh.matrixWorld });
+    }
+  }
+
   private add(s: Structure): void {
     if (this.objects.has(s.id)) return;
+    this.outfit++;
     if (LINE_KINDS.includes(s.kind)) {
       this.wallsDirty = true;
       this.objects.set(s.id, new THREE.Object3D());
@@ -1039,6 +1051,7 @@ export class StructureRenderer {
   private remove(id: number): void {
     const o = this.objects.get(id);
     if (!o) return;
+    this.outfit++;
     this.objects.delete(id);
     this.dressed.delete(id);
     if (this.models && this.fellDown.has(id) && o.children.length) this.collapsing.push({ o, t: 0, lean: (id % 5) * 0.05 - 0.1 });

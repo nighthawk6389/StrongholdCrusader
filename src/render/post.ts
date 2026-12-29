@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import type { ShaderGate } from './gate';
+import { AIR_BLUR_FRAGMENT, AIR_FINAL, AIR_FRAGMENT, airPassUniforms } from './rich/air';
+import { RICH } from './rich/look';
 
 /**
  * Final look on high quality: soft ambient occlusion where things meet the ground and each other, glow
@@ -215,6 +217,9 @@ uniform vec3 sunColor;
 uniform vec2 tanHalf;
 uniform mat4 camWorld;
 ${DEPTH_GLSL}
+#ifdef RICH_AIR
+${AIR_FINAL}
+#endif
 /** Compress before mixing neighbours, so bright pixels don't dominate. */
 vec3 squash(vec3 c) { return c / (1.0 + max(c.r, max(c.g, c.b))); }
 vec3 unsquash(vec3 c) { return c / max(1e-3, 1.0 - max(c.r, max(c.g, c.b))); }
@@ -243,6 +248,9 @@ void main() {
   vec2 o = (floor(g) + 0.5) * aoTexel;
   float ao = 0.0;
   float aw = 0.0;
+#ifdef RICH_AIR
+  vec4 air = vec4(0.0);
+#endif
   for (int i = 0; i < 4; i++) {
     vec2 q = vec2(float(i & 1), float(i >> 1));
     vec2 a = textureLod(tAO, o + q * aoTexel, 0.0).xy;
@@ -250,8 +258,31 @@ void main() {
     float k = l.x * l.y * max(2e-3, 1.0 - abs(a.y - z) / (0.05 * z + 0.05)) + 1e-5;
     ao += a.x * k;
     aw += k;
+#ifdef RICH_AIR
+    air += textureLod(tAir, o + q * aoTexel, 0.0) * k;
+#endif
   }
-  c *= mix(1.0, ao / aw, aoAmount);
+  float shut = ao / aw;
+#ifdef RICH_AIR
+  // Light still gets into corners by bouncing about, taking on the colour of what it hits.
+  vec3 tone = clamp(c / (max(c.r, max(c.g, c.b)) + 0.05), 0.0, 1.0);
+  c *= mix(vec3(1.0), pow(vec3(shut), vec3(1.35) - 0.5 * tone), aoAmount);
+#else
+  c *= mix(1.0, shut, aoAmount);
+#endif
+#ifdef RICH_AIR
+  {
+    vec3 dir = mat3(camWorld) * vec3((vUv * 2.0 - 1.0) * tanHalf, -1.0);
+    float len = length(dir);
+    dir /= len;
+    if (z < far * 0.97) {
+      float off = z * len / uReach;
+      c = mix(c, hazeAt(vec3(dir.x, max(dir.y, 0.0), dir.z)), 1.0 - exp(-off * off * 2.2));
+    }
+    air /= aw;
+    c = c * air.a + air.rgb;
+  }
+#else
   if (haze > 0.0 && z < far * 0.97) {
     // Dusty air that glows toward the sun. Subtle: enemies out there must stay visible.
     vec3 dir = normalize(mat3(camWorld) * vec3((vUv * 2.0 - 1.0) * tanHalf, -1.0));
@@ -259,11 +290,16 @@ void main() {
     float air = 1.0 - exp(-min(z, 160.0) * 0.011);
     c += sunColor * air * haze * (0.015 + 0.05 * pow(s, 4.0) + 0.06 * pow(s, 24.0));
   }
+#endif
   c += textureLod(tGlow, vUv, 0.0).rgb * glow;
   gl_FragColor = vec4(c, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
   c = gl_FragColor.rgb;
+#ifdef RICH_AIR
+  c = grade(c, night);
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+#else
   // A touch more contrast and colour.
   c = mix(c, c * c * (3.0 - 2.0 * c), 0.22);
   float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
@@ -271,6 +307,7 @@ void main() {
   // Warm highlights, slightly cool shadows (cooler still at night).
   c += vec3(0.025, 0.01, -0.02) * smoothstep(0.45, 1.0, l);
   c += vec3(-0.012, -0.002, 0.018 + night * 0.02) * (1.0 - smoothstep(0.0, 0.35, l));
+#endif
   vec2 d = vUv - 0.5;
   c *= 1.0 - dot(d, d) * vignette;
   // A hair of grain hides banding in the sky.
@@ -288,6 +325,25 @@ export interface Lens {
   sunColor: THREE.Color;
 }
 
+/** The look of the "Best" setting: rich but never harsh, warm lights against cool shadows. */
+const GRADE = /* glsl */ `
+vec3 grade(vec3 c, float night) {
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  // In the dark the eye loses colour and sees blue; whatever a lamp lights keeps its own.
+  float cold = night * (1.0 - smoothstep(0.12, 0.5, l)) * (1.0 - smoothstep(0.0, 0.16, c.r - c.b));
+  c = mix(c, l * vec3(0.74, 0.96, 1.42), cold * 0.55);
+  vec3 s = c * c * (3.0 - 2.0 * c);
+  c = mix(c, s, 0.16);
+  // Pale colours gain more than strong ones.
+  float most = max(c.r, max(c.g, c.b));
+  float least = min(c.r, min(c.g, c.b));
+  c = mix(vec3(l), c, 1.0 + 0.14 * (1.0 - (most - least)));
+  c += vec3(0.022, 0.008, -0.02) * smoothstep(0.4, 1.0, l);
+  c += vec3(-0.01, 0.002, 0.022) * (1.0 - smoothstep(0.0, 0.4, l)) * smoothstep(0.0, 0.05, l);
+  return c;
+}
+`;
+
 const GLOW_LEVELS = 5;
 const MIN_SCALE = 0.55;
 
@@ -303,6 +359,11 @@ export class PostFx {
   private ao: THREE.WebGLRenderTarget;
   private blur: THREE.WebGLRenderTarget;
   private glow: THREE.WebGLRenderTarget[] = [];
+  /** The "Best" setting: light caught in the haze. */
+  private airRaw: THREE.WebGLRenderTarget | null = null;
+  private air: THREE.WebGLRenderTarget | null = null;
+  private airMat: THREE.ShaderMaterial | null = null;
+  private airBlurMat: THREE.ShaderMaterial | null = null;
   private aoMat: THREE.ShaderMaterial;
   private aoBlurMat: THREE.ShaderMaterial;
   private blurMat: THREE.ShaderMaterial;
@@ -316,6 +377,7 @@ export class PostFx {
   private h = 1;
   private depth = { tDepth: { value: null as THREE.Texture | null }, near: { value: 0.1 }, far: { value: 400 } };
   private tanHalf = { value: new THREE.Vector2(1, 1) };
+  private camWorld = { value: new THREE.Matrix4() };
 
   constructor(
     private renderer: THREE.WebGLRenderer,
@@ -361,8 +423,17 @@ export class PostFx {
       sunDir: { value: new THREE.Vector3(0, 1, 0) },
       sunColor: { value: new THREE.Color() },
       tanHalf: this.tanHalf,
-      camWorld: { value: new THREE.Matrix4() },
-    });
+      camWorld: this.camWorld,
+      ...(RICH.on ? { tAir: { value: null }, ...airPassUniforms } : {}),
+    }, RICH.on ? { RICH_AIR: 1 } : {});
+    if (RICH.on) {
+      this.finalMat.fragmentShader = this.finalMat.fragmentShader.replace('/** Compress before', `${GRADE}\n/** Compress before`);
+      this.airRaw = rt();
+      this.air = rt();
+      this.airMat = mat(AIR_FRAGMENT(DEPTH_GLSL), { ...this.depth, ...airPassUniforms, texel: v2(), tanHalf: this.tanHalf, camWorld: this.camWorld }, { AIR_STEPS: 16 });
+      this.airBlurMat = mat(AIR_BLUR_FRAGMENT, { tMap: { value: this.airRaw.texture }, tAO: { value: this.aoRaw.texture }, texel: v2() });
+      this.finalMat.uniforms.tAir.value = this.air.texture;
+    }
     const tri = new THREE.BufferGeometry();
     tri.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
     tri.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 2, 0, 0, 2], 2));
@@ -386,6 +457,7 @@ export class PostFx {
       [this.upMat, this.glow[0]],
       [this.finalMat, null],
     ];
+    if (this.airMat) passes.push([this.airMat, this.airRaw], [this.airBlurMat!, this.air]);
     for (const [m, to] of passes) gate.primePass(m, this.quad, this.quadCam, to);
   }
 
@@ -413,10 +485,14 @@ export class PostFx {
     this.aoRaw.setSize(hw, hh);
     this.ao.setSize(hw, hh);
     this.blur.setSize(hw, hh);
+    this.airRaw?.setSize(hw, hh);
+    this.air?.setSize(hw, hh);
     for (let i = 0; i < GLOW_LEVELS; i++) this.glow[i].setSize(Math.max(1, hw >> i), Math.max(1, hh >> i));
     const full = (m: THREE.ShaderMaterial, tw = w, th = h): void => void (m.uniforms.texel.value as THREE.Vector2).set(1 / tw, 1 / th);
     full(this.aoMat);
     full(this.aoBlurMat, hw, hh);
+    if (this.airMat) full(this.airMat);
+    if (this.airBlurMat) full(this.airBlurMat, hw, hh);
     full(this.blurMat);
     full(this.brightMat);
     full(this.finalMat);
@@ -445,6 +521,11 @@ export class PostFx {
     r.autoClear = false;
     this.draw(this.aoMat, this.aoRaw);
     this.draw(this.aoBlurMat, this.ao);
+    this.camWorld.value.copy(cam.matrixWorld);
+    if (this.airMat) {
+      this.draw(this.airMat, this.airRaw);
+      this.draw(this.airBlurMat!, this.air);
+    }
 
     const amount = lens?.amount ?? 0;
     const f = this.finalMat.uniforms;
@@ -460,7 +541,6 @@ export class PostFx {
       (f.sunDir.value as THREE.Vector3).copy(lens.sunDir);
       (f.sunColor.value as THREE.Color).copy(lens.sunColor);
     }
-    (f.camWorld.value as THREE.Matrix4).copy(cam.matrixWorld);
 
     this.brightMat.uniforms.threshold.value = 1.25 - 0.45 * night;
     this.draw(this.brightMat, this.glow[0]);

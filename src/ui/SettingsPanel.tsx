@@ -84,16 +84,17 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
         <div className="set-row">
           <span className="set-label">Quality</span>
           <div className="segmented">
-            {(['auto', 'low', 'high'] as const).map((q) => (
+            {(['auto', 'low', 'high', 'best'] as const).map((q) => (
               <button key={q} type="button" className={`seg ${s.quality === q ? 'active' : ''}`} onClick={() => {
                 setWeak(false); // your call from here on
                 set({ quality: q });
               }}>
-                {q === 'auto' ? 'Auto' : q === 'low' ? 'Low (faster)' : 'High (shadows)'}
+                {q === 'auto' ? 'Auto' : q === 'low' ? 'Low (faster)' : q === 'high' ? 'High (shadows)' : 'Best'}
               </button>
             ))}
           </div>
         </div>
+        {s.quality === 'best' && <p className="muted small set-note">Best is for computers with a strong graphics card: every lamp and fire throws light, with evening haze, a real sky, and camps full of things. If the game gets slow, go back to High.</p>}
         <Toggle
           label="Lighting effects on High (soft corner shadows, glow, colour grading)"
           value={s.effects}

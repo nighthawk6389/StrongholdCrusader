@@ -527,6 +527,27 @@ export class Particles {
     });
   }
 
+  /** One small tongue of a camp fire. */
+  tongue(x: number, y: number, z: number, size = 1): void {
+    this.fire.spawn({
+      x,
+      y,
+      z,
+      vx: rand(-0.06, 0.06),
+      vy: rand(0.5, 0.95) * size,
+      vz: rand(-0.06, 0.06),
+      life: rand(0.28, 0.55),
+      s0: 0.25 * size,
+      s1: 0.05 * size,
+      c0: [4.2, 1.7, 0.42],
+      c1: [1.6, 0.26, 0.03],
+      a: 0.75,
+      lift: 0.7,
+      drag: 1.2,
+      fadeIn: 0.2,
+    });
+  }
+
   blackSmoke(x: number, y: number, z: number, size = 1): void {
     this.smoke.spawn({
       x: x + rand(-0.2, 0.2),

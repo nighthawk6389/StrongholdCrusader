@@ -28,6 +28,9 @@ import { PropRenderer } from './props';
 import { SightMap } from './sight';
 import { SKY } from '../sim/map';
 import { CloseUp } from './detail/closeup';
+import { RICH } from './rich/look';
+import { setAir } from './rich/air';
+import { RichScene } from './rich/scene';
 import { UNIT_TYPES } from '../sim/unitTypes';
 import { UnitRenderer } from './units';
 
@@ -43,6 +46,8 @@ export interface Quality {
   closeUp: boolean;
   /** Size of the detailed models' surface textures. */
   surfaces: number;
+  /** The "Best" setting, for strong computers: light from every lamp, haze, a real sky, camps full of things. */
+  rich: boolean;
 }
 
 /** `spare`: the last start hung at high quality, so whatever is chosen, start with low this time. */
@@ -55,9 +60,10 @@ export function detectQuality(spare = false): Quality {
   const post = params.get('post') ? params.get('post') === '1' : getSettings().effects;
   const closeUp = params.get('closeup') ? params.get('closeup') === '1' : getSettings().closeUp;
   const surfaces = Number(params.get('surf')) || 1024;
+  const rich = forced === 'best';
   return low
-    ? { name: 'low', pixelRatio: Math.min(devicePixelRatio, 1.5), antialias: false, shadows: false, maxFloodlights: 4, post: false, closeUp: false, surfaces }
-    : { name: 'high', pixelRatio: Math.min(devicePixelRatio, 2), antialias: true, shadows: true, maxFloodlights: 8, post, closeUp, surfaces };
+    ? { name: 'low', pixelRatio: Math.min(devicePixelRatio, 1.5), antialias: false, shadows: false, maxFloodlights: 4, post: false, closeUp: false, surfaces, rich: false }
+    : { name: 'high', pixelRatio: Math.min(devicePixelRatio, 2), antialias: true, shadows: true, maxFloodlights: 8, post: post || rich, closeUp: closeUp || rich, surfaces, rich };
 }
 
 export interface FrameState {
@@ -114,8 +120,9 @@ export class GameRenderer {
   readonly closeUp: CloseUp | null;
   readonly structures: StructureRenderer;
   readonly trees: TreeRenderer;
+  readonly rich: RichScene | null;
   private scatter: Scatter;
-  private props: PropRenderer;
+  readonly props: PropRenderer;
   private brush: BrushRenderer;
   /** What your side can see of the ground (the big maps only). */
   readonly sight: SightMap | null;
@@ -155,6 +162,8 @@ export class GameRenderer {
     private sim: Sim,
     readonly quality: Quality,
   ) {
+    // (Before anything is made: the shaders come out differently.)
+    RICH.on = quality.rich;
     this.renderer = new THREE.WebGLRenderer({
       canvas,
       // (With post-processing the scene has its own multisampled target; the screen itself needs none.)
@@ -219,6 +228,11 @@ export class GameRenderer {
       ? new CloseUp(sim, this.renderer, { scene: this.scene, camera: this.camera, gate: this.gate, structures: this.structures, trees: this.trees, scatter, props: this.props, brush: this.brush, water: this.water, units: this.units, fx: this.fx, ground: this.ground, surfaces: quality.surfaces })
       : null;
     if (this.closeUp) this.scene.add(this.closeUp.group);
+    this.rich = quality.rich ? new RichScene(this.renderer, sim, this) : null;
+    if (this.rich) {
+      this.scene.add(this.rich.group);
+      this.closeUp!.onDressed = (models) => this.rich!.dress(models);
+    }
     this.resize();
   }
 
@@ -258,7 +272,8 @@ export class GameRenderer {
   private lightNeed(near: boolean): LightNeed {
     const dark = this.dayNight.night > 0.02;
     return {
-      sun: this.dayNight.night < 0.995,
+      // (On the best setting the moon takes its place.)
+      sun: this.quality.rich || this.dayNight.night < 0.995,
       night: dark,
       // By day, flashes only show up close.
       flashes: dark || near,
@@ -402,6 +417,11 @@ export class GameRenderer {
     const camDist = this.camera.position.distanceTo(this.director.look);
     fog.near = camDist * 1.4 + 10;
     fog.far = camDist * 3.2 + 60;
+    if (this.rich) {
+      // You can see as far as the hills; the haze does the rest.
+      fog.far = Math.max(fog.far, 250);
+      fog.near = fog.far * 0.9;
+    }
     if (this.storm.k > 0) {
       // Blowing sand closes in: not much further than a guard can see, and a little more from above.
       const k = this.storm.k;
@@ -460,7 +480,11 @@ export class GameRenderer {
       if (u.isAlive(f.controlled) && vision.sneaks(f.controlled)) this.sneaks.push(f.controlled);
     } else for (const i of f.selected) if (u.isAlive(i) && vision.sneaks(i)) this.sneaks.push(i);
     this.cones.update(f.dt, team, getSettings().cones ? this.sneaks : [], f.controlled >= 0 ? 0.4 : 0.9);
-    this.renderer.toneMappingExposure = this.nvg ? 1 + 0.8 * this.dayNight.night : 1;
+    this.renderer.toneMappingExposure = this.nvg ? 1 + 0.8 * this.dayNight.night : (this.dayNight.rich?.palette.exposure ?? 1);
+    if (this.rich) {
+      this.rich.update(gdt, this.closeUp!.view, this.dayNight.rich!.palette.lamps);
+      setAir({ sun: this.dayNight.sun, sunDir: this.dayNight.sunDir, thick: (this.dayNight.rich!.palette.air + 1.5 * this.storm.k) * (this.nvg ? 0.25 : 1), floor: this.sim.map.heightAt(this.director.look.x, this.director.look.z), reach: Math.max(210, camDist * 7) });
+    }
     if (this.post) {
       this.post.render(this.nvg ? 0 : this.dayNight.night, {
         amount: close,

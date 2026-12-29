@@ -14,7 +14,8 @@ import { detailMaterial, detailUniforms } from './detailMaterial';
 import { CloseFort } from './fort';
 import { GroundDetail } from './groundDetail';
 import { LodView } from './lod';
-import { CLOSE_NAMES, countryNames, loadModels, WORLD_NAMES, type Models } from './models';
+import { RICH } from '../rich/look';
+import { CAMP_NAMES, CLOSE_NAMES, countryNames, loadModels, WORLD_NAMES, type Models } from './models';
 import { DetailVehicles } from './motor';
 import { OasisDetail } from './oasis';
 import { bakeSand } from './sandTexture';
@@ -76,7 +77,7 @@ export class CloseUp {
     // These can be built while the models are being made.
     void stage.gate.prime([this.samples()]);
     let world = false;
-    this.names = [...WORLD_NAMES, ...countryNames(propModels(sim.map))];
+    this.names = [...WORLD_NAMES, ...countryNames(propModels(sim.map)), ...(RICH.on ? CAMP_NAMES : [])];
     const start = (): void => {
       if (!world || this.bake) return;
       const oasis = new OasisDetail(sim.map, this.models);
@@ -109,6 +110,8 @@ export class CloseUp {
   }
   /** Somebody's boot comes down (for the sound of it). */
   onFoot: ((id: number, x: number, z: number, hard: boolean) => void) | null = null;
+  /** The detailed world has just taken the plain one's place. */
+  onDressed: ((models: Models) => void) | null = null;
   private onBaked: () => void;
   /** The models this map's world is made of. */
   private names: string[];
@@ -153,6 +156,7 @@ export class CloseUp {
     fx.dress(this.battle!, (id) => motor.wreck(id));
     this.group.add(motor.group, this.oasis!.group, this.battle!.group);
     this.dressed = true;
+    this.onDressed?.(this.models);
   }
 
   get ready(): boolean {

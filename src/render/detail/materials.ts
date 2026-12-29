@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { HATS, LOOKS } from '../looks';
 import { NOISE_LOOKUP, noiseUniform } from '../noise';
 import { shadowMaterial } from '../shadowShaders';
+import { richKey } from '../rich/look';
 import { addSky } from './sky';
 
 /** Noise shared by the close-up shaders. */
@@ -182,6 +183,7 @@ float mH = 0.0;
       );
     addSky(shader, true);
   };
-  mat.customProgramCacheKey = () => 'crowd';
+  const program = `crowd${richKey()}`;
+  mat.customProgramCacheKey = () => program;
   return mat;
 }

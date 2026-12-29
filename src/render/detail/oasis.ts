@@ -7,6 +7,7 @@ import { LodField, type FieldItem, type LodView } from './lod';
 import type { Models } from './models';
 import { GRASSES } from './nature';
 import { riverGrid } from '../terrain';
+import { richKey } from '../rich/look';
 import { addSky } from './sky';
 
 const LEVEL = 0.18;
@@ -70,7 +71,8 @@ diffuseColor.a = smoothstep(0.0, 0.05, edge) * mix(0.42, 0.95, body);`,
       );
     addSky(shader, true, 2.2);
   };
-  mat.customProgramCacheKey = () => 'clear-water';
+  const program = `clear-water${richKey()}`;
+  mat.customProgramCacheKey = () => program;
   return mat;
 }
 

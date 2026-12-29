@@ -110,6 +110,11 @@ export class LodField {
     });
   }
 
+  /** The full model of everything in it, and where it stands. */
+  sources(out: { geometry: THREE.BufferGeometry; matrix: THREE.Matrix4 }[]): void {
+    for (const it of this.items) if (!it.hidden) out.push({ geometry: this.models[it.variant][0], matrix: it.matrix });
+  }
+
   hide(index: number): void {
     if (this.items[index]) this.items[index].hidden = true;
     this.dirty = true;

@@ -22,7 +22,7 @@ npm install
 npm run dev        # http://localhost:5173
 ```
 
-URL options: `?debug=1` shows FPS and sim timing. `?quality=low|high` forces
+URL options: `?debug=1` shows FPS and sim timing. `?quality=low|high|best` forces
 the render preset, `?post=0|1` switches the high-quality lighting effects, and `?closeup=0|1` the detailed
 world (high quality only). `?scale=1` turns off the adaptive resolution. `?seed=123` reshuffles the map's details.
 
@@ -150,7 +150,7 @@ manual** (the book in the top bar) has everything else. Reading pauses the game.
   by [Scott Buckley](https://www.scottbuckley.com.au), released under CC BY 4.0, shortened for the game. The full list is
   in `src/audio/credits.json` and on the About page. `tools/sound/` cuts and mixes the files from the originals.
 - **Settings** (in the main menu, and the gear in game): master, effects and music volume; radio chatter (all, important only, off); graphics quality
-  (auto, low, high) and, on high, lighting effects (ambient occlusion, glow, colour grading), the detailed world
+  (auto, low, high, and best for computers with a strong graphics card; auto never picks best) and, on high, lighting effects (ambient occlusion, glow, colour grading), the detailed world
   (buildings, vehicles, people, nature), and "Keep it smooth", which draws a little less sharply while the game
   runs slowly; camera pan and rotate speed; edge scrolling; look sensitivity and inverted look for direct
   control; and whether tips show while you play (or all of them once more). Settings are saved in your browser.
@@ -372,6 +372,9 @@ src/render/   Three.js renderer: shader-blended ground (ground.ts), terrain/wate
 src/render/detail/  The detailed world of the high quality setting: buildings, defences, vehicles, trees, rocks and
               water, each as a full and a light model; sculpted people drawn as one crowd; wrecks, rubble and
               the fallen. Models are generated in web workers at start-up
+src/render/rich/  The "Best" quality setting: light baked from every lamp and fire, hours of the day with their own colours,
+              sky, distant hills and haze, roads and wheel marks, and the things lying about in camps. Drawing only: it
+              never changes how a battle goes
 src/input/    Mouse / keyboard / touch → camera and commands; virtual joystick
 src/ui/       React HUD and menus (zustand store), icons, typefaces (Barlow Semi Condensed and Big Shoulders Stencil, both
               under the SIL Open Font License, see fonts/OFL.txt)

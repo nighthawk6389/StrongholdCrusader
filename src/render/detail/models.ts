@@ -8,6 +8,7 @@ import { ACACIAS, BOULDERS, buildAcacia, buildBoulder, buildBrush, buildBush, bu
 import { buildScenery } from './scenery';
 import { buildGear, civilianSteps, merged, type SoldierDetail, soldierSteps } from './soldierModel';
 import { buildVehiclePart, VEHICLE_PARTS } from './vehicles';
+import { buildClutter, CLUTTER_NAMES } from '../rich/clutterModels';
 
 const each = (n: number, f: (i: number) => string[]): string[] => Array.from({ length: n }, (_, i) => f(i)).flat();
 const both = (name: string): string[] => [`${name}:0`, `${name}:1`];
@@ -33,6 +34,9 @@ export function countryNames(props: string[]): string[] {
   return props.length ? [...both('brush0'), ...both('brush1'), ...props.flatMap((p) => both(`p:${p}`))] : [];
 }
 
+/** What lies about in a camp (the "Best" setting only). */
+export const CAMP_NAMES: string[] = CLUTTER_NAMES.flatMap((n) => both(`c:${n}`));
+
 /** The sculpted people, finest last because they take longest to make. */
 export const PEOPLE = ['soldierFar', 'civilianFar', 'civilianNear', 'soldierNear', 'soldierHero'];
 
@@ -56,6 +60,7 @@ export function buildModel(name: string): THREE.BufferGeometry {
   if (parts[0] === 'b') return buildBuilding(parts[1] as StructureKind, lod);
   if (parts[0] === 'v') return buildVehiclePart(parts[1], lod);
   if (parts[0] === 'p') return buildScenery(parts[1], lod);
+  if (parts[0] === 'c') return buildClutter(parts[1], lod);
   const n = Number(parts[parts[0] === 'l' ? 1 : 0].slice(-1));
   if (parts[0] === 'l') return buildLine(parts[1].slice(0, -1), n, lod);
   if (DEVICE_PARTS.includes(parts[0])) return buildDevicePart(parts[0], lod);

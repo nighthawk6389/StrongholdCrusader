@@ -2,6 +2,10 @@ import * as THREE from 'three';
 import type { CycleInfo } from '../sim/clock';
 import { SAND_SKY } from './storm';
 import type { StructureRenderer } from './structures';
+import { glowUniforms, RICH } from './rich/look';
+import { Palette } from './rich/palette';
+import { RichSky } from './rich/sky';
+import { skyUniforms } from './detail/sky';
 
 const DAY_SKY = new THREE.Color(0xdcccab);
 const DUSK_SKY = new THREE.Color(0xd98a5c);
@@ -127,7 +131,8 @@ export class DayNight {
     this.sun = new THREE.DirectionalLight(0xffffff, 2.6);
     this.sun.castShadow = shadows;
     if (shadows) {
-      this.sun.shadow.mapSize.set(2048, 2048);
+      if (RICH.on) this.sun.shadow.mapSize.set(4096, 4096);
+      else this.sun.shadow.mapSize.set(2048, 2048);
       const c = this.sun.shadow.camera;
       c.left = c.bottom = -40;
       c.right = c.top = 40;
@@ -141,12 +146,17 @@ export class DayNight {
     this.flashlight = new THREE.SpotLight(0xf4f0ff, 0, 22, 0.42, 0.5, 1.2);
     scene.add(this.hemi, this.sun, this.sun.target, this.moon, this.moon.target, this.flashlight, this.flashlight.target);
     scene.fog = new THREE.Fog(DAY_SKY.getHex(), 60, 160);
-    scene.add(this.dome);
+    this.rich = RICH.on ? { palette: new Palette(), sky: new RichSky() } : null;
+    scene.add(this.rich?.sky.mesh ?? this.dome);
   }
+
+  /** The "Best" setting's own light and sky. */
+  readonly rich: { palette: Palette; sky: RichSky } | null;
+  private time = 0;
 
   /** Keep the sky centred on the camera. */
   followCamera(pos: THREE.Vector3): void {
-    this.dome.position.copy(pos);
+    (this.rich?.sky.mesh ?? this.dome).position.copy(pos);
   }
 
   private readonly sandSky = new THREE.Color();
@@ -154,6 +164,7 @@ export class DayNight {
   sand = 0;
 
   update(info: CycleInfo, focus: THREE.Vector3, dt = 0.016): void {
+    if (this.rich) return this.richly(info, focus, dt);
     const daylight = info.daylight;
     // Ease so dusk/dawn feel like a quick fade rather than linear.
     const d = daylight * daylight * (3 - 2 * daylight);
@@ -220,6 +231,59 @@ export class DayNight {
     this.lightsOn = lightsOn;
     this.structures.lampMaterial.emissiveIntensity = 2.2 * lightsOn;
     this.structures.windowMaterial.emissiveIntensity = 0.9 * lightsOn;
+  }
+
+  /** The same for the "Best" setting: colours from its palette, and at night the moon takes over from the sun. */
+  private richly(info: CycleInfo, focus: THREE.Vector3, dt: number): void {
+    const { palette: p, sky } = this.rich!;
+    this.time += dt;
+    p.set(info);
+    const daylight = info.daylight;
+    const d = daylight * daylight * (3 - 2 * daylight);
+    this.night = 1 - d;
+    const c = this.close;
+    const elev = p.high + (p.low - p.high) * c;
+    // The sun goes round as ever; the moon stands high in the south-west.
+    const az = p.moon ? 2.5 : Math.PI * Math.min(1, Math.max(0, (info.hour - 6) / 14));
+    const flat = Math.cos(elev);
+    const tilt = p.moon ? -0.75 : 0.42;
+    const len = Math.hypot(Math.cos(az), tilt);
+    const dir = this.sunDir.set((Math.cos(az) / len) * flat, Math.sin(elev), (tilt / len) * flat).normalize();
+    const k = this.sand;
+    this.aimShadows(focus);
+    this.sun.position.copy(this.sun.target.position).addScaledVector(dir, 90);
+    this.sun.color.copy(p.sun);
+    this.sun.intensity = p.power * (1 - 0.72 * k);
+    this.moon.target.position.copy(focus);
+    this.moon.position.copy(focus).add(new THREE.Vector3(-30, 70, -25));
+    this.moon.intensity = 0;
+    this.hemi.color.copy(p.sky);
+    this.hemi.groundColor.copy(p.ground);
+    this.hemi.intensity = p.fill;
+    if (k > 0) {
+      this.sandSky.copy(SAND_SKY).multiplyScalar(0.12 + 0.88 * d);
+      for (const q of [p.haze, p.middle, p.zenith]) q.lerp(this.sandSky, 0.92 * k);
+      p.glow.multiplyScalar(1 - 0.8 * k);
+      this.hemi.color.lerp(this.sandSky, 0.6 * k);
+    }
+    if (this.nvg) {
+      this.hemi.intensity = Math.max(this.hemi.intensity, 1.1);
+      this.hemi.color.copy(HEMI_SKY_DAY);
+      this.hemi.groundColor.copy(HEMI_GROUND_DAY);
+      this.moon.intensity = 0.9;
+    }
+    sky.update(p, dir, this.time, this.nvg || k > 0.3);
+    skyUniforms.uSky.value.setScalar(this.nvg ? 0.2 : 0.85);
+    skyUniforms.uSkyTop.value.copy(p.middle).lerp(p.zenith, 0.45);
+    skyUniforms.uSkyShine.value.copy(p.sun).multiplyScalar(p.power * 0.8);
+    (this.scene.background as THREE.Color | null)?.copy(p.haze);
+    (this.scene.fog as THREE.Fog).color.copy(p.haze);
+    this.structures.update(p.lamps, focus, dt);
+    this.lightsOn = p.lamps;
+    glowUniforms.uGlowMap.value.z = p.lamps * (this.nvg ? 0.3 : 0.74);
+    glowUniforms.uGlowMap.value.w = this.time;
+    this.structures.lampMaterial.emissiveIntensity = 3.2 * p.lamps;
+    this.structures.windowMaterial.emissiveIntensity = 1.4 * p.lamps;
   }
 
   /** Centre the shadow map on `focus`; the less ground it covers, the finer the shadows. */

@@ -5,7 +5,7 @@ export interface Settings {
   sfx: number;
   music: number;
   /** Graphics preset ('auto' picks by device). Applies on the next start. */
-  quality: 'auto' | 'low' | 'high';
+  quality: 'auto' | 'low' | 'high' | 'best';
   /** High quality only: ambient occlusion, glow and colour grading. */
   effects: boolean;
   /** High quality only: detailed buildings, vehicles, people and nature. Applies on the next start. */
@@ -61,7 +61,7 @@ export function sanitize(raw: unknown): Settings {
     master: clamp(r.master, 0, 1, d.master),
     sfx: clamp(r.sfx, 0, 1, d.sfx),
     music: clamp(r.music, 0, 1, d.music),
-    quality: r.quality === 'low' || r.quality === 'high' ? r.quality : 'auto',
+    quality: r.quality === 'low' || r.quality === 'high' || r.quality === 'best' ? r.quality : 'auto',
     effects: typeof r.effects === 'boolean' ? r.effects : d.effects,
     closeUp: typeof r.closeUp === 'boolean' ? r.closeUp : d.closeUp,
     steady: typeof r.steady === 'boolean' ? r.steady : d.steady,

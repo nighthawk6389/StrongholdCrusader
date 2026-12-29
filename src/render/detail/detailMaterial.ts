@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { noiseUniform } from '../noise';
 import { NOISE_GLSL } from './materials';
+import { RICH, richKey } from '../rich/look';
 import { addSky } from './sky';
 import { Surface, TILE } from './surfaces';
 
@@ -275,7 +276,13 @@ const FRAGMENT = /* glsl */ `
     float rough = (speck - 0.5) * 0.7 + (0.5 - t.b) * 0.5;
     float d = (1.0 - smoothstep(0.0, 0.34, vFoot + uLift + (mid - 0.5) * 0.22 + rough * 0.3)) * 0.8;
     d = max(d, uDusty * (0.6 + 0.8 * big + rough));
+#ifdef RICH
+    // (A thin even film, thicker in the hollows and in long soft drifts, rather than in blots.)
+    float film = 0.2 + 0.34 * smoothstep(0.3, 0.9, lookNoise(vDP * vec3(0.9, 1.0, 2.6) + 5.0)) + 0.5 * (0.5 - t.b) + 0.16 * (speck - 0.5);
+    d = max(d, (1.0 - uClean) * smoothstep(0.55, 0.95, n.y) * clamp(film, 0.0, 0.6));
+#else
     d = max(d, (1.0 - uClean) * smoothstep(0.45, 0.85, n.y) * smoothstep(0.42, 0.66, mid * 0.45 + big * 0.55 + rough * 0.5) * 0.62);
+#endif
     if (kind == ${Surface.Glass} || kind == ${Surface.Leaf}) d *= 0.4;
     if (kind == ${Surface.Canvas} || kind == ${Surface.TeamCanvas} || kind == ${Surface.Cloth}) d *= 0.45;
     if (kind == ${Surface.Dirt}) d = 0.35 + 0.4 * big;
@@ -316,7 +323,7 @@ const cache = new Map<string, THREE.Material>();
 
 /** The material for every detailed model part: what it looks like comes from the `aMat` attribute. */
 export function detailMaterial(o: DetailOptions = {}): THREE.Material {
-  const key = [o.far ? 1 : 0, o.burnt ? 1 : 0, o.team ?? 0, o.local ? 1 : 0, o.clean ? 1 : 0, o.lift ?? 0, o.dusty ?? 0, o.side ?? 0, o.parts ? 1 : 0].join('|');
+  const key = [o.far ? 1 : 0, o.burnt ? 1 : 0, o.team ?? 0, o.local ? 1 : 0, o.clean ? 1 : 0, o.lift ?? 0, o.dusty ?? 0, o.side ?? 0, o.parts ? 1 : 0, richKey()].join('|');
   const hit = cache.get(key);
   if (hit) return hit;
   const side = o.side ?? THREE.FrontSide;
@@ -325,7 +332,7 @@ export function detailMaterial(o: DetailOptions = {}): THREE.Material {
     : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0, side });
   const uTeam = { value: new THREE.Color(o.team ?? 0xaaaaaa) };
   const uDust = { value: new THREE.Color(0.62, 0.47, 0.29) };
-  mat.defines = { ...mat.defines, ...(o.local ? { LOCAL_SPACE: 1 } : {}), ...(o.far ? { FAR: 1 } : {}), ...(o.parts ? { PARTS: 1 } : {}) };
+  mat.defines = { ...mat.defines, ...(o.local ? { LOCAL_SPACE: 1 } : {}), ...(o.far ? { FAR: 1 } : {}), ...(o.parts ? { PARTS: 1 } : {}), ...(RICH.on ? { RICH: 1 } : {}) };
   const own = { uTeam, uDust, uLift: { value: o.lift ?? 0 }, uDusty: { value: o.dusty ?? 0 }, uClean: { value: o.clean ? 1 : 0 }, uBurnt: { value: o.burnt ? 1 : 0 } };
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, detailUniforms, own);
@@ -367,7 +374,7 @@ export function detailMaterial(o: DetailOptions = {}): THREE.Material {
     addSky(shader, !o.far);
   };
   // One program for all teams; only the switches above make a different one.
-  const program = `detail${o.local ? '-local' : ''}${o.far ? '-far' : ''}${o.parts ? '-parts' : ''}`;
+  const program = `detail${o.local ? '-local' : ''}${o.far ? '-far' : ''}${o.parts ? '-parts' : ''}${richKey()}`;
   mat.customProgramCacheKey = () => program;
   cache.set(key, mat);
   return mat;

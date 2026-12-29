@@ -4,6 +4,7 @@ import type { Sim } from '../../sim/sim';
 import { UNIT_TYPES } from '../../sim/unitTypes';
 import { buildStone } from './fortModel';
 import { noise3 } from './sdf';
+import { glowing } from '../rich/look';
 
 const STONE_RANGE = 15;
 const GRASS_RANGE = 26;
@@ -187,7 +188,7 @@ export class GroundDetail {
     private sim: Sim,
     private scrub: THREE.InstancedMesh,
   ) {
-    const stoneMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+    const stoneMat = glowing(new THREE.MeshLambertMaterial({ color: 0xffffff }), 'pebbles');
     const inst = (g: THREE.BufferGeometry, mat: THREE.Material, n: number, shadow: boolean): THREE.InstancedMesh => {
       const im = new THREE.InstancedMesh(g, mat, n);
       im.count = 0;
@@ -218,10 +219,10 @@ transformed.z += bend * 0.16;`,
         '#include <normal_fragment_begin>\nnormal = normalize(vNormal);',
       );
     };
-    grassMat.customProgramCacheKey = () => 'dry-grass';
+    glowing(grassMat, 'dry-grass');
     this.tufts = [tuft(46, 0.8, 3), tuft(30, 1.15, 8), tuft(110, 1.05, 15)].map((g) => inst(g, grassMat, MAX_TUFTS, true));
     this.shrubs = inst(shrub(), grassMat, Math.max(1, scrub.count), true);
-    this.twigs = inst(twig(), new THREE.MeshLambertMaterial({ color: 0x8a6f4e }), MAX_TWIGS, true);
+    this.twigs = inst(twig(), glowing(new THREE.MeshLambertMaterial({ color: 0x8a6f4e }), 'pebbles'), MAX_TWIGS, true);
 
     const quad = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
     const born = new THREE.InstancedBufferAttribute(this.trackAt, 1);
@@ -295,8 +296,7 @@ diffuseColor.rgb = mix(vec3(0.5, 0.375, 0.215), diffuseColor.rgb, td * 0.75);
 if (diffuseColor.a < 0.01) discard;`,
         );
     };
-    mat.customProgramCacheKey = () => 'tracks';
-    return mat;
+    return glowing(mat, 'tracks');
   }
 
   private addTrack(x: number, z: number, heading: number, w: number, l: number, tyre: boolean): void {

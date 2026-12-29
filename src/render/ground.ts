@@ -5,6 +5,7 @@ import { COLORS } from './palette';
 import { SIGHT, SIGHT_PARS } from './detail/detailMaterial';
 import { SAND_TILE } from './detail/sandTexture';
 import { NOISE_LOOKUP, noiseUniform } from './noise';
+import { addGlow, RICH, richKey } from './rich/look';
 
 /**
  * The ground's look. Each tile's surface (sand, rock, grass, oil, rubble, water bed) goes into a
@@ -111,6 +112,28 @@ vec3 groundColor(vec2 p, float y, out float h) {
   col *= 0.965 + 0.07 * fine;
   h = rip * 0.02 * ripFade;
 
+#ifdef G_RICH
+  // More going on, seen from above: pale hardpan, darker gravel, scattered stones, and grit everywhere.
+  col = mix(vec3(dot(col, vec3(0.3, 0.55, 0.15))), col, 0.88) * vec3(1.0, 0.975, 0.955);
+  {
+    float pan = smoothstep(0.56, 0.74, gFbm(p * 0.19 + 60.0));
+    col = mix(col, vec3(0.67, 0.55, 0.385) * (0.92 + 0.16 * mid), pan * 0.55);
+    float gravel = smoothstep(0.5, 0.68, gFbm(p * 0.27 + 90.0)) * (1.0 - pan);
+    float grain = gNoise(p * 5.3 + 2.0);
+    col = mix(col, vec3(0.42, 0.315, 0.21) * (0.7 + 0.6 * grain), gravel * 0.5);
+    float far = 1.0 - gClose;
+    vec4 g1 = texture2D(gGrit, p / (SAND_TILE * 1.9));
+    vec4 g2 = texture2D(gGrit, mat2(0.8, 0.6, -0.6, 0.8) * p / (SAND_TILE * 5.7) + 0.2);
+    col *= 1.0 + far * ((g1.a - 0.42) * 0.9 + (g2.a - 0.42) * 0.75);
+    gSlope += far * ((g1.rg - 0.5) * 1.3 + (g2.rg - 0.5) * 0.9);
+    // Stones: a dark side and a light side.
+    float st = gNoise(p * 3.7 + 15.0);
+    float sl = gNoise(p * 3.7 + 15.0 + vec2(0.35, 0.2));
+    float stone = smoothstep(0.735, 0.775, st) * (0.4 + 0.6 * gravel);
+    col = mix(col, vec3(0.5, 0.42, 0.33) * (1.0 + 2.4 * (sl - st)), stone * far * 0.85);
+  }
+#endif
+
 #ifdef G_BUMP
   // Standing on it: grit, clods and wind ripples from the baked sand texture, laid twice at different
   // angles and sizes so no repeat shows, plus broad darker and lighter patches.
@@ -167,6 +190,13 @@ vec3 groundColor(vec2 p, float y, out float h) {
     float rut = gNoise(p * vec2(0.9, 0.9) + 31.0);
     track *= mix(1.0, 0.9 + 0.16 * rut, 0.8);
     float seam = smoothstep(0.0, 0.03, abs(gNoise(p * 0.8 + 3.0) - 0.5)) * smoothstep(0.0, 0.02, abs(gNoise(p * 1.9 + 13.0) - 0.47));
+#ifdef G_RICH
+    // Crushed stone along the edge; the surface bleached, cracked and half buried.
+    float verge = smoothstep(0.1, 0.4, kind.r + (mid - 0.5) * 0.35);
+    col = mix(col, vec3(0.57, 0.465, 0.33) * (0.8 + 0.4 * gNoise(p * 6.1)), verge * 0.55);
+    // (The road itself is drawn on top.)
+    roadE *= 0.3;
+#endif
     vec3 tar = vec3(0.178, 0.16, 0.138) * (0.86 + 0.3 * gNoise(p * 2.1) + 0.12 * fine) * mix(0.86, 1.0, mix(1.0, seam, fineFade));
     float sandy = smoothstep(0.56, 0.9, gFbm(p * 0.31 + 50.0) + (1.0 - kind.r) * 0.42);
     tar = mix(tar, col * 0.92, sandy * 0.62);
@@ -204,6 +234,10 @@ vec3 groundColor(vec2 p, float y, out float h) {
     float bed = gNoise(vec2(y * 2.6 + rn * 0.7, 3.0 + dot(p, vec2(0.03, 0.02))));
     rk *= mix(1.0, 0.72 + 0.5 * bed, face);
     rk *= 1.0 - 0.28 * face * smoothstep(0.42, 0.5, abs(fract(y * 1.45 + rn * 0.5) - 0.5));
+#endif
+#ifdef G_RICH
+    rk = mix(vec3(dot(rk, vec3(0.3, 0.55, 0.15))), rk, 0.7) * 1.12 * mix(1.22, 1.0, mix(1.0, crack, fineFade));
+    crack = mix(crack, 1.0, 0.7);
 #endif
     col = mix(col, rk, rock);
 #ifdef G_RELIEF
@@ -267,6 +301,8 @@ export class GroundSurface {
   readonly closeUp = { value: 0 };
   /** Close-up sand texture (baked by the close-up view; unused without it). */
   readonly grit: { value: THREE.Texture | null } = { value: null };
+  /** Water, wear and scorch marks (rgb), for what else is drawn flat on the ground. */
+  readonly wear: { value: THREE.Texture | null } = { value: null };
   /** The big maps: roads, yards and tall grass. */
   private kindTex: THREE.DataTexture | null = null;
   private kindData: Uint8Array | null = null;
@@ -316,6 +352,7 @@ export class GroundSurface {
       }
     }
     this.wearTex = dataTexture(this.wearData, this.ww, this.wh);
+    this.wear.value = this.wearTex;
 
     this.lightData = new Uint8Array(w * h * 4);
     this.lightBlur = new Float32Array(w * h);
@@ -347,7 +384,7 @@ export class GroundSurface {
     const high = detail === 'high';
     this.material.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, uniforms, { gClose: this.closeUp, gGrit: this.grit, tNoise: noiseUniform, ...SIGHT });
-      shader.defines = { ...(shader.defines ?? {}), G_OCT: high ? 4 : 2, SAND_TILE: SAND_TILE.toFixed(1), ...(high ? { G_BUMP: 1 } : {}), ...(map.relief ? { G_RELIEF: 1 } : {}) };
+      shader.defines = { ...(shader.defines ?? {}), G_OCT: high ? 4 : 2, SAND_TILE: SAND_TILE.toFixed(1), ...(high ? { G_BUMP: 1 } : {}), ...(map.relief ? { G_RELIEF: 1 } : {}), ...(RICH.on ? { G_RICH: 1 } : {}) };
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vGPos;\n#ifdef G_RELIEF\nvarying float vGUp;\n#endif')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\n#ifdef G_RELIEF\nvGUp = normal.y;\n#endif');
@@ -360,19 +397,21 @@ export class GroundSurface {
         .replace(
           '#include <normal_fragment_begin>',
           '#include <normal_fragment_begin>\n#ifdef G_BUMP\nnormal = gPerturb(-vViewPosition, normal, gH * 0.7);\n' +
-            'if (gClose > 0.01) normal = normalize(normal - (viewMatrix * vec4(gSlope.x, 0.0, gSlope.y, 0.0)).xyz);\n#endif',
+            (RICH.on ? 'if (true)' : 'if (gClose > 0.01)') + ' normal = normalize(normal - (viewMatrix * vec4(gSlope.x, 0.0, gSlope.y, 0.0)).xyz);\n#endif',
         )
         .replace(
           '#include <opaque_fragment>',
           // Night light pools from floodlights, searchlights, flares and fires (the sim's light grid).
-          'float gL = texture2D(gLight, vGPos.xz / gSize).r * 2.0 * gLightK;\n' +
+          'float gL = texture2D(gLight, vGPos.xz / gSize).r * ' + (RICH.on ? '0.5' : '2.0') + ' * gLightK;\n' +
             'outgoingLight += (diffuseColor.rgb * vec3(1.05, 0.95, 0.8) + vec3(0.05, 0.04, 0.02)) * gL;\n' +
             // Ground nobody on your side has in view lies in shade.
             '#ifdef G_RELIEF\noutgoingLight = inShade(outgoingLight, vGPos.xz);\n#endif\n' +
             '#include <opaque_fragment>',
         );
+      addGlow(shader);
     };
-    this.material.customProgramCacheKey = () => 'ground-' + detail + (map.relief ? '-relief' : '');
+    const program = `ground-${detail}${map.relief ? '-relief' : ''}${richKey()}`;
+    this.material.customProgramCacheKey = () => program;
     this.colors = uniforms;
   }
 

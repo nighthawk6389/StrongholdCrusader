@@ -5,6 +5,7 @@ import { detailMaterial } from './detail/detailMaterial';
 import { lineShape } from './detail/lines';
 import { LodField, type FieldItem, type LodView } from './detail/lod';
 import type { Models } from './detail/models';
+import type { LampSource } from './rich/lamps';
 import { COLORS } from './palette';
 import { buildScenery } from './detail/scenery';
 
@@ -88,6 +89,11 @@ export class PropRenderer {
   dress(models: Models): void {
     if (!this.names.length) return;
     this.use(this.names.map((n) => [models.get(`p:${n}:0`)!, models.get(`p:${n}:1`)!]), [detailMaterial({}), detailMaterial({ far: true })], 44);
+  }
+
+  /** Houses with a light on. */
+  lampSources(out: LampSource[]): void {
+    this.field?.sources(out);
   }
 
   lod(view: LodView): void {

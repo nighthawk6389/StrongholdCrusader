@@ -723,6 +723,15 @@ docs/
     other's doors, so that recruits never got to the barracks. Doors now move to a side people can reach, and nothing can be
     put where it would shut another building in (`economy.ts`: `pocket`, `open`, `shutsIn`). And somebody trained the moment
     an attacker fell could take that attacker's place in the mission's lists (`Mission.onSpawn`).
+    **The "Best" look (showcase, `src/render/rich/`):** a third quality setting for strong computers, `?quality=best`; auto
+    never picks it, and Low and High draw exactly as before (`RICH.on` switches shaders). Light from every lamp, window and
+    fire is baked into a map over the ground together with how open each spot is to the sky (`lampField.ts`), and lights
+    ground, buildings and people alike. Five hours of the day have their own colours (`palette.ts`), with a sky, distant
+    hills and haze that sunlight and lamplight show up in (`sky.ts`, `air.ts`). Roads, wheel marks and worn paths are drawn
+    on the ground (`ruts.ts`), and camps fill with crates, drums, cables, banners and fires (`clutter.ts`), laid out clear
+    of doors. All of it is drawing only: the sim does not know about it. In software rendering it costs about 1.8 times as
+    much per frame as High; not yet measured on a real graphics card. Still open: nights are brighter to look at than
+    guards find them, and roofs and rocks are plain from above at sunset.
 
 ---
 
