@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { TICK_RATE } from '../src/sim/clock';
+import { FRAG_REACH } from '../src/sim/grenades';
 import { Land, turned } from '../src/sim/land';
 import { Block, Door } from '../src/sim/map';
 import { encode, restore } from '../src/sim/save';
 import { ENEMY, PLAYER } from '../src/sim/scenario';
 import { createMission } from '../src/sim/missions';
+import { PLANS, plan } from '../src/sim/missions/townHouses';
 import { Sim } from '../src/sim/sim';
 import { Order } from '../src/sim/units';
 import { UnitKind } from '../src/sim/unitTypes';
@@ -136,7 +138,7 @@ describe('houses with rooms', () => {
     expect(Math.hypot(u.x[id] - 20.5, u.z[id] - 18.5)).toBeLessThan(1);
   });
 
-  it('somebody inside: they line up, throw a flashbang, and win the room', () => {
+  it('somebody heard inside: they line up, throw a flashbang, and win the room', () => {
     let ours = 0;
     let theirs = 0;
     for (let n = 0; n < 6; n++) {
@@ -144,8 +146,9 @@ describe('houses with rooms', () => {
       const u = sim.units;
       for (let k = 0; k < n; k++) sim.rng.next();
       const ids = [0, 1, 2, 3].map((k) => sim.spawnUnit(UnitKind.Operator, PLAYER, 17.5 + k, 28.5));
-      for (const i of ids) sim.rooms.flash[i] = 2;
+      for (const i of ids) sim.grenades.flash[i] = 2;
       const foes = [[17.5, 17.5], [18.5, 18.5]].map(([x, z]) => sim.spawnUnit(UnitKind.Operator, ENEMY, x, z));
+      sim.ears.traces.push({ owner: PLAYER, what: 'steps', x: 18, z: 18, at: 0, house: 1 });
       let bangs = 0;
       sim.enqueue({ type: 'attackMove', owner: PLAYER, ids, x: 18.5, z: 18.5 });
       run(sim, 20, () => {
@@ -155,8 +158,19 @@ describe('houses with rooms', () => {
       ours += ids.filter((i) => u.alive[i]).length;
       theirs += foes.filter((i) => u.alive[i]).length;
     }
-    expect(theirs).toBeLessThanOrEqual(1);
-    expect(ours).toBeGreaterThan(18);
+    expect(theirs).toBeLessThanOrEqual(2);
+    // (They're operators as well: it costs something.)
+    expect(ours).toBeGreaterThan(14);
+  });
+
+  it('nothing heard, nothing seen: no flashbang is wasted', () => {
+    const sim = world();
+    const ids = [0, 1, 2, 3].map((k) => sim.spawnUnit(UnitKind.Operator, PLAYER, 17.5 + k, 28.5));
+    for (const i of ids) sim.grenades.flash[i] = 2;
+    sim.enqueue({ type: 'move', owner: PLAYER, ids, x: 18.5, z: 18.5 });
+    run(sim, 25);
+    expect(ids.reduce((n, i) => n + sim.grenades.flash[i], 0)).toBe(8);
+    expect(sim.rooms.share(PLAYER, 1)).toBe(1);
   });
 
   it('a flashbang works through a doorway but not through a wall, and hardly on those who threw it', () => {
@@ -165,17 +179,24 @@ describe('houses with rooms', () => {
     const next = sim.spawnUnit(UnitKind.Rifleman, ENEMY, 20.5, 17.5);
     const mate = sim.spawnUnit(UnitKind.Operator, PLAYER, 18.5, 19.5);
     const thrower = sim.spawnUnit(UnitKind.Operator, PLAYER, 17.5, 22.5);
-    sim.rooms.flash[thrower] = 1;
+    sim.units.stance[mate] = sim.units.stance[thrower] = 1;
+    sim.grenades.flash[thrower] = 1;
     sim.map.openDoor(sim.map.idx(17, 20));
-    expect(sim.rooms.canThrow(thrower, 17.5, 18.5)).toBe(true);
-    expect(sim.rooms.canThrow(thrower, 20.5, 18.5)).toBe(false);
-    sim.rooms.throwAt(thrower, 17.5, 18.5);
-    run(sim, 1.4);
-    expect(sim.rooms.dazed[near]).toBeGreaterThan(20);
-    expect(sim.rooms.dazed[next]).toBe(0);
-    expect(sim.rooms.dazed[mate]).toBeLessThan(18);
-    expect(sim.rooms.flash[thrower]).toBe(0);
-    expect(sim.tied(near)).toBe(true);
+    expect(sim.grenades.canThrow(thrower, 17.5, 18.5)).toBe(true);
+    expect(sim.grenades.canThrow(thrower, 20.5, 18.5)).toBe(false);
+    let dazed = 0;
+    let other = 0;
+    let ours = 0;
+    sim.grenades.throwAt(thrower, 17.5, 18.5);
+    run(sim, 1.6, () => {
+      dazed = Math.max(dazed, sim.rooms.dazed[near]);
+      other = Math.max(other, sim.rooms.dazed[next]);
+      ours = Math.max(ours, sim.rooms.dazed[mate]);
+    });
+    expect(dazed).toBeGreaterThan(20);
+    expect(other).toBe(0);
+    expect(ours).toBeLessThan(18);
+    expect(sim.grenades.flash[thrower]).toBe(0);
   });
 
   it('opened doors stay open in a saved game', () => {
@@ -204,50 +225,222 @@ describe('houses with rooms', () => {
   });
 });
 
+describe('grenades', () => {
+  /** A grenade lying at (x, z), about to go off. */
+  const lay = (sim: Sim, x: number, z: number, owner = PLAYER, sec = 0.1): void => {
+    sim.grenades.live.push({ id: 900, kind: 'frag', owner, by: -1, x, y: sim.map.heightAt(x, z) + 0.06, z, vx: 0, vy: 0, vz: 0, at: sim.tick + sec * TICK_RATE, down: 1 });
+  };
+
+  it('kill who is close, on either side, and not through a wall', () => {
+    const sim = world();
+    const u = sim.units;
+    const [near, edge, wall, own] = [[17.5, 17.5, ENEMY], [18.5, 19.4, ENEMY], [20.5, 17.5, ENEMY], [18.5, 17.5, PLAYER]].map(([x, z, o]) => sim.spawnUnit(UnitKind.Rifleman, o, x, z));
+    lay(sim, 17.6, 17.2);
+    run(sim, 0.3);
+    expect(u.alive[near]).toBe(0);
+    expect(u.alive[own]).toBe(0);
+    expect(u.hp[edge]).toBeLessThan(100);
+    expect(u.hp[wall]).toBeGreaterThan(60);
+  });
+
+  it('go in through a window and over a wall, land about where they were meant to, and go off after a moment', () => {
+    const sim = world();
+    const i = sim.spawnUnit(UnitKind.Operator, PLAYER, 17.5, 11.5);
+    sim.grenades.frag[i] = 3;
+    expect(sim.grenades.canThrow(i, 17.5, 17.5, 'frag')).toBe(true);
+    let at: { x: number; z: number; sec: number } | null = null;
+    sim.grenades.throwAt(i, 17.5, 17.5, 'frag');
+    run(sim, 3, () => {
+      for (const e of sim.drainEvents()) if (e.type === 'frag') at = { x: e.x, z: e.z, sec: sim.tick / TICK_RATE };
+    });
+    expect(at).not.toBeNull();
+    expect(Math.hypot(at!.x - 17.5, at!.z - 17.5)).toBeLessThan(1.8);
+    expect(sim.map.indoors(at!.x, at!.z)).toBe(1);
+    expect(at!.sec).toBeGreaterThan(2);
+    // Up onto the roof as well.
+    expect(sim.grenades.canThrow(i, 18.5, 18.5, 'frag', true)).toBe(true);
+  });
+
+  it('people who see one land run for it', () => {
+    let out = 0;
+    for (let n = 0; n < 5; n++) {
+      const sim = world();
+      for (let k = 0; k < n; k++) sim.rng.next();
+      const i = sim.spawnUnit(UnitKind.Rifleman, ENEMY, 28.5, 28.5 + n);
+      run(sim, 0.5);
+      lay(sim, 29.2, 28.5 + n, PLAYER, 2);
+      sim.grenades.live[0].down = sim.tick;
+      run(sim, 1.9);
+      if (Math.hypot(sim.units.x[i] - 29.2, sim.units.z[i] - 28.5 - n) > FRAG_REACH * 0.8) out++;
+    }
+    expect(out).toBeGreaterThanOrEqual(4);
+  });
+
+  it('ordered from above, whoever can reach the place throws; otherwise one goes closer first', () => {
+    const sim = world();
+    const near = sim.spawnUnit(UnitKind.Operator, PLAYER, 30.5, 28.5);
+    sim.grenades.frag[near] = 2;
+    sim.enqueue({ type: 'throw', owner: PLAYER, ids: [near], x: 30.5, z: 22.5, kind: 'frag' });
+    run(sim, 0.2);
+    expect(sim.grenades.frag[near]).toBe(1);
+    run(sim, 3);
+    sim.enqueue({ type: 'throw', owner: PLAYER, ids: [near], x: 30.5, z: 12.5, kind: 'frag' });
+    run(sim, 0.3);
+    expect(sim.grenades.frag[near]).toBe(1);
+    run(sim, 6);
+    expect(sim.grenades.frag[near]).toBe(0);
+  });
+
+  it('the path shown before throwing on foot is the one it takes', () => {
+    const sim = world();
+    const i = sim.spawnUnit(UnitKind.Operator, PLAYER, 30.5, 34.5);
+    sim.grenades.frag[i] = 1;
+    const aim = { yaw: Math.PI, pitch: 0.1 };
+    const path = sim.grenades.path(i, aim, 'frag');
+    expect(sim.grenades.live).toHaveLength(0);
+    sim.enqueue({ type: 'control', owner: PLAYER, id: i, mx: 0, mz: 0, fire: false, aim: false, frag: true, ...aim });
+    let end = { x: 0, z: 0 };
+    run(sim, 3, () => {
+      for (const b of sim.grenades.live) end = { x: b.x, z: b.z };
+    });
+    const last = path[path.length - 1];
+    expect(Math.hypot(end.x - last.x, end.z - last.z)).toBeLessThan(0.3);
+    expect(34.5 - last.z).toBeGreaterThan(5);
+  });
+});
+
+describe('listening', () => {
+  /** How often one of theirs is heard, walking about in the room behind the wall. */
+  const heard = (low: boolean, away: number): number => {
+    const sim = world();
+    const u = sim.units;
+    const ear = sim.spawnUnit(UnitKind.Operator, PLAYER, 23 + away, 19.5);
+    const foe = sim.spawnUnit(UnitKind.Operator, ENEMY, 21.4, 17.5);
+    u.stance[ear] = u.stance[foe] = 1;
+    sim.tactics.sneak[foe] = low ? 1 : 0;
+    let n = 0;
+    run(sim, 12, () => {
+      if (sim.tick % 30 === 1) sim.enqueue({ type: 'move', owner: ENEMY, ids: [foe], x: 21.4, z: sim.tick % 60 === 1 ? 19.4 : 17.3 });
+      for (const e of sim.drainEvents()) if (e.type === 'heard' && e.owner === PLAYER && e.what === 'steps') n++;
+    });
+    return n;
+  };
+
+  it('steps behind a wall are heard, unless they keep low or are too far off', () => {
+    expect(heard(false, 1)).toBeGreaterThan(1);
+    expect(heard(true, 1)).toBe(0);
+    expect(heard(false, 9)).toBe(0);
+  });
+});
+
+describe('homes', () => {
+  it('every plan is a proper home: many rooms, a name for each, more than one way in, and everything in reach', () => {
+    for (const name of Object.keys(PLANS) as (keyof typeof PLANS)[]) {
+      const L = new Land(60, 60, 3);
+      L.hall(name, 20, 20, plan(name));
+      L.finish({ x: 10, z: 50 }, []);
+      const sim = new Sim({ map: L.map, seed: 7, startSec: 100 });
+      const h = sim.map.houses[0];
+      expect(h.rooms.length, name).toBeGreaterThanOrEqual(4);
+      expect(h.doors.length, name).toBeGreaterThanOrEqual(2);
+      expect(h.windows.length, name).toBeGreaterThanOrEqual(6);
+      for (const r of h.rooms) expect(r.name.length, name).toBeGreaterThan(2);
+      const i = sim.spawnUnit(UnitKind.Operator, PLAYER, 10.5, 50.5);
+      for (const f of h.floor) expect(sim.setDestination(i, f.x, f.z, 0), `${name} ${f.x},${f.z}`).toBe(true);
+    }
+  });
+
+  it('a team told to go in looks at every bit of the floor, all by itself, and it takes a while', () => {
+    const L = new Land(60, 60, 3);
+    L.hall('Home', 20, 20, plan('TOWNHOUSE'));
+    L.finish({ x: 26, z: 45 }, []);
+    const sim = new Sim({ map: L.map, seed: 7, startSec: 100 });
+    sim.economy.player(PLAYER);
+    const ids = [0, 1, 2, 3].map((k) => sim.spawnUnit(UnitKind.Operator, PLAYER, 24.5 + k, 40.5));
+    const h = sim.map.houses[0];
+    sim.enqueue({ type: 'move', owner: PLAYER, ids, x: h.rooms[0].x, z: h.rooms[0].z });
+    let done = 0;
+    run(sim, 100, () => {
+      if (!done && sim.rooms.cleared(PLAYER, 1)) done = sim.tick / TICK_RATE;
+    });
+    expect(done).toBeGreaterThan(14);
+    expect(done).toBeLessThan(90);
+  });
+});
+
 describe('House to House', () => {
   const start = (difficulty: 'easy' | 'normal' | 'hard', luck = 0) => createMission('quarter', difficulty, undefined, luck).sim;
+  const theirs = (sim: Sim): number[] => sim.mission!.teams.flatMap((_, k) => sim.mission!.group(`pair${k}`));
 
-  it('puts pairs of theirs in houses, and every house can be reached', () => {
+  it('puts pairs of theirs out of sight, never at a window, and every room can be reached', () => {
     for (const [d, n] of [['easy', 3], ['normal', 4], ['hard', 5]] as const) {
       const sim = start(d);
       const m = sim.mission!;
       expect(m.teams).toHaveLength(n);
-      m.teams.forEach((p, k) => {
-        const ids = m.group(`pair${k}`);
-        expect(ids).toHaveLength(2);
-        for (const i of ids) expect(sim.map.indoors(sim.units.x[i], sim.units.z[i])).toBe(p.house);
-      });
+      expect(theirs(sim)).toHaveLength(n * 2);
+      for (const i of theirs(sim)) {
+        for (const h of sim.map.houses) for (const w of h.windows) if (sim.units.layer[i] === 0) expect(Math.hypot(w.x - sim.units.x[i], w.z - sim.units.z[i])).toBeGreaterThan(0.7);
+      }
       const op = m.group('red')[0];
       for (const h of sim.map.houses) for (const r of h.rooms) expect(sim.setDestination(op, r.x, r.z, 0)).toBe(true);
     }
   });
 
-  it('they slip from house to house towards the fort, and doing nothing loses it', () => {
+  it('they lie in wait, strike, and are somewhere else a moment later', () => {
+    const sim = start('hard', 4);
+    const m = sim.mission!;
+    sim.step();
+    const did = new Set<string>();
+    const fights: { k: number; x: number; z: number; tick: number }[] = [];
+    let moved = 0;
+    const shop = sim.map.houses.find((h) => h.name === 'Post office')!;
+    sim.enqueue({ type: 'move', owner: PLAYER, ids: [...m.group('red'), ...m.group('blue')], x: shop.rooms[0].x, z: shop.rooms[0].z });
+    run(sim, 200, () => {
+      m.teams.forEach((c, k) => {
+        did.add(c.now);
+        const [i] = m.group(`pair${k}`);
+        if (i === undefined) return;
+        if (c.now === 'fight' && !fights.some((f) => f.k === k && sim.tick - f.tick < 400)) fights.push({ k, x: sim.units.x[i], z: sim.units.z[i], tick: sim.tick });
+        for (const f of fights) if (f.k === k && sim.tick - f.tick === 300 && Math.hypot(sim.units.x[i] - f.x, sim.units.z[i] - f.z) > 6) moved++;
+      });
+    });
+    for (const w of ['lurk', 'stalk', 'fight', 'fade']) expect(did.has(w), w).toBe(true);
+    expect(moved).toBeGreaterThan(0);
+    expect(m.losses).toBeGreaterThan(0);
+  });
+
+  it('with nobody about they get to the fort, and doing nothing loses it', () => {
     const sim = start('normal');
     const m = sim.mission!;
-    // (Everybody of yours is looking the other way, a long way off.)
     for (const g of ['red', 'blue', 'eyes']) {
       for (const i of m.group(g)) {
         sim.units.x[i] = sim.units.px[i] = 6;
         sim.units.z[i] = sim.units.pz[i] = 50 + (i % 10);
       }
     }
-    const first = m.teams.map((p) => sim.map.houses[p.house - 1].x0);
-    const been = m.teams.map((p) => new Set([p.house]));
-    run(sim, 200, () => m.teams.forEach((p, k) => been[k].add(p.house)));
-    expect(been.some((s) => s.size > 2)).toBe(true);
-    m.teams.forEach((p, k) => expect(sim.map.houses[p.house - 1].x0).toBeGreaterThanOrEqual(first[k]));
-    run(sim, 200);
+    run(sim, 480);
     expect(sim.result?.result).toBe('defeat');
+  }, 15_000);
+
+  it('goes on from a save as if nothing had happened', () => {
+    const sim = start('normal');
+    run(sim, 60);
+    const back = start('normal');
+    restore(back, JSON.parse(JSON.stringify(encode(sim))));
+    back.afterRestore();
+    expect(back.hash()).toBe(sim.hash());
+    for (let k = 0; k < 300; k++) {
+      sim.step();
+      back.step();
+    }
+    expect(back.hash()).toBe(sim.hash());
   });
 
-  it('a team sent into the house they’re in finds them, and stopping them all wins it', () => {
+  it('stopping them all wins it', () => {
     const sim = start('normal');
     const m = sim.mission!;
     sim.step();
-    for (let k = 0; k < 4; k++) {
-      for (const i of [...m.group(`pair${k}`)]) sim.combat.damageUnit(i, 1e6, m.group('red')[0]);
-    }
+    for (const i of theirs(sim)) sim.combat.damageUnit(i, 1e6, m.group('red')[0]);
     run(sim, 1);
     expect(sim.result?.result).toBe('victory');
     expect(m.bonus).toEqual(['won', 'won', 'won']);

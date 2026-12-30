@@ -35,7 +35,9 @@ export class InputController {
   plantReq = false;
   useReq = false;
   tossReq = false;
+  /** Something to be thrown on the next tick. */
   flashReq = false;
+  fragReq = false;
   /** A pull of the trigger too quick to be caught by the clock still counts. */
   private tapped = false;
   /** The gun is set to single shots (B switches it). */
@@ -145,7 +147,7 @@ export class InputController {
   }
 
   /** Movement/aim intent for the possessed unit, sampled once per sim tick. */
-  controlIntent(): { mx: number; mz: number; yaw: number; fire: boolean; aim: boolean; reload: boolean; plant: boolean; use: boolean; toss: boolean; flash: boolean; crouch: boolean; single: boolean } {
+  controlIntent(): { mx: number; mz: number; yaw: number; fire: boolean; aim: boolean; reload: boolean; plant: boolean; use: boolean; toss: boolean; flash: boolean; frag: boolean; crouch: boolean; single: boolean } {
     let f = 0;
     let s = 0;
     const k = this.keys;
@@ -167,9 +169,10 @@ export class InputController {
     const use = this.useReq;
     const toss = this.tossReq;
     const flash = this.flashReq;
+    const frag = this.fragReq;
     const fire = this.tapped;
     this.tapped = false;
-    this.reloadReq = this.plantReq = this.useReq = this.tossReq = this.flashReq = false;
+    this.reloadReq = this.plantReq = this.useReq = this.tossReq = this.flashReq = this.fragReq = false;
     return {
       mx: fx * f + rx * s,
       mz: fz * f + rz * s,
@@ -181,6 +184,7 @@ export class InputController {
       use,
       toss,
       flash,
+      frag,
       crouch: this.crouched,
       single: this.single,
     };
@@ -201,7 +205,7 @@ export class InputController {
     this.mode = 'rts';
     this.mouseFire = this.mouseAim = false;
     this.fireHeld = false;
-    this.reloadReq = this.plantReq = this.useReq = this.tossReq = this.flashReq = this.crouched = false;
+    this.reloadReq = this.plantReq = this.useReq = this.tossReq = this.flashReq = this.fragReq = this.crouched = false;
     this.joy = null;
     this.lookPtr = null;
     this.joyBase.style.display = 'none';
@@ -315,6 +319,7 @@ export class InputController {
       const g = this.game.renderer.pickGround(e.clientX, e.clientY);
       if (g) this.game.previewPlacementAt(g.x, g.z);
     }
+    if (e.pointerType === 'mouse' && this.mode === 'rts' && (this.game.targeting === 'frag' || this.game.targeting === 'flash')) this.targetTo(e.clientX, e.clientY, true);
     const p = this.ptrs.get(e.pointerId);
     if (!p) return;
     const dx = e.clientX - p.x;
@@ -374,8 +379,7 @@ export class InputController {
       if (cancelled) return;
       if (this.game.targeting) {
         if (e.button === 0) {
-          const g = this.game.renderer.pickGround(p.x, p.y);
-          if (g) this.game.targetAt(g.x, g.z);
+          this.targetTo(p.x, p.y);
         } else if (e.button === 2) this.game.cancelTargeting();
         return;
       }
@@ -531,10 +535,20 @@ export class InputController {
     }
   }
 
+  /** Something to be aimed at a place on the screen: the ground there, or the roof if it's to be thrown. */
+  private targetTo(x: number, y: number, only = false): void {
+    const { game } = this;
+    const thrown = game.targeting === 'frag' || game.targeting === 'flash';
+    const p = thrown ? game.renderer.pickPoint(x, y) : null;
+    const g = p ?? game.renderer.pickGround(x, y);
+    if (!g) return;
+    if (thrown) game.throwOver(g.x, g.z, p?.layer === 1);
+    if (!only) game.targetAt(g.x, g.z, p?.layer === 1);
+  }
+
   private handleTap(x: number, y: number): void {
     if (this.game.targeting) {
-      const g = this.game.renderer.pickGround(x, y);
-      if (g) this.game.targetAt(g.x, g.z);
+      this.targetTo(x, y);
       return;
     }
     if (this.game.placing) {
@@ -651,6 +665,7 @@ export class InputController {
     if (e.target instanceof HTMLInputElement) return;
     if (down) this.keys.add(e.code);
     else this.keys.delete(e.code);
+    if (!down && this.mode === 'control' && (e.code === 'KeyX' || e.code === 'KeyZ')) this.game.letFly();
     if (!down || this.game.loading) return;
     if (this.game.reading) {
       if (!e.repeat) this.game.readingKey(e.code);
@@ -690,7 +705,10 @@ export class InputController {
           if (!e.repeat) this.game.toss();
           break;
         case 'KeyX':
-          if (!e.repeat) this.game.throwFlash();
+          if (!e.repeat) this.game.readyThrow('flash');
+          break;
+        case 'KeyZ':
+          if (!e.repeat) this.game.readyThrow('frag');
           break;
         case 'KeyC':
           if (!e.repeat) this.game.toggleCrouch();
@@ -788,6 +806,15 @@ export class InputController {
         break;
       case 'KeyJ':
         this.game.runThere();
+        break;
+      case 'KeyG':
+        this.game.startThrow('frag');
+        break;
+      case 'KeyT':
+        this.game.startThrow('flash');
+        break;
+      case 'KeyL':
+        this.game.toggleSneak();
         break;
       case 'KeyY':
         this.game.startOrder('rally');

@@ -205,7 +205,8 @@ function fade(m: Mission, sim: Sim, c: Cell, ids: readonly number[], at: Point):
   c.zone = spot.zone;
   // Something to keep heads down with.
   const marks = s.marks(sim, ids, 8);
-  if (marks.length) {
+  // (A grenade for whoever means to follow, or a flashbang.)
+  if (!s.lobAt(sim, ids, marks, sim.rng.next() < 0.6 ? 1 : 2) && marks.length) {
     const u = sim.units;
     const by = ids.find((i) => sim.grenades.flash[i] > 0 && sim.grenades.canThrow(i, u.x[marks[0]], u.z[marks[0]]));
     if (by !== undefined) sim.grenades.throwAt(by, u.x[marks[0]], u.z[marks[0]]);
@@ -271,6 +272,8 @@ function think(m: Mission, sim: Sim, c: Cell, k: number, dark: boolean): void {
     const cold = !marks.length && tick - c.since > secs(1.5);
     // Beaten to it, or it isn't going their way: gone.
     const bad = ids.length < 2 && c.stands.length > 1;
+    // They've got behind something, or keep close together.
+    if (tick - c.since > secs(1.5) && (tick + k * 7) % 10 === 0) s.lobAt(sim, ids, marks, marks.length ? 2 : 1);
     if (tick >= c.until || cold || bad || (hurt && hp < 0.45 * 110 * ids.length)) return fade(m, sim, c, ids, at);
     for (const i of ids) {
       sim.awareness.loosen(ENEMY, u.x[i], u.z[i], 1);

@@ -14,6 +14,8 @@ import { DRONE_COST } from '../sim/drones';
 import { CONTRACTS } from '../sim/contracts';
 import { audio, type Listener } from '../audio/AudioEngine';
 import { DIR_X, DIR_Z } from '../sim/flowfield';
+import type { Thrown } from '../sim/grenades';
+import type { ThrowAim } from '../render/thrown';
 import { gunOf } from '../sim/guns';
 import type { ShotEvent } from '../render/rounds';
 import { DeviceTags } from './deviceTags';
@@ -136,7 +138,12 @@ export interface GameActions {
   use(): void;
   toggleCrouch(): void;
   toss(): void;
-  throwFlash(): void;
+  /** On foot: hold a grenade or a flashbang ready (you see where it would go), and let go of it. `false`: put it away. */
+  readyThrow(kind: Thrown): void;
+  letFly(go?: boolean): void;
+  /** From above: pick where one of those selected throws it. */
+  startThrow(kind: Thrown): void;
+  toggleSneak(): void;
   toggleFireMode(): void;
   toggleNvg(): void;
   toggleSlowMo(): void;
@@ -168,7 +175,7 @@ export interface GameActions {
   minimapJump(fx: number, fz: number): void;
 }
 
-export type Targeting = 'flare' | 'rally' | 'patrol' | 'attackMove';
+export type Targeting = 'flare' | 'rally' | 'patrol' | 'attackMove' | Thrown;
 
 function isTouchDevice(): boolean {
   return matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
@@ -252,6 +259,8 @@ export class Game implements GameActions {
   placeRot = 0;
   /** Extra quarter turns the player added to a light's automatic facing. */
   private aimTurns = 0;
+  /** What's about to be thrown, and where to. */
+  private throwAim: ThrowAim | null = null;
   /** Waiting for a click/tap to fire a flare. */
   targeting: Targeting | null = null;
   /** Control groups (number → unit ids). */
@@ -659,6 +668,9 @@ export class Game implements GameActions {
       this.hearReload();
       this.keepSights();
     }
+    // Where the one you're holding would go.
+    if (this.ready && this.controlled >= 0 && this.sim.units.isAlive(this.controlled)) this.renderer.throwAim = { kind: this.ready, path: this.sim.grenades.path(this.controlled, this.renderer.aimRay(), this.ready) };
+    else this.renderer.throwAim = this.targeting === 'frag' || this.targeting === 'flash' ? this.throwAim : null;
     this.renderer.render(this.view(this.paused ? 1 : this.acc / TICK_SEC, dt, gameDt, events));
 
     this.showSpots();
@@ -794,6 +806,9 @@ export class Game implements GameActions {
       control: this.controlInfo(),
       aiming: this.renderer.ots.aiming,
       holdFire: this.selected.size > 0 && [...this.selected].every((id) => u.stance[id] === STANCE_HOLD_FIRE),
+      sneaking: this.selected.size > 0 && [...this.selected].every((id) => this.sim.tactics.sneak[id] === 1),
+      frags: [...this.selected].reduce((n, id) => n + this.sim.grenades.frag[id], 0),
+      flashes: [...this.selected].reduce((n, id) => n + this.sim.grenades.flash[id], 0),
       holdPosition: this.selected.size > 0 && [...this.selected].every((id) => this.sim.tactics.hold[id] === 1),
       ...this.runState(),
       groups: [1, 2, 3, 4].map((n) => (this.groups.get(n) ?? []).filter((id) => u.isAlive(id) && u.owner[id] === this.player).length),
@@ -932,6 +947,8 @@ export class Game implements GameActions {
       fireMode: null,
       toss: null,
       flash: 0,
+      frag: 0,
+      grenade: null,
       dazed: 0,
       hauling: false,
       roped: false,
@@ -975,6 +992,8 @@ export class Game implements GameActions {
         gun: gunOf(u.kind[c])?.name ?? null,
         fireMode: gunOf(u.kind[c])?.auto ? (this.input.single ? 'single' : 'auto') : null,
         flash: this.sim.grenades.flash[c],
+        frag: this.sim.grenades.frag[c],
+        grenade: this.grenadeNear(c),
         dazed: Math.min(1, this.sim.rooms.dazed[c] / 50),
         toss: this.sim.vision.sneaks(c) && this.sim.tactics.eligible(c) ? Math.min(1, 1 - (this.sim.hands.next[c] - this.sim.tick) / 32) : null,
         hauling: this.sim.hands.drag[c] !== 0,
@@ -1347,6 +1366,20 @@ export class Game implements GameActions {
           break;
         case 'flashbang':
           audio.play('flashbang', e, { ...L, range: Math.max(40, L.range) }, 1);
+          break;
+        case 'frag':
+          audio.play('explosion', e, { ...L, range: Math.max(50, L.range) }, 1);
+          audio.intensity = Math.min(1, audio.intensity + 0.15);
+          break;
+        case 'thrown':
+          audio.play('cloth', e, L, 0.6);
+          break;
+        case 'clink':
+          audio.play('clink', e, { ...L, range: Math.max(16, L.range) }, 0.8);
+          break;
+        case 'heard':
+          // (Only what your own people hear, and from about where they think it was.)
+          if (e.owner === this.player) audio.play(e.what === 'door' ? 'door' : e.what === 'clatter' ? 'clink' : 'stepHard', e, { ...L, range: Math.max(24, L.range) }, e.what === 'steps' ? 0.55 : 0.6);
           break;
         case 'cleared':
           if (e.owner === this.player) audio.play('squelch', undefined, undefined, 0.35);
@@ -2106,9 +2139,41 @@ export class Game implements GameActions {
     this.pushHud();
   }
 
-  /** A tap/click on the ground while targeting. */
-  targetAt(x: number, z: number): void {
+  /** Where the mouse is, or the finger was, while something is to be thrown: can anybody get it there? */
+  throwOver(x: number, z: number, up: boolean): void {
+    const kind = this.targeting;
+    if (kind !== 'frag' && kind !== 'flash') return;
+    const { grenades } = this.sim;
+    this.throwAim = { kind, at: { x, y: grenades.height(x, z, up), z, ok: [...this.selected].some((i) => grenades.canThrow(i, x, z, kind, up)) } };
+  }
+
+  startThrow(kind: Thrown): void {
+    if (this.controlled >= 0 || ![...this.selected].some((i) => this.sim.grenades[kind][i] > 0)) return;
+    this.cancelPlacing();
+    this.targeting = kind;
+    this.throwAim = null;
+    this.pushHud();
+  }
+
+  toggleSneak(): void {
+    if (!this.selected.size) return;
+    const all = [...this.selected].every((id) => this.sim.tactics.sneak[id] === 1);
+    this.sim.enqueue({ type: 'sneak', owner: this.player, ids: [...this.selected], on: !all });
+    this.toast(all ? 'On their feet again' : 'Keeping low: slower, and much harder to hear');
+    setTimeout(() => this.pushHud(), 80);
+  }
+
+  /** A tap/click on the ground while targeting. (`up`: on the roof there.) */
+  targetAt(x: number, z: number, up = false): void {
     const t = this.targeting;
+    if (t === 'frag' || t === 'flash') {
+      this.targeting = null;
+      this.throwAim = null;
+      this.sim.enqueue({ type: 'throw', owner: this.player, ids: [...this.selected], x, z, kind: t, up });
+      this.renderer.fx.moveMarker(x, z);
+      this.pushHud();
+      return;
+    }
     if (t === 'flare') {
       this.fireFlareAt(x, z);
       return;
@@ -2560,11 +2625,29 @@ export class Game implements GameActions {
     this.input.tossReq = true;
   }
 
-  /** Throw a flashbang where you're aiming. */
-  throwFlash(): void {
+  /** Held ready on foot: thrown when the key or button is let go. */
+  private ready: Thrown | null = null;
+
+  readyThrow(kind: Thrown): void {
     const c = this.controlled;
-    if (c < 0 || !this.sim.grenades.flash[c]) return;
-    this.input.flashReq = true;
+    if (c < 0 || !this.sim.grenades[kind][c]) return;
+    this.ready = kind;
+  }
+
+  letFly(go = true): void {
+    const kind = this.ready;
+    this.ready = null;
+    if (!kind || !go || this.controlled < 0) return;
+    if (kind === 'frag') this.input.fragReq = true;
+    else this.input.flashReq = true;
+  }
+
+  /** One of theirs (or yours) lying close by: which way, and how long there is left. */
+  private grenadeNear(c: number): { bearing: number; sec: number } | null {
+    const b = this.sim.grenades.near(c);
+    if (!b) return null;
+    const u = this.sim.units;
+    return { bearing: this.renderer.ots.yaw - Math.atan2(b.x - u.x[c], b.z - u.z[c]), sec: Math.max(0, (b.at - this.sim.tick) * TICK_SEC) };
   }
 
   toggleCrouch(): void {
@@ -2811,6 +2894,8 @@ export class Game implements GameActions {
       country: sim.map.relief && !sim.map.houses.length,
       houses: sim.map.houses.length > 0,
       flash: hud.control?.flash ?? 0,
+      frag: hud.control ? hud.control.frag : hud.frags,
+      heard: sim.ears.traces.some((t) => t.owner === player && sim.tick - t.at < 60),
       inGrass: c >= 0 && u.layer[c] === 0 && sim.map.inBrush(u.x[c], u.z[c]),
       aloft: c >= 0 && u.layer[c] === 1 && sim.map.structAt[sim.map.idx(Math.floor(u.x[c]), Math.floor(u.z[c]))] === 0,
     };

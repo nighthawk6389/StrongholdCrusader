@@ -185,6 +185,23 @@ export class Fx {
         case 'door':
           this.particles.dust(e.x, this.map.heightAt(e.x, e.z) + 0.1, e.z, 0.25, 0.2, 0.6);
           break;
+        case 'frag': {
+          // Dust and splinters more than fire.
+          this.flash(e.x, e.z);
+          this.blastLight.position.y = e.y + 0.6;
+          const roof = e.y - this.map.heightAt(e.x, e.z) > 1;
+          if (roof || this.map.indoors(e.x, e.z)) {
+            this.particles.sparks(e.x, e.y + 0.15, e.z, 26, [6, 4, 2]);
+            for (let k = 0; k < 12; k++) this.particles.greySmoke(e.x + (Math.random() - 0.5) * 1.2, e.y + 0.1 + Math.random() * 0.5, e.z + (Math.random() - 0.5) * 1.2, 0.7, 2.6);
+          } else {
+            this.particles.explosion(e.x, e.z);
+            this.particles.sparks(e.x, e.y + 0.15, e.z, 18, [6, 4, 2]);
+          }
+          break;
+        }
+        case 'clink':
+          this.particles.impact(e.x, this.map.heightAt(e.x, e.z), e.z);
+          break;
         case 'stone':
           this.lob(e, 0.75, 0.42);
           break;

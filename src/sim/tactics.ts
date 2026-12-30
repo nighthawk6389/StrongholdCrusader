@@ -212,6 +212,8 @@ export class Tactics {
   readonly postureAt = new Int32Array(MAX_UNITS);
   /** Special forces keeping low: they creep, so as not to be heard. */
   readonly creeping = new Uint8Array(MAX_UNITS);
+  /** Told to move at a crouch. */
+  readonly sneak = new Uint8Array(MAX_UNITS);
   readonly fireAt = new Int32Array(MAX_UNITS);
   readonly seenAt = new Int32Array(MAX_UNITS);
   readonly spotAt = new Int32Array(MAX_UNITS);
@@ -354,6 +356,7 @@ export class Tactics {
     this.rising[i] = 0;
     this.postureAt[i] = this.fireAt[i] = this.seenAt[i] = this.spotAt[i] = 0;
     this.hold[i] = 0;
+    this.sneak[i] = this.creeping[i] = 0;
     this.away[i] = 0;
     this.leg[i] = Leg.None;
   }
@@ -928,6 +931,7 @@ export class Tactics {
   private shouldCreep(i: number): boolean {
     const { sim } = this;
     const u = sim.units;
+    if (this.sneak[i]) return true;
     if (!sim.vision.sneaks(i) || !sim.awareness.holding(i)) return false;
     if (sim.quiet.low(i)) return true;
     const l = u.order[i] === Order.Follow ? u.leader[i] : -1;

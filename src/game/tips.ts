@@ -49,6 +49,10 @@ export interface TipFacts {
   houses: boolean;
   /** On foot: flashbangs left. */
   flash: number;
+  /** Grenades you have with you, or the soldiers you've picked have between them. */
+  frag: number;
+  /** Somebody of yours heard something a moment ago. */
+  heard: boolean;
   /** On foot: standing in long grass or crops, or up on a roof, a tank or a lookout. */
   inGrass: boolean;
   aloft: boolean;
@@ -121,11 +125,29 @@ export const TIPS: Tip[] = [
     view: 'control',
     missions: true,
     title: 'Clearing a room',
-    desktop: 'Throw a flashbang through the door with X, look away until it goes off, then go in. For a few seconds nobody in there can shoot back.',
-    touch: 'Throw a flashbang through the door with Flash, look away until it goes off, then go in. For a few seconds nobody in there can shoot back.',
+    desktop: 'Hold X to see where a flashbang would go and let go to throw it. Look away until it goes off, then go in. For a few seconds nobody in there can shoot back.',
+    touch: 'Hold Flash to see where a flashbang would go and let go to throw it. Look away until it goes off, then go in. For a few seconds nobody in there can shoot back.',
     when: (f) => f.houses && f.flash > 0 && f.playing !== null,
   },
+  {
+    id: 'grenade',
+    view: 'control',
+    missions: true,
+    title: 'Grenades',
+    desktop: 'Hold Z to aim one, let go to throw it. It goes off after two and a half seconds. A red mark on your screen means one is lying next to you: run.',
+    touch: 'Hold Gren. to aim one, let go to throw it. It goes off after two and a half seconds. A red mark on your screen means one is lying next to you: run.',
+    when: (f) => f.frag > 0 && f.playing !== null && f.enemiesNear,
+  },
   // ---- from above, urgent first
+  {
+    id: 'heard',
+    view: 'rts',
+    missions: true,
+    title: 'Your people heard something',
+    desktop: 'A pale blue ring shows about where. Soldiers who stand still hear best. Keep low (L) makes yours hard to hear, and a grenade (G) goes over a wall.',
+    touch: 'A pale blue ring shows about where. Soldiers who stand still hear best. Keep low makes yours hard to hear, and a grenade goes over a wall.',
+    when: (f) => f.heard && f.frag > 0,
+  },
   {
     id: 'my-gate',
     view: 'rts',

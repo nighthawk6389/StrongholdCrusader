@@ -37,6 +37,8 @@ const facts = (f: Partial<TipFacts> = {}): TipFacts => ({
   country: false,
   houses: false,
   flash: 0,
+  frag: 0,
+  heard: false,
   inGrass: false,
   aloft: false,
   ...f,

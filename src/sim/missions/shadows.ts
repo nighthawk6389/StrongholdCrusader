@@ -461,25 +461,22 @@ export class Shadows {
     this.lobAt(sim, ids, marks);
   }
 
-  /** One of the pair throws a grenade at the thick of them, if there's one to be had and nobody of theirs is near. */
-  lobAt(sim: Sim, ids: readonly number[], marks: readonly number[]): boolean {
+  /**
+   * One of the pair throws a grenade at the thick of them, if none of theirs is near: where `few` of them or more stand
+   * close together, or were a moment ago, whether they can be seen now or are behind something.
+   */
+  lobAt(sim: Sim, ids: readonly number[], marks: readonly number[], few = 2): boolean {
     const u = sim.units;
     const { grenades } = sim;
-    let best: Point | null = null;
-    let most = 1;
-    for (const j of marks) {
-      const p = { x: u.x[j], z: u.z[j] };
-      const n = marks.filter((q) => gap({ x: u.x[q], z: u.z[q] }, p) < 2.6 && u.layer[q] === u.layer[j]).length;
-      if (n > most && u.layer[j] === 0) [best, most] = [p, n];
-    }
-    if (!best) return false;
-    const b = best;
-    for (const i of ids) {
-      const d = gap({ x: u.x[i], z: u.z[i] }, b);
-      if (d < 4.4 || ids.some((q) => gap({ x: u.x[q], z: u.z[q] }, b) < 4.2)) continue;
-      if (!grenades.canThrow(i, b.x, b.z, 'frag')) continue;
+    if (!ids.some((i) => grenades.frag[i] > 0)) return false;
+    const at: Point[] = marks.filter((j) => u.layer[j] === 0).map((j) => ({ x: u.x[j], z: u.z[j] }));
+    for (const s of this.intel) if (s.i >= 0 && !marks.includes(s.i) && u.layer[s.i] === 0 && sim.tick - s.at < sec(3)) at.push({ x: s.x, z: s.z });
+    const spots = at.map((p) => ({ p, n: at.filter((q) => gap(p, q) < 2.8).length })).filter((q) => q.n >= few);
+    for (const { p } of spots.sort((a, b) => b.n - a.n)) {
+      if (ids.some((q) => gap({ x: u.x[q], z: u.z[q] }, p) < 4.2)) continue;
+      const by = ids.find((i) => grenades.canThrow(i, p.x, p.z, 'frag'));
       // (Held on to for a moment, so that there's less time to run.)
-      return grenades.throwAt(i, b.x, b.z, 'frag', false, sec(0.5));
+      if (by !== undefined) return grenades.throwAt(by, p.x, p.z, 'frag', false, sec(0.5));
     }
     return false;
   }

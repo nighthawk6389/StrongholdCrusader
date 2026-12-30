@@ -621,10 +621,12 @@ function BuildingPanel({ game }: { game: GameActions }) {
   );
 }
 
-const TARGETING: Record<'flare' | 'rally' | 'patrol' | 'attackMove', { title: string; note: string; where: string }> = {
+const TARGETING: Record<'flare' | 'rally' | 'patrol' | 'attackMove' | 'frag' | 'flash', { title: string; note: string; where: string }> = {
   flare: { title: 'Flare', note: '$15 · lights an area for 30 s', where: 'where to fire it (near your soldiers)' },
   rally: { title: 'Rally point', note: 'new units from this building head there', where: 'the ground where they should gather' },
   patrol: { title: 'Patrol', note: 'back and forth from where they are, fighting on the way', where: 'the other end of the beat' },
+  frag: { title: 'Grenade', note: 'kills whoever is inside the circle with nothing in between, your own people too', where: 'where it should land (red: they have to get closer first)' },
+  flash: { title: 'Flashbang', note: 'blinds and deafens everybody inside the circle', where: 'where it should land (red: they have to get closer first)' },
   attackMove: { title: 'Attack-move', note: 'they stop to fight anything on the way', where: 'where to go' },
 };
 
@@ -887,6 +889,21 @@ function RtsPanel({ game }: { game: GameActions }) {
               <Btn onClick={() => game.startOrder('patrol')} title="Walk back and forth between here and a spot you pick, fighting on the way (C)">
                 <Icon name="patrol" /> Patrol{!s.isTouch && <kbd>C</kbd>}
               </Btn>
+              {s.frags > 0 && (
+                <Btn onClick={() => game.startThrow('frag')} title="One of them throws a grenade where you point: through a door, over a wall or onto a roof (G)">
+                  <Icon name="frag" size={14} /> Grenade <span className="flare-count">{s.frags}</span>
+                  {!s.isTouch && <kbd>G</kbd>}
+                </Btn>
+              )}
+              {s.flashes > 0 && (
+                <Btn onClick={() => game.startThrow('flash')} title="One of them throws a flashbang where you point (T)">
+                  <Icon name="flash" size={14} /> Flashbang <span className="flare-count">{s.flashes}</span>
+                  {!s.isTouch && <kbd>T</kbd>}
+                </Btn>
+              )}
+              <Btn onClick={() => game.toggleSneak()} active={s.sneaking} title="Keep low: they move at a crouch, slower and much harder to hear (L)">
+                <Icon name="low" size={14} /> Keep low{!s.isTouch && <kbd>L</kbd>}
+              </Btn>
               <Btn
                 onClick={() => game.toggleHoldFire()}
                 active={s.holdFire}
@@ -970,6 +987,46 @@ function StealthRing({ s }: { s: NonNullable<ControlInfo['stealth']> }) {
   );
 }
 
+/** Hold to see where it would go, let go to throw it. */
+function ThrowBtn({ game, kind, label }: { game: GameActions; kind: 'frag' | 'flash'; label: string }) {
+  return (
+    <button
+      type="button"
+      className="btn round small-round"
+      title={`Hold to aim the ${kind === 'frag' ? 'grenade' : 'flashbang'}, let go to throw it`}
+      onPointerDown={(e) => {
+        e.preventDefault();
+        game.readyThrow(kind);
+        // (So that it's thrown wherever the thumb is by then.)
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {
+          // The finger has gone already.
+        }
+      }}
+      onPointerUp={() => game.letFly()}
+      onPointerCancel={() => game.letFly(false)}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      {label}
+    </button>
+  );
+}
+
+/** One lying close by: which way it is, and that it's time to go. */
+function GrenadeWarning({ g }: { g: NonNullable<ControlInfo['grenade']> }) {
+  return (
+    <>
+      <div className="notice-dir" style={{ transform: `rotate(${g.bearing}rad)` }}>
+        <div className="grenade-mark">
+          <Icon name="frag" size={22} />
+        </div>
+      </div>
+      <div className="panel grenade-note">Grenade! {g.sec.toFixed(1)}</div>
+    </>
+  );
+}
+
 function ControlOverlay({ game }: { game: GameActions }) {
   const s = useHud();
   const c = s.control;
@@ -998,7 +1055,7 @@ function ControlOverlay({ game }: { game: GameActions }) {
       default:
         if (c.roped) return 'W climb · S let yourself down · Space slide down · Esc exit';
         if (c.hauling) return 'WASD drag the body · somewhere dark, behind something, is best · Space leave it there';
-        return `WASD move · LMB fire · RMB aim · R reload · B auto/single · C crouch${c.toss !== null ? ' · Q throw a stone' : ''}${c.flash ? ' · X flashbang' : ''}${c.charges ? ' · G plant charge' : ''} · V flare${c.nvgAvailable ? ' · N night vision' : ''} · T slow-mo · Esc exit`;
+        return `WASD move · LMB fire · RMB aim · R reload · B auto/single · C crouch${c.toss !== null ? ' · Q throw a stone' : ''}${c.frag ? ' · Z grenade' : ''}${c.flash ? ' · X flashbang' : ''}${c.frag || c.flash ? ' (hold to aim)' : ''}${c.charges ? ' · G plant charge' : ''} · V flare${c.nvgAvailable ? ' · N night vision' : ''} · T slow-mo · Esc exit`;
     }
   };
   const orders = c?.orders && (
@@ -1028,6 +1085,7 @@ function ControlOverlay({ game }: { game: GameActions }) {
         </div>
       )}
       {c?.stealth && !scoped && <StealthRing s={c.stealth} />}
+      {c?.grenade && <GrenadeWarning g={c.grenade} />}
       {c && c.dazed > 0 && <div className="daze" style={{ opacity: c.dazed }} />}
       {c && c.hp < 0.35 && c.kind !== 'light' && <div className="hurt-vignette" style={{ opacity: 0.35 + (0.35 - c.hp) * 1.5 }} />}
       <div className="control-top">
@@ -1065,6 +1123,11 @@ function ControlOverlay({ game }: { game: GameActions }) {
                 <Icon name="charge" size={14} /> {c.charges}
               </span>
             ))}
+          {c.frag > 0 && (
+            <span className="charges" title="Grenades">
+              <Icon name="frag" size={14} /> {c.frag}
+            </span>
+          )}
           {c.flash > 0 && (
             <span className="charges" title="Flashbangs">
               <Icon name="flash" size={14} /> {c.flash}
@@ -1144,10 +1207,9 @@ function ControlOverlay({ game }: { game: GameActions }) {
                 </Btn>
               )}
               {c && c.flash > 0 && !c.roped && !c.hauling && (
-                <Btn onClick={() => game.throwFlash()} className="round small-round" title="Throw a flashbang where you're aiming">
-                  Flash {c.flash}
-                </Btn>
+                <ThrowBtn game={game} kind="flash" label={`Flash ${c.flash}`} />
               )}
+              {c && c.frag > 0 && !c.roped && !c.hauling && <ThrowBtn game={game} kind="frag" label={`Gren. ${c.frag}`} />}
               {c?.nvgAvailable && (
                 <Btn onClick={() => game.toggleNvg()} active={c.nvgOn} className="round small-round">
                   NVG

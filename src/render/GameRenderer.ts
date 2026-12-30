@@ -11,6 +11,7 @@ import { gunOf, KNEEL_CLIMB } from '../sim/guns';
 import { Posture } from '../sim/units';
 import { ViewCones } from './cones';
 import { SpotRings } from './spots';
+import { ThrownView, type ThrowAim } from './thrown';
 import { Rounds } from './rounds';
 import { RopeRenderer } from './ropes';
 import { Sandstorm } from './storm';
@@ -107,6 +108,9 @@ export class GameRenderer {
   /** Enemies' fields of view, shown while special forces are selected or under control. */
   readonly cones: ViewCones;
   private readonly spots: SpotRings;
+  private readonly thrown: ThrownView;
+  /** What the player is about to throw (null = nothing). */
+  throwAim: ThrowAim | null = null;
   /** Shots, spread out into the rounds they stand for. */
   readonly rounds = new Rounds((i) => this.sim.units.kind[i]);
   readonly fx: Fx;
@@ -217,6 +221,8 @@ export class GameRenderer {
     this.scene.add(this.cones.mesh);
     this.spots = new SpotRings(sim.map);
     this.scene.add(this.spots.mesh);
+    this.thrown = new ThrownView(sim);
+    this.scene.add(this.thrown.group);
     this.fx = new Fx(sim.map, (i) => sim.units.kind[i], quality.name === 'low');
     this.scene.add(this.fx.group);
     this.dayNight = new DayNight(this.scene, this.structures, quality.shadows);
@@ -491,6 +497,8 @@ export class GameRenderer {
       if (u.isAlive(f.controlled) && vision.sneaks(f.controlled)) this.sneaks.push(f.controlled);
     } else for (const i of f.selected) if (u.isAlive(i) && vision.sneaks(i)) this.sneaks.push(i);
     this.cones.update(f.dt, team, getSettings().cones ? this.sneaks : [], f.controlled >= 0 ? 0.4 : 0.9);
+    this.thrown.handle(f.events, team);
+    this.thrown.update(gdt, team, this.throwAim, f.controlled >= 0);
     this.spots.update(f.dt, this.sim.result ? [] : (this.sim.mission?.spots ?? []));
     this.renderer.toneMappingExposure = this.nvg ? 1 + 0.8 * this.dayNight.night : (this.dayNight.rich?.palette.exposure ?? 1);
     if (this.rich) {

@@ -125,6 +125,8 @@ export type Command =
   | { type: 'run'; owner: number; ids: number[] }
   /** Hold position: fight from where you stand (no dashing for cover, flanking or pulling back). */
   | { type: 'holdPosition'; owner: number; ids: number[]; on: boolean }
+  /** Move at a crouch from now on, or on their feet again: slower, and much harder to hear. */
+  | { type: 'sneak'; owner: number; ids: number[]; on: boolean }
   /**
    * Tell a whole fireteam (`Team.id`) what to achieve: attack `target` (unit id), `structure` or the point
    * (x, z); hold the point (x, z); or cover the unit `target`. A member under direct control isn't moved.
@@ -910,6 +912,9 @@ export class Sim {
         this.tactics.commit(c.team, intent);
         break;
       }
+      case 'sneak':
+        for (const id of c.ids) if (owned(id) && this.tactics.eligible(id)) this.tactics.sneak[id] = c.on ? 1 : 0;
+        break;
       case 'holdPosition':
         this.tactics.setHold(c.ids.filter(owned), c.on);
         break;

@@ -195,12 +195,29 @@ export class Grenades {
   aimed(i: number, aim: { yaw: number; pitch?: number }, kind: Thrown): boolean {
     const { sim } = this;
     if (!this[kind][i] || sim.tick < this.next[i] || sim.ropes.busy(i) || sim.hands.busy(i)) return false;
+    this.release(i, kind, this.throwing(aim));
+    return true;
+  }
+
+  private throwing(aim: { yaw: number; pitch?: number }): { vx: number; vy: number; vz: number } {
     const pitch = Math.min(1.1, (aim.pitch ?? 0) + LOFT);
     // (Looking down at your feet drops it rather than slamming it on the floor.)
     const speed = ARM * (pitch < 0 ? Math.max(0.35, 1 + pitch * 1.6) : 1);
     const flat = Math.cos(pitch) * speed;
-    this.release(i, kind, { vx: Math.sin(aim.yaw) * flat, vy: Math.sin(pitch) * speed, vz: Math.cos(aim.yaw) * flat });
-    return true;
+    return { vx: Math.sin(aim.yaw) * flat, vy: Math.sin(pitch) * speed, vz: Math.cos(aim.yaw) * flat };
+  }
+
+  /** Where one would go if soldier i threw it now, looking that way: every so often a point, up to where it lies still. */
+  path(i: number, aim: { yaw: number; pitch?: number }, kind: Thrown): { x: number; y: number; z: number }[] {
+    const u = this.sim.units;
+    const v = this.throwing(aim);
+    const b: Live = { id: 0, kind, owner: u.owner[i], by: i, x: u.x[i], y: this.hand(i), z: u.z[i], ...v, at: 0, down: 0 };
+    const out = [{ x: b.x, y: b.y, z: b.z }];
+    for (let k = 0; k < FUSE[kind]; k++) {
+      this.fly(b, true);
+      if (!b.down || Math.hypot(b.vx, b.vz) > 0.3) out.push({ x: b.x, y: b.y, z: b.z });
+    }
+    return out;
   }
 
   /** Told to from above: whoever can get one there does it; failing that, the nearest one with any left goes closer. */
@@ -269,7 +286,7 @@ export class Grenades {
   }
 
   /** One tick of flying, bouncing and rolling. */
-  private fly(b: Live): void {
+  private fly(b: Live, trial = false): void {
     const dt = TICK_SEC / STEPS;
     for (let n = 0; n < STEPS; n++) {
       if (b.down && Math.hypot(b.vx, b.vz) < 0.15 && Math.abs(b.vy) < 0.4) return;
@@ -290,8 +307,8 @@ export class Grenades {
       const rest = this.floor(b.x, b.y, b.z) + 0.05;
       if (y <= rest) {
         if (!b.down) {
-          b.down = this.sim.tick;
-          this.sim.emit({ type: 'clink', x: b.x, z: b.z, kind: b.kind });
+          b.down = Math.max(1, this.sim.tick);
+          if (!trial) this.sim.emit({ type: 'clink', x: b.x, z: b.z, kind: b.kind });
         }
         b.y = rest;
         b.vy = Math.abs(b.vy) > 0.8 ? -b.vy * GROUND : 0;

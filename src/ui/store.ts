@@ -163,8 +163,10 @@ export interface ControlInfo {
   use: string | null;
   /** On foot with a free hand: can throw a stone to draw somebody off (0..1: how soon again; null = can't). */
   toss: number | null;
-  /** Flashbangs left, and how blinded you are by one (0..1). */
+  /** Flashbangs and grenades left, how blinded you are by one (0..1), and one lying near you: which way, and seconds left. */
   flash: number;
+  frag: number;
+  grenade: { bearing: number; sec: number } | null;
   dazed: number;
   /** Dragging a body. */
   hauling: boolean;
@@ -281,7 +283,11 @@ export interface HudState {
   nightShift: boolean;
   /** Looking through night-vision optics (green view). */
   nvg: boolean;
-  targeting: 'flare' | 'rally' | 'patrol' | 'attackMove' | null;
+  targeting: 'flare' | 'rally' | 'patrol' | 'attackMove' | 'frag' | 'flash' | null;
+  /** What the selected soldiers have between them, and whether they've been told to keep low. */
+  frags: number;
+  flashes: number;
+  sneaking: boolean;
   /** All selected soldiers are holding fire. */
   holdFire: boolean;
   /** All selected soldiers are holding their position. */
@@ -363,6 +369,9 @@ export const useHud = create<HudState>(() => ({
   targeting: null,
   holdFire: false,
   holdPosition: false,
+  frags: 0,
+  flashes: 0,
+  sneaking: false,
   canRun: false,
   running: false,
   groups: [0, 0, 0, 0],

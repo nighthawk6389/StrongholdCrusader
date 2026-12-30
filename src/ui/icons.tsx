@@ -116,6 +116,21 @@ const ICON_PATHS = {
       <path d="M21.5 10.5v3" {...line} />
     </g>
   ),
+  frag: (
+    <g>
+      <path d="M12 9.2c4 0 6.2 2.6 6.2 6s-2.4 6.3-6.2 6.3-6.2-2.9-6.2-6.3 2.2-6 6.2-6z" fill="currentColor" />
+      <path d="M10 9.2V6h4v3.2M14 6h3.2l1.6 5" {...line} />
+      <circle cx="7.6" cy="5.6" r="1.9" {...line} />
+      <path d="M6.2 15.3h11.6M12 9.5v11.8" stroke="#14110d" strokeWidth="1.3" />
+    </g>
+  ),
+  low: (
+    <g>
+      <circle cx="9" cy="6.5" r="2.3" fill="currentColor" />
+      <path d="M9.5 9.5l2.5 4.2 4.5.6M12 13.7l-2.6 3 1.4 3.8M9.4 16.7H5.2" {...line} />
+      <path d="M3 21h18" {...line} />
+    </g>
+  ),
   flash: (
     <g>
       <rect x="7.5" y="9" width="8" height="12" rx="1.6" fill="currentColor" />
