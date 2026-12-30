@@ -35,6 +35,7 @@ export class InputController {
   plantReq = false;
   useReq = false;
   tossReq = false;
+  flashReq = false;
   /** A pull of the trigger too quick to be caught by the clock still counts. */
   private tapped = false;
   /** The gun is set to single shots (B switches it). */
@@ -144,7 +145,7 @@ export class InputController {
   }
 
   /** Movement/aim intent for the possessed unit, sampled once per sim tick. */
-  controlIntent(): { mx: number; mz: number; yaw: number; fire: boolean; aim: boolean; reload: boolean; plant: boolean; use: boolean; toss: boolean; crouch: boolean; single: boolean } {
+  controlIntent(): { mx: number; mz: number; yaw: number; fire: boolean; aim: boolean; reload: boolean; plant: boolean; use: boolean; toss: boolean; flash: boolean; crouch: boolean; single: boolean } {
     let f = 0;
     let s = 0;
     const k = this.keys;
@@ -165,9 +166,10 @@ export class InputController {
     const plant = this.plantReq;
     const use = this.useReq;
     const toss = this.tossReq;
+    const flash = this.flashReq;
     const fire = this.tapped;
     this.tapped = false;
-    this.reloadReq = this.plantReq = this.useReq = this.tossReq = false;
+    this.reloadReq = this.plantReq = this.useReq = this.tossReq = this.flashReq = false;
     return {
       mx: fx * f + rx * s,
       mz: fz * f + rz * s,
@@ -178,6 +180,7 @@ export class InputController {
       plant,
       use,
       toss,
+      flash,
       crouch: this.crouched,
       single: this.single,
     };
@@ -198,7 +201,7 @@ export class InputController {
     this.mode = 'rts';
     this.mouseFire = this.mouseAim = false;
     this.fireHeld = false;
-    this.reloadReq = this.plantReq = this.useReq = this.tossReq = this.crouched = false;
+    this.reloadReq = this.plantReq = this.useReq = this.tossReq = this.flashReq = this.crouched = false;
     this.joy = null;
     this.lookPtr = null;
     this.joyBase.style.display = 'none';
@@ -685,6 +688,9 @@ export class InputController {
           break;
         case 'KeyQ':
           if (!e.repeat) this.game.toss();
+          break;
+        case 'KeyX':
+          if (!e.repeat) this.game.throwFlash();
           break;
         case 'KeyC':
           if (!e.repeat) this.game.toggleCrouch();

@@ -4,6 +4,7 @@ import type { LodView } from '../detail/lod';
 import type { Models } from '../detail/models';
 import type { GroundSurface } from '../ground';
 import type { Particles } from '../particles';
+import type { HouseRenderer } from '../houses';
 import type { PropRenderer } from '../props';
 import type { StructureRenderer } from '../structures';
 import { Clutter } from './clutter';
@@ -14,6 +15,7 @@ import { Ruts } from './ruts';
 interface World {
   structures: StructureRenderer;
   props: PropRenderer;
+  houses: HouseRenderer;
   ground: GroundSurface;
   fx: { particles: Particles };
 }
@@ -113,6 +115,7 @@ export class RichScene {
     const from: LampSource[] = [];
     this.world.structures.lampSources(from);
     this.world.props.lampSources(from);
+    this.world.houses.lampSources(from);
     this.clutter?.lamps(out, from);
     for (const s of from) placeLamps(s, out);
     this.fires = (this.clutter?.fires ?? []).map((at) => ({ at, due: 0, size: 1 }));

@@ -207,6 +207,34 @@ export class GameMap {
     return this.lid[i] ? this.house[i] : 0;
   }
 
+  /** The point itself if it's on the floor of this house, or the nearest place in it that is. */
+  floorNear(house: number, x: number, z: number): { x: number; z: number } {
+    const ok = (i: number): boolean => this.house[i] === house && this.lid[i] > 0 && this.blocked[i] === Block.Free && !this.doorway(i);
+    if (this.inBounds(Math.floor(x), Math.floor(z)) && ok(this.idx(Math.floor(x), Math.floor(z)))) return { x, z };
+    const h = this.houses[house - 1];
+    let best = { x: h.rooms[0].x, z: h.rooms[0].z };
+    let bestD = Infinity;
+    for (let tz = h.z0; tz < h.z0 + h.h; tz++) {
+      for (let tx = h.x0; tx < h.x0 + h.w; tx++) {
+        const d = Math.hypot(tx + 0.5 - x, tz + 0.5 - z);
+        if (d >= bestD || !ok(this.idx(tx, tz))) continue;
+        bestD = d;
+        best = { x: tx + 0.5, z: tz + 0.5 };
+      }
+    }
+    return best;
+  }
+
+  /** How near (x, z) is to the rooms of a house: 1 inside, down to 0 from a step or two outside. */
+  closeness(x: number, z: number): number {
+    let near = 0;
+    for (const h of this.houses) {
+      const d = Math.hypot(Math.max(h.x0 + 0.5 - x, 0, x - h.x0 - h.w + 0.5), Math.max(h.z0 + 0.5 - z, 0, z - h.z0 - h.h + 0.5));
+      if (d < 2) near = Math.max(near, Math.min(1, (2 - d) / 1.4));
+    }
+    return near;
+  }
+
   /** Is this tile the way through a doorway? */
   doorway(tile: number): boolean {
     return this.blocked[tile] === Block.Free && this.lid[tile] > 0 && this.lid[tile] * TOP_STEP < 1.3;

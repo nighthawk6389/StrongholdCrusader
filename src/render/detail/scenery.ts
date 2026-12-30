@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { BUNKER_H, FLOOR_H, HOUSES, POST_H, TANK_H } from '../../sim/land';
+import { buildHouse, buildLeaf } from './houses';
 import { Kit, PAINT as P } from './kit';
 import { LINE_SHAPES } from './lines';
 import { BOULDERS, buildBoulder } from './nature';
@@ -385,6 +386,43 @@ const pieces: Record<string, Build> = {
     k.antenna(0.8, POST_H, -0.8, 1.6);
   },
 
+  table(k) {
+    k.box(S.Wood, P.wood, 0.78, 0.035, 0.6, 0, 0.385, 0, { wear: 0.6 });
+    for (const x of [-0.34, 0.34]) for (const z of [-0.25, 0.25]) k.box(S.Wood, P.woodDark, 0.045, 0.38, 0.045, x, 0.19, z, { wear: 0.5 });
+    k.box(S.Cloth, 0xb7a27c, 0.5, 0.008, 0.62, 0.02, 0.405, 0, { wear: 0.5 });
+    if (k.lod) return;
+    k.cyl(S.Sheet, 0x9a958a, 0.05, 0.035, 0.09, -0.12, 0.45, 0.05, { seg: 12 });
+    for (const [x, z] of [[0.1, 0.14], [0.2, -0.1], [-0.26, -0.14]]) k.cyl(S.Paint, 0xd8d2c2, 0.022, 0.016, 0.04, x, 0.425, z, { seg: 8 });
+    // A stool pushed under it, another lying on its side.
+    k.cyl(S.Wood, P.woodDark, 0.12, 0.13, 0.22, 0.12, 0.11, 0.36, { seg: 10, wear: 0.5 });
+    k.cyl(S.Wood, P.woodDark, 0.12, 0.13, 0.22, -0.3, 0.12, 0.4, { rz: PI / 2, seg: 10, wear: 0.5 });
+  },
+  bed(k) {
+    k.box(S.Steel, 0x4a4d48, 0.94, 0.03, 0.56, 0, 0.18, 0, { wear: 0.6 });
+    k.box(S.Canvas, 0xb8ab90, 0.9, 0.1, 0.52, 0, 0.24, 0, { r: 0.04, wear: 0.4 });
+    k.box(S.Cloth, 0x5d6a58, 0.52, 0.03, 0.55, 0.18, 0.295, 0, { r: 0.012, wear: 0.3 });
+    k.box(S.Canvas, 0xd6cdb8, 0.2, 0.07, 0.36, -0.32, 0.31, 0, { r: 0.03 });
+    for (const x of [-0.46, 0.46]) {
+      for (const z of [-0.27, 0.27]) k.bar(S.Steel, 0x4a4d48, [x, 0, z], [x, 0.42, z], 0.014);
+      k.bar(S.Steel, 0x4a4d48, [x, 0.41, -0.27], [x, 0.41, 0.27], 0.012);
+    }
+  },
+  shelf(k) {
+    // Its back is to the wall behind it (-z).
+    k.at(0, 0, -0.28, 0, () => {
+      for (const y of [0.04, 0.35, 0.66, 0.98]) k.box(S.Wood, P.wood, 0.92, 0.03, 0.32, 0, y, 0, { wear: 0.5 });
+      for (const x of [-0.45, 0.45]) k.box(S.Wood, P.woodDark, 0.035, 1, 0.33, x, 0.5, 0, { wear: 0.5 });
+      if (k.lod) return;
+      for (const y of [0.055, 0.365, 0.675]) {
+        for (let x = -0.36; x < 0.38; x += k.vary(0.12, 0.22)) {
+          const h = k.vary(0.08, 0.2);
+          if (k.rnd() < 0.5) k.cyl(S.Paint, [0x9a4b36, 0xc9b26a, 0x4c6b70, 0xb8b0a0][k.rnd() * 4 | 0], 0.045, 0.045, h, x, y + h / 2, k.vary(-0.05, 0.05), { seg: 10, wear: 0.4 });
+          else k.box(S.Canvas, [0xa8946a, 0x8b7c5a, 0xb9a98a][k.rnd() * 3 | 0], 0.11, h, 0.16, x, y + h / 2, 0, { r: 0.02 });
+        }
+      }
+    });
+  },
+
   bunker(k) {
     k.hull(S.Cast, P.concrete, [[-1.5, 0, -1.5], [1.5, 0, -1.5], [-1.5, 0, 1.5], [1.5, 0, 1.5], [-1.42, BUNKER_H, -1.42], [1.42, BUNKER_H, -1.42], [-1.42, BUNKER_H, 1.42], [1.42, BUNKER_H, 1.42]], { bevel: 0.05, wear: 0.4 });
     k.box(S.Concrete, P.concreteDark, 2.98, 0.14, 2.98, 0, BUNKER_H - 0.05, 0, { r: 0.03, wear: 0.3 });
@@ -528,6 +566,8 @@ function hulk(lod: 0 | 1): THREE.BufferGeometry {
 
 /** The model for one kind of prop, by the name it's asked for: its kind, with the shape added for lines. */
 export function buildScenery(name: string, lod: 0 | 1): THREE.BufferGeometry {
+  if (name === 'leaf') return buildLeaf(lod);
+  if (name.includes('|')) return buildHouse(name, lod);
   if (name === 'crag' || name === 'bigcrag') return crag(lod, name === 'bigcrag');
   if (name === 'hulk') return hulk(lod);
   const n = Number(name.slice(-1));

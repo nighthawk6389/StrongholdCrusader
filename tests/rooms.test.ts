@@ -4,6 +4,7 @@ import { Land, turned } from '../src/sim/land';
 import { Block, Door } from '../src/sim/map';
 import { encode, restore } from '../src/sim/save';
 import { ENEMY, PLAYER } from '../src/sim/scenario';
+import { createMission } from '../src/sim/missions';
 import { Sim } from '../src/sim/sim';
 import { Order } from '../src/sim/units';
 import { UnitKind } from '../src/sim/unitTypes';
@@ -200,5 +201,55 @@ describe('houses with rooms', () => {
     expect(sim.units.order[id]).toBe(Order.Control);
     expect(sim.map.door[sim.map.idx(17, 20)]).toBe(Door.Open);
     expect(sim.map.indoors(sim.units.x[id], sim.units.z[id])).toBe(1);
+  });
+});
+
+describe('House to House', () => {
+  const start = (difficulty: 'easy' | 'normal' | 'hard', luck = 0) => createMission('quarter', difficulty, undefined, luck).sim;
+
+  it('puts pairs of theirs in houses, and every house can be reached', () => {
+    for (const [d, n] of [['easy', 3], ['normal', 4], ['hard', 5]] as const) {
+      const sim = start(d);
+      const m = sim.mission!;
+      expect(m.teams).toHaveLength(n);
+      m.teams.forEach((p, k) => {
+        const ids = m.group(`pair${k}`);
+        expect(ids).toHaveLength(2);
+        for (const i of ids) expect(sim.map.indoors(sim.units.x[i], sim.units.z[i])).toBe(p.house);
+      });
+      const op = m.group('red')[0];
+      for (const h of sim.map.houses) for (const r of h.rooms) expect(sim.setDestination(op, r.x, r.z, 0)).toBe(true);
+    }
+  });
+
+  it('they slip from house to house towards the fort, and doing nothing loses it', () => {
+    const sim = start('normal');
+    const m = sim.mission!;
+    // (Everybody of yours is looking the other way, a long way off.)
+    for (const g of ['red', 'blue', 'eyes']) {
+      for (const i of m.group(g)) {
+        sim.units.x[i] = sim.units.px[i] = 6;
+        sim.units.z[i] = sim.units.pz[i] = 50 + (i % 10);
+      }
+    }
+    const first = m.teams.map((p) => sim.map.houses[p.house - 1].x0);
+    const been = m.teams.map((p) => new Set([p.house]));
+    run(sim, 200, () => m.teams.forEach((p, k) => been[k].add(p.house)));
+    expect(been.some((s) => s.size > 2)).toBe(true);
+    m.teams.forEach((p, k) => expect(sim.map.houses[p.house - 1].x0).toBeGreaterThanOrEqual(first[k]));
+    run(sim, 200);
+    expect(sim.result?.result).toBe('defeat');
+  });
+
+  it('a team sent into the house they’re in finds them, and stopping them all wins it', () => {
+    const sim = start('normal');
+    const m = sim.mission!;
+    sim.step();
+    for (let k = 0; k < 4; k++) {
+      for (const i of [...m.group(`pair${k}`)]) sim.combat.damageUnit(i, 1e6, m.group('red')[0]);
+    }
+    run(sim, 1);
+    expect(sim.result?.result).toBe('victory');
+    expect(m.bonus).toEqual(['won', 'won', 'won']);
   });
 });

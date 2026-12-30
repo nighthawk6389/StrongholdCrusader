@@ -94,8 +94,6 @@ export class Land {
   readonly rng: Rng;
   private readonly use: Uint8Array;
   private readonly lines = new Map<number, string>();
-  /** Walls, windows and doorways of the houses with rooms. */
-  private readonly walls = new Map<number, string>();
   private readonly crossings: number[] = [];
   private readonly homes: (Spot & { r: number })[] = [];
   private readonly w1: number;
@@ -664,18 +662,13 @@ export class Land {
       if (c === '#') {
         map.blocked[i] = Block.Terrain;
         map.top[i] = cap;
-        this.walls.set(i, 'hall');
         return;
       }
       map.blocked[i] = c === 'w' ? Block.Terrain : Block.Free;
       map.top[i] = c === 'w' ? step(ROOM.sill) : c === 'D' || c === '+' ? step(ROOM.door) : 0;
       map.lid[i] = step(c === 'w' ? ROOM.window : c === 'D' || c === '+' || c === '_' ? ROOM.door : high - ROOM.roof);
       map.cap[i] = cap;
-      if (c === 'w') this.walls.set(i, 'hallwin');
-      else if (c === 'D' || c === '+' || c === '_') {
-        this.walls.set(i, 'halldoor');
-        if (c !== '_') map.door[i] = Door.Shut;
-      }
+      if (c === 'D' || c === '+') map.door[i] = Door.Shut;
       if (!edge) return;
       for (const [dx, dz] of SIDE) {
         if (at(x + dx, z + dz) !== ' ') continue;
@@ -1001,15 +994,6 @@ export class Land {
           map.top[k] = Math.round(1.2 / TOP_STEP);
         }
       }
-    }
-    for (const [i, style] of this.walls) {
-      const [x, z] = [i % w, Math.floor(i / w)];
-      let join = 0;
-      SIDE.forEach(([dx, dz], k) => {
-        const n = i + dz * w + dx;
-        if (this.walls.has(n) && map.house[n] === map.house[i]) join |= 1 << k;
-      });
-      map.props.push({ kind: style, x: x + 0.5, z: z + 0.5, turn: 0, v: hash2(x, z, this.seed + 29), join });
     }
     for (const [i, style] of this.lines) {
       const x = i % w;

@@ -4,6 +4,7 @@ import { STRUCTURE_DEFS } from '../../sim/structures';
 import type { GroundSurface } from '../ground';
 import type { ShaderGate } from '../gate';
 import type { BrushRenderer } from '../brush';
+import { houseNames, type HouseRenderer } from '../houses';
 import { propModels, type PropRenderer } from '../props';
 import type { StructureRenderer } from '../structures';
 import type { Scatter, TreeRenderer, WaterRenderer } from '../terrain';
@@ -33,6 +34,7 @@ export interface Stage {
   trees: TreeRenderer;
   scatter: Scatter;
   props: PropRenderer;
+  houses: HouseRenderer;
   brush: BrushRenderer;
   water: WaterRenderer;
   units: UnitRenderer;
@@ -77,7 +79,7 @@ export class CloseUp {
     // These can be built while the models are being made.
     void stage.gate.prime([this.samples()]);
     let world = false;
-    this.names = [...WORLD_NAMES, ...countryNames(propModels(sim.map)), ...(RICH.on ? CAMP_NAMES : [])];
+    this.names = [...WORLD_NAMES, ...countryNames([...propModels(sim.map), ...houseNames(sim.map)]), ...(RICH.on ? CAMP_NAMES : [])];
     const start = (): void => {
       if (!world || this.bake) return;
       const oasis = new OasisDetail(sim.map, this.models);
@@ -145,6 +147,7 @@ export class CloseUp {
     trees.dress(this.models);
     scatter.dress(this.models);
     this.stage.props.dress(this.models);
+    this.stage.houses.dress(this.models);
     this.stage.brush.dress(this.models);
     units.dress();
     water.retire();

@@ -65,6 +65,8 @@ export type SoundKind =
   | 'fuse'
   | 'lock'
   | 'gate'
+  | 'door'
+  | 'flashbang'
   | 'line'
   | 'rockfall'
   | 'starter'
@@ -657,6 +659,18 @@ export class AudioEngine {
         for (let k = 0; k < 3; k++) this.clack(out, t + k * 0.09, 1300 + k * 500, 0.35);
         this.tone(out, t + 0.34, 'sawtooth', 190, 320, 0.5, 0.05);
         return 0.9;
+      case 'door':
+        // The latch, a creak, and wood against the wall.
+        this.clack(out, t, 1500, 0.4);
+        this.sweepBand(out, t + 0.04, 640 + Math.random() * 160, 980, 0.26, 0.1);
+        this.burst(out, t + 0.3, 210, 1, 0.1, 0.45, 'lowpass');
+        return 0.5;
+      case 'flashbang':
+        // A crack more than a boom, and the ringing after it.
+        this.burst(out, t, 3200, 0.5, 0.09, 1);
+        this.burst(out, t, 320, 0.7, 0.3, 1, 'lowpass');
+        this.tone(out, t + 0.05, 'sine', 3900, 3850, 1.5, 0.05);
+        return 1.7;
       case 'gate':
         // A motor takes the strain, chains rattle, and steel runs along its rail until it hits the stop.
         this.clack(out, t, 700, 0.4);

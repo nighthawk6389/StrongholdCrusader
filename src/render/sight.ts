@@ -26,11 +26,13 @@ export class SightMap {
   private fading = false;
   private fadeIn = 0;
   private solid = new Float32Array(0);
-  private version = -1;
+  private version = '';
 
   constructor(
     private map: GameMap,
     private vision: Vision,
+    /** Houses with their roofs on hide what's inside them; what you see is the roof. */
+    private houses: { version: number; roofed(house: number): boolean },
   ) {
     const n = map.width * map.height;
     this.data = new Uint8Array(n);
@@ -83,15 +85,16 @@ export class SightMap {
   /** How high the ground, and whatever stands on it, reaches on every tile. */
   private heights(): void {
     const { map } = this;
-    if (this.version === map.version) return;
-    this.version = map.version;
+    const version = `${map.version},${map.opened},${this.houses.version}`;
+    if (this.version === version) return;
+    this.version = version;
     const n = map.width * map.height;
     if (this.solid.length !== n) this.solid = new Float32Array(n);
     const H = map.heights;
     const w1 = map.width + 1;
     for (let i = 0; i < n; i++) {
       const v = i + Math.floor(i / map.width);
-      this.solid[i] = (H[v] + H[v + 1] + H[v + w1] + H[v + w1 + 1]) / 4 + map.top[i] * TOP_STEP;
+      this.solid[i] = (H[v] + H[v + 1] + H[v + w1] + H[v + w1 + 1]) / 4 + (map.lid[i] && this.houses.roofed(map.house[i]) ? map.deckH[i] : map.top[i] * TOP_STEP);
     }
   }
 

@@ -1555,6 +1555,15 @@ kbd {
   }
 }
 
+/* Looked straight at a flashbang: white, then the world comes back. */
+.daze {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle, #fffdf4 30%, #f3efe2 100%);
+  pointer-events: none;
+  transition: opacity 0.12s linear;
+}
+
 .hurt-vignette {
   position: absolute;
   inset: 0;

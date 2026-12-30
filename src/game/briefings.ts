@@ -1,5 +1,6 @@
 import { ENEMY } from '../sim/missions/common';
 import { SPOTS } from '../sim/missions/fortGround';
+import { WAYS_IN } from '../sim/missions/quarterGround';
 import { LOOKOUT, WAY } from '../sim/missions/storm';
 import type { Difficulty } from '../sim/ai';
 import type { MissionKey } from '../sim/missions';
@@ -259,6 +260,26 @@ export const BRIEFINGS: Record<MissionKey, BriefingText> = {
     ],
     quiet: true,
   },
+  quarter: {
+    situation:
+      'The fort at the edge of the old quarter is nearly empty tonight: its garrison is out on the road. Their special forces know that. They came into the old town this afternoon, two by two, and now they’re lying up in the houses, waiting for the dark. You have two teams just as good as theirs, and five minutes of light. Go through the houses and find them before they get to the fort.',
+    have: ['Two teams of four operators, with silenced rifles, night vision and flashbangs', 'Two marksmen, for a roof with a view of the streets'],
+    watch: [
+      'There are six of them on Easy, eight on Normal and ten on Hard, always in pairs. They’re as hard to see as your own people',
+      'Every so often a pair slips across the street into the next house, further east. They look for a way where none of yours are, and a house you’ve been through already suits them best',
+      'In a house they wait beside the doors, and shoot whoever comes in',
+      'Whoever gets to the fort blows something up. Three of them, and you’ve lost it',
+      'When the light is gone they all run for it at once',
+    ],
+    tips: [
+      'Right-click a house to send a team into it. They line up at the door, listen, throw a flashbang if somebody’s inside, and go in together',
+      'Two teams side by side leave fewer gaps than one. Work west, a street at a time, and don’t let them get behind you',
+      'The steps outside a house go up to its roof. Two marksmen up there can watch a whole street',
+      'If somebody sees them move, you get a circle on the map. An open door you didn’t open is a clue as well',
+      'Take a soldier yourself for the difficult doors',
+    ],
+    quiet: false,
+  },
   turncoat: {
     situation:
       'One last fort stands between the food trucks and Port Merrin, and eight of ours are locked up inside. Haldric’s people are about to leave it, and they won’t take prisoners along. Two operators get in and open the cage. Then you turn the fort’s own guns on its garrison, and hold the place until the helicopters come at first light.',
@@ -358,6 +379,7 @@ const EXTRA: Record<MissionKey, { marks?: (Mark & { until?: number })[]; routes?
     ],
   },
   longshot: { marks: [{ kind: 'away', x: 15, z: 108 }] },
+  quarter: { marks: WAYS_IN.map((w) => ({ kind: 'weak' as const, x: w.x, z: w.z })), routes: WAYS_IN.map((w) => ({ kind: 'attack' as const, points: [...w.by, { x: w.x, z: w.z }] })) },
   turncoat: {
     routes: [
       { kind: 'attack', points: [{ x: 55, z: 60 }, { x: 72, z: 60 }] },
@@ -464,7 +486,7 @@ function goals(sim: Sim, key: MissionKey): { x: number; z: number }[] {
       return s ? [{ x: s.tx + s.w / 2, z: s.tz + s.h / 2 }] : [];
     });
   }
-  const kind = { blackout: 'generator', storm: 'radar', longshot: null, turncoat: 'cell', relief: 'hq', founding: null, eve: null, fort: 'hq', hold: null, vigil: null, homecoming: null, convoy: null }[key];
+  const kind = { blackout: 'generator', storm: 'radar', longshot: null, turncoat: 'cell', relief: 'hq', founding: null, eve: null, fort: 'hq', hold: null, vigil: null, homecoming: null, convoy: null, quarter: null }[key];
   const s = kind && sim.structures.find((o) => o.kind === kind && (key === 'relief' || o.owner === ENEMY));
   return s ? [{ x: s.tx + s.w / 2, z: s.tz + s.h / 2 }] : [];
 }

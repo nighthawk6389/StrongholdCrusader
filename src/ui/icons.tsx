@@ -116,6 +116,13 @@ const ICON_PATHS = {
       <path d="M21.5 10.5v3" {...line} />
     </g>
   ),
+  flash: (
+    <g>
+      <rect x="7.5" y="9" width="8" height="12" rx="1.6" fill="currentColor" />
+      <path d="M9 9V5.5h5V9M14 5.5l4.5 1.5v5" {...line} />
+      <path d="M7.5 13h8M7.5 17h8" stroke="#14110d" strokeWidth="1.4" />
+    </g>
+  ),
   charge: (
     <g>
       <rect x="3.5" y="9" width="17" height="11" rx="1.5" fill="currentColor" />

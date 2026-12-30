@@ -163,6 +163,9 @@ export interface ControlInfo {
   use: string | null;
   /** On foot with a free hand: can throw a stone to draw somebody off (0..1: how soon again; null = can't). */
   toss: number | null;
+  /** Flashbangs left, and how blinded you are by one (0..1). */
+  flash: number;
+  dazed: number;
   /** Dragging a body. */
   hauling: boolean;
   /** Hanging on a rope; keeping low. */

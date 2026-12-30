@@ -994,7 +994,7 @@ function ControlOverlay({ game }: { game: GameActions }) {
       default:
         if (c.roped) return 'W climb · S let yourself down · Space slide down · Esc exit';
         if (c.hauling) return 'WASD drag the body · somewhere dark, behind something, is best · Space leave it there';
-        return `WASD move · LMB fire · RMB aim · R reload · B auto/single · C crouch${c.toss !== null ? ' · Q throw a stone' : ''}${c.charges ? ' · G plant charge' : ''} · V flare${c.nvgAvailable ? ' · N night vision' : ''} · T slow-mo · Esc exit`;
+        return `WASD move · LMB fire · RMB aim · R reload · B auto/single · C crouch${c.toss !== null ? ' · Q throw a stone' : ''}${c.flash ? ' · X flashbang' : ''}${c.charges ? ' · G plant charge' : ''} · V flare${c.nvgAvailable ? ' · N night vision' : ''} · T slow-mo · Esc exit`;
     }
   };
   const orders = c?.orders && (
@@ -1024,6 +1024,7 @@ function ControlOverlay({ game }: { game: GameActions }) {
         </div>
       )}
       {c?.stealth && !scoped && <StealthRing s={c.stealth} />}
+      {c && c.dazed > 0 && <div className="daze" style={{ opacity: c.dazed }} />}
       {c && c.hp < 0.35 && c.kind !== 'light' && <div className="hurt-vignette" style={{ opacity: 0.35 + (0.35 - c.hp) * 1.5 }} />}
       <div className="control-top">
         <div className="panel control-status">
@@ -1060,6 +1061,11 @@ function ControlOverlay({ game }: { game: GameActions }) {
                 <Icon name="charge" size={14} /> {c.charges}
               </span>
             ))}
+          {c.flash > 0 && (
+            <span className="charges" title="Flashbangs">
+              <Icon name="flash" size={14} /> {c.flash}
+            </span>
+          )}
           {c.reload !== null && (
             <div className="reload-bar">
               <div style={{ width: `${c.reload * 100}%` }} />
@@ -1131,6 +1137,11 @@ function ControlOverlay({ game }: { game: GameActions }) {
               {c && c.toss !== null && !c.roped && !c.hauling && (
                 <Btn onClick={() => game.toss()} disabled={c.toss < 1} className="round small-round" title="Throw a stone where you're aiming: the nearest guard goes to look">
                   Stone
+                </Btn>
+              )}
+              {c && c.flash > 0 && !c.roped && !c.hauling && (
+                <Btn onClick={() => game.throwFlash()} className="round small-round" title="Throw a flashbang where you're aiming">
+                  Flash {c.flash}
                 </Btn>
               )}
               {c?.nvgAvailable && (

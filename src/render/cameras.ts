@@ -155,7 +155,9 @@ export class OtsCameraRig {
     const drone = this.mode === 'drone';
     const turret = this.mode === 'turret';
     const vehicle = this.mode === 'vehicle';
-    const back = vehicle
+    // In a house, or about to go into one: closer, and low enough for the doorways.
+    const tight = this.mode === 'soldier' && this.map.houses.length && unitPos.y - this.map.heightAt(unitPos.x, unitPos.z) < 0.8 ? this.map.closeness(unitPos.x, unitPos.z) : 0;
+    const back0 = vehicle
       ? this.aiming
         ? 2.2
         : 4.6
@@ -170,8 +172,9 @@ export class OtsCameraRig {
           : this.aiming
             ? 1.25
             : 2.3;
-    const side = drone || turret || vehicle ? 0 : this.aiming ? 0.42 : 0.6;
-    const up = (vehicle ? (this.aiming ? 1.9 : 2.5) : turret ? 0.9 : drone ? 1.25 : this.aiming ? 1.15 : 1.3) - (this.mode === 'soldier' ? this.low * 0.32 : 0);
+    const back = back0 * (1 - 0.3 * tight);
+    const side = drone || turret || vehicle ? 0 : (this.aiming ? 0.42 : 0.6) * (1 - 0.25 * tight);
+    const up = -0.32 * tight + (vehicle ? (this.aiming ? 1.9 : 2.5) : turret ? 0.9 : drone ? 1.25 : this.aiming ? 1.15 : 1.3) - (this.mode === 'soldier' ? this.low * 0.32 : 0);
     // Camera boom: shorten it if a wall/building/rock sits between the unit and the camera.
     // (Units up on a wall or tower already look over everything around them.)
     const ex = -fx * back + rx * side;
@@ -188,12 +191,21 @@ export class OtsCameraRig {
     };
     // Real ground: whatever reaches up as far as the camera is in its way, on a roof as much as under one.
     const { relief } = this.map;
-    const eyeY = unitPos.y + up - this.pitch * 0.9;
+    const own = this.map.inBounds(Math.floor(unitPos.x), Math.floor(unitPos.z)) ? this.map.idx(Math.floor(unitPos.x), Math.floor(unitPos.z)) : 0;
+    const under = this.map.lid[own] > 0 && unitPos.y - this.map.heightAt(unitPos.x, unitPos.z) < 0.8;
+    const ceiling = under ? this.map.heightAt(unitPos.x, unitPos.z) + 1.32 : Infinity;
+    const eyeY = Math.min(ceiling, unitPos.y + up - this.pitch * 0.9 * (1 - 0.6 * tight));
     const above = (x: number, z: number): boolean => {
       const [tx, tz] = [Math.floor(x), Math.floor(z)];
       if (!this.map.inBounds(tx, tz)) return false;
       const i = this.map.idx(tx, tz);
       const top = this.map.top[i] * TOP_STEP;
+      // A house's walls, windows and lintels, and its roof from below.
+      if (this.map.house[i] && !elevated) {
+        if (this.map.blocked[i] && !(this.map.lid[i] && top < 1 && this.map.lid[i] * TOP_STEP > 1.3)) return true;
+        const floor = this.map.storey(i, x, eyeY + 0.06, z);
+        if (floor === 3 || (floor === 2 && under)) return true;
+      }
       return this.map.heightAt(x, z) + (top > 0 ? top + 0.12 : 0.25) > eyeY - 0.05;
     };
     let k = 1;
@@ -205,7 +217,7 @@ export class OtsCameraRig {
       }
     }
     // Pitch also raises/lowers the camera a little so looking up/down feels natural.
-    eye.set(unitPos.x + ex * k, unitPos.y + up - this.pitch * 0.9, unitPos.z + ez * k);
+    eye.set(unitPos.x + ex * k, eyeY, unitPos.z + ez * k);
     eye.x -= fx * this.shove;
     eye.z -= fz * this.shove;
     const ground = this.map.heightAt(eye.x, eye.z) + 0.35;

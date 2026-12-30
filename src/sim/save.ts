@@ -160,7 +160,8 @@ export function encode(v: unknown): unknown {
   if (Array.isArray(v)) return v.map(encode);
   const out: Record<string, unknown> = {};
   for (const [k, x] of Object.entries(v)) {
-    if (SKIP.has(k) || typeof x === 'function') continue;
+    // (`house` is the map's when it's a list of tiles, and which house somebody is in when it's a number.)
+    if ((SKIP.has(k) && !(k === 'house' && typeof x === 'number')) || typeof x === 'function') continue;
     out[k] = encode(x);
   }
   return out;

@@ -136,6 +136,7 @@ export interface GameActions {
   use(): void;
   toggleCrouch(): void;
   toss(): void;
+  throwFlash(): void;
   toggleFireMode(): void;
   toggleNvg(): void;
   toggleSlowMo(): void;
@@ -348,6 +349,7 @@ export class Game implements GameActions {
     const quality = detectQuality(hung);
     loadStarted(quality.name);
     this.renderer = new GameRenderer(canvas, this.sim, quality);
+    this.renderer.floorWanted = (house) => this.floorWanted(house);
     this.soundscape = new Soundscape(this.sim, this.player);
     if (this.renderer.closeUp) this.renderer.closeUp.onFoot = (id, x, z, hard) => this.soundscape.foot(id, x, z, hard);
     this.renderer.rts.jumpTo(scenario.playerBase.x + 8, scenario.playerBase.z + 2);
@@ -928,6 +930,8 @@ export class Game implements GameActions {
       gun: null,
       fireMode: null,
       toss: null,
+      flash: 0,
+      dazed: 0,
       hauling: false,
       roped: false,
       crouched: false,
@@ -969,6 +973,8 @@ export class Game implements GameActions {
         use: this.sim.offer(c),
         gun: gunOf(u.kind[c])?.name ?? null,
         fireMode: gunOf(u.kind[c])?.auto ? (this.input.single ? 'single' : 'auto') : null,
+        flash: this.sim.rooms.flash[c],
+        dazed: Math.min(1, this.sim.rooms.dazed[c] / 50),
         toss: this.sim.vision.sneaks(c) && this.sim.tactics.eligible(c) ? Math.min(1, 1 - (this.sim.hands.next[c] - this.sim.tick) / 32) : null,
         hauling: this.sim.hands.drag[c] !== 0,
         roped: this.sim.ropes.busy(c),
@@ -1326,6 +1332,15 @@ export class Game implements GameActions {
           break;
         case 'device':
           this.hearDevice(e, L);
+          break;
+        case 'door':
+          audio.play('door', e, { ...L, range: Math.max(18, L.range) }, 0.8);
+          break;
+        case 'flashbang':
+          audio.play('flashbang', e, { ...L, range: Math.max(40, L.range) }, 1);
+          break;
+        case 'cleared':
+          if (e.owner === this.player) audio.play('squelch', undefined, undefined, 0.35);
           break;
         case 'stone':
           audio.play('cloth', { x: e.fromX, z: e.fromZ }, L, 0.6);
@@ -2518,11 +2533,29 @@ export class Game implements GameActions {
     this.input.useReq = true;
   }
 
+  /** A click on a house with rooms sends people inside; marksmen, and anybody who's up there already, onto its roof. */
+  private floorWanted(house: number): number {
+    const { units: u, map } = this.sim;
+    if (!this.selected.size || !map.houses[house - 1].steps) return 0;
+    for (const i of this.selected) {
+      const up = u.layer[i] === 1 && map.house[map.idx(Math.floor(u.x[i]), Math.floor(u.z[i]))] === house;
+      if (!up && u.kind[i] !== UnitKind.Marksman) return 0;
+    }
+    return 1;
+  }
+
   /** Throw a stone, so that somebody goes and looks. */
   toss(): void {
     const c = this.controlled;
     if (c < 0 || !this.sim.tactics.eligible(c)) return;
     this.input.tossReq = true;
+  }
+
+  /** Throw a flashbang where you're aiming. */
+  throwFlash(): void {
+    const c = this.controlled;
+    if (c < 0 || !this.sim.rooms.flash[c]) return;
+    this.input.flashReq = true;
   }
 
   toggleCrouch(): void {

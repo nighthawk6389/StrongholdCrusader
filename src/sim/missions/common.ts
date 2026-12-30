@@ -27,9 +27,11 @@ export interface Spot extends Point {
   done: boolean;
   /** What to do here, when a head count doesn't say it. */
   hint?: string;
+  /** Up on the roof of the house here, not in it. */
+  up?: boolean;
 }
 
-export type MissionKey = 'blackout' | 'relief' | 'homecoming' | 'storm' | 'convoy' | 'longshot' | 'turncoat' | 'founding' | 'eve' | 'fort' | 'hold' | 'vigil';
+export type MissionKey = 'blackout' | 'relief' | 'homecoming' | 'storm' | 'convoy' | 'longshot' | 'quarter' | 'turncoat' | 'founding' | 'eve' | 'fort' | 'hold' | 'vigil';
 
 export interface MissionInfo {
   key: MissionKey;

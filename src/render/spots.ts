@@ -67,12 +67,14 @@ export class SpotRings {
     const C = this.col.array as Float32Array;
     let v = 0;
     /** On top of whatever people can stand on there. */
+    let up = false;
     const top = (x: number, z: number): number => {
       const i = Math.floor(z) * map.width + Math.floor(x);
-      return map.heightAt(x, z) + (map.deck[i] && !map.stairs[i] ? map.deckH[i] : 0) + 0.09;
+      return map.heightAt(x, z) + (map.deck[i] && !map.stairs[i] && (up || !map.house[i]) ? map.deckH[i] : 0) + 0.09;
     };
     for (const s of spots.slice(0, MAX)) {
       const [r, g, b] = s.done ? THERE : WAITING;
+      up = !!s.up;
       const k = s.done || s.inside.length ? 1 : 0.7;
       const big = 1 + Math.min(1.5, s.r / 10);
       const put = (x: number, y: number, z: number, a: number): void => {

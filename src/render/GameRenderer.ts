@@ -25,6 +25,7 @@ import { PostFx } from './post';
 import { BrushRenderer } from './brush';
 import { SIGHT } from './detail/detailMaterial';
 import { LodView } from './detail/lod';
+import { HouseRenderer } from './houses';
 import { PropRenderer } from './props';
 import { SightMap } from './sight';
 import { SKY } from '../sim/map';
@@ -125,6 +126,9 @@ export class GameRenderer {
   readonly rich: RichScene | null;
   private scatter: Scatter;
   readonly props: PropRenderer;
+  readonly houses: HouseRenderer;
+  /** Clicking on a house with rooms: on its roof (1) or in its rooms (0)? */
+  floorWanted: (house: number) => number = () => 0;
   private brush: BrushRenderer;
   /** What your side can see of the ground (the big maps only). */
   readonly sight: SightMap | null;
@@ -190,9 +194,10 @@ export class GameRenderer {
     this.scene.add(this.terrain, buildSkirt(sim.map, this.ground), this.water.group, scatter.group);
     this.trees = new TreeRenderer(sim.map);
     this.props = new PropRenderer(sim.map);
+    this.houses = new HouseRenderer(sim);
     this.brush = new BrushRenderer(sim.map, quality.name === 'high');
-    this.scene.add(this.trees.group, this.props.group, this.brush.group);
-    this.sight = sim.map.relief ? new SightMap(sim.map, sim.vision) : null;
+    this.scene.add(this.trees.group, this.props.group, this.houses.group, this.brush.group);
+    this.sight = sim.map.relief ? new SightMap(sim.map, sim.vision, this.houses) : null;
     SIGHT.tSight.value = this.sight?.texture ?? null;
     SIGHT.uSightK.value = 0;
     SIGHT.uSightSize.value.set(sim.map.width, sim.map.height);
@@ -229,7 +234,7 @@ export class GameRenderer {
       floods: this.structures.lights,
     });
     this.closeUp = quality.closeUp
-      ? new CloseUp(sim, this.renderer, { scene: this.scene, camera: this.camera, gate: this.gate, structures: this.structures, trees: this.trees, scatter, props: this.props, brush: this.brush, water: this.water, units: this.units, fx: this.fx, ground: this.ground, surfaces: quality.surfaces })
+      ? new CloseUp(sim, this.renderer, { scene: this.scene, camera: this.camera, gate: this.gate, structures: this.structures, trees: this.trees, scatter, props: this.props, houses: this.houses, brush: this.brush, water: this.water, units: this.units, fx: this.fx, ground: this.ground, surfaces: quality.surfaces })
       : null;
     if (this.closeUp) this.scene.add(this.closeUp.group);
     this.rich = quality.rich ? new RichScene(this.renderer, sim, this) : null;
@@ -306,7 +311,7 @@ export class GameRenderer {
       this.lights.update(this.lightNeed(f.controlled >= 0 || f.controlledStruct >= 0));
       this.gate.effort = 10;
       // (The plain versions of these are about to be replaced by the detailed ones.)
-      const plain = new Set<THREE.Object3D>(detail ? [this.structures.group, this.trees.group, this.scatter.group, this.props.group, this.brush.group, this.water.group] : []);
+      const plain = new Set<THREE.Object3D>(detail ? [this.structures.group, this.trees.group, this.scatter.group, this.props.group, this.houses.group, this.brush.group, this.water.group] : []);
       void this.gate.prime(this.scene.children.filter((c) => !plain.has(c)));
       this.post?.prime(this.gate);
     }
@@ -465,6 +470,7 @@ export class GameRenderer {
       this.plainView.update(this.camera, this.canvas.height, fog.far);
       for (const o of [this.trees, this.scatter, this.props, this.brush]) o.lod(this.plainView);
     }
+    this.houses.update(f.dt, this.closeUp?.dressed ? this.closeUp.view : this.plainView, team, f.controlled >= 0 || !!cs, visible);
     this.aimBlur += ((onGround && this.ots.aiming ? 1 : 0) - this.aimBlur) * (1 - Math.exp(-10 * f.dt));
     const motor = this.closeUp?.vehicles ?? null;
     motor?.begin({ view: this.closeUp!.view, dt: f.dt, gameDt: gdt, alpha: f.alpha, controlled: f.controlled, aimYaw: this.ots.yaw });
@@ -738,6 +744,12 @@ export class GameRenderer {
       if (!map.inBounds(tx, tz)) continue;
       const ground = map.heightAt(x, z);
       const ti = map.idx(tx, tz);
+      if (map.house[ti] && !this.floorWanted(map.house[ti])) {
+        // Into the house: through its roof if that's on, down to the floor if it's off.
+        if (y > ground + (this.houses.roofed(map.house[ti]) ? map.deckH[ti] : map.lid[ti] ? 0 : 0.95)) continue;
+        const p = map.floorNear(map.house[ti], x, z);
+        return { x: p.x, y: map.heightAt(p.x, p.z), z: p.z, layer: 0 };
+      }
       if (map.deck[ti] && y <= ground + map.deckH[ti]) return { x, y, z, layer: 1 };
       if (y <= ground) return { x, y: ground, z, layer: 0 };
     }

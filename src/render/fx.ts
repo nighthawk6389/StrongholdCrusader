@@ -176,6 +176,15 @@ export class Fx {
           this.particles.gunBlast(e.fromX, e.fromY + 0.4, e.fromZ);
           this.lob(e, 1.12, 1);
           break;
+        case 'flashbang':
+          this.flash(e.x, e.z);
+          this.blastLight.position.y = e.y + 0.4;
+          this.particles.sparks(e.x, e.y + 0.2, e.z, 22, [6, 6, 5.4]);
+          for (let k = 0; k < 5; k++) this.particles.greySmoke(e.x + (Math.random() - 0.5) * 0.6, e.y + 0.15, e.z + (Math.random() - 0.5) * 0.6, 0.55, 2.2);
+          break;
+        case 'door':
+          this.particles.dust(e.x, this.map.heightAt(e.x, e.z) + 0.1, e.z, 0.25, 0.2, 0.6);
+          break;
         case 'stone':
           this.lob(e, 0.75, 0.42);
           break;

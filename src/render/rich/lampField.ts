@@ -137,7 +137,7 @@ export class LampField {
       for (let j = 0; j < h; j++) {
         for (let i = 0; i < w; i++) {
           const t = map.idx(Math.floor(((i + 0.5) / w) * map.width), Math.floor(((j + 0.5) / h) * map.height));
-          if (map.deck[t]) this.base[j * w + i] += map.deckH[t];
+          if (map.deck[t] && !map.lid[t]) this.base[j * w + i] += map.deckH[t];
         }
       }
       for (const s of sim.structures) this.stamp(this.base, s, -map.deckH[map.idx(s.tx, s.tz)] * map.deck[map.idx(s.tx, s.tz)]);

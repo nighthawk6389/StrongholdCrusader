@@ -18,13 +18,14 @@ import { SPOTS } from './fortGround';
 import { hold } from './hold';
 import { homecoming } from './homecoming';
 import { longshot } from './longshot';
+import { quarter, type Pair } from './quarter';
 import { relief } from './relief';
 import { storm } from './storm';
 import { turncoat } from './turncoat';
 import { vigil } from './vigil';
 
 /** In the order they are offered. */
-export const SCRIPTS: Record<MissionKey, MissionScript> = { blackout, relief, homecoming, storm, convoy, longshot, turncoat, founding, eve, fort, hold, vigil };
+export const SCRIPTS: Record<MissionKey, MissionScript> = { blackout, relief, homecoming, storm, convoy, longshot, quarter, turncoat, founding, eve, fort, hold, vigil };
 
 /** How the player should be looking at the battle when a stage begins. */
 export type MissionViewKind = 'foot' | 'drone' | 'command';
@@ -111,6 +112,8 @@ export class Mission implements Controller {
   readonly spot: number;
   /** Attacks under way, and where earlier ones were beaten back (of: 0 the HQ, 1 the fort). */
   columns: Column[] = [];
+  /** House to House: their pairs. */
+  teams: Pair[] = [];
   beaten: { angle: number; at: number; of: number }[] = [];
 
   constructor(

@@ -64,7 +64,7 @@ export class SpotTags {
       const { x, z } = s.at;
       const far = controlled >= 0 ? Math.hypot(u.x[controlled] - x, u.z[controlled] - z) : null;
       const tile = Math.floor(z) * sim.map.width + Math.floor(x);
-      const y = sim.map.heightAt(x, z) + (s.spot && sim.map.deck[tile] ? sim.map.deckH[tile] : 0) + (s.spot ? OVER_SPOT : OVER_TARGET);
+      const y = sim.map.heightAt(x, z) + (s.spot && sim.map.deck[tile] && (s.spot.up || !sim.map.house[tile]) ? sim.map.deckH[tile] : 0) + (s.spot ? OVER_SPOT : OVER_TARGET);
       view.toEdge(x, y, z, inset, this.out);
       // Never behind the mission card: beside it, pointing that way.
       if (card && this.out.x > card.left - 100 && this.out.y < card.bottom + 44) [this.out.x, this.out.turn] = [card.left - 100, Math.PI / 2];
