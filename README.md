@@ -74,8 +74,8 @@ world (high quality only). `?scale=1` turns off the adaptive resolution. `?seed=
     walks the lane inside, blind the cameras, put a slow charge on the radar and be gone before it blows.
   - **Dead Man's Road**: a convoy that stops for nobody, and two passes. Bring the rock down on one, mine the other, and
     shoot the trucks to a standstill before they're past you.
-  - **House to House**: your special forces against theirs in the old quarter. They lie up in the houses and slip east, two by
-    two, to get at the fort behind you. Go through the houses, room by room, and find them before the light is gone.
+  - **House to House**: your special forces against theirs in the old quarter. They go about in pairs, lie in wait, follow
+    your teams, hit and are gone, and work their way east to the fort behind you. Hunt them down before the light is gone.
   - **Long Street**: an ambush. Hide twenty people in the houses of a market town, let the column drive in, shut the street
     at both ends and finish it before the tank clears the way. Then get everybody out, with the whole district after you.
 - **Skirmish:** a 1v1 against an AI commander of your choice, on a map of your choice. Every commander runs a
@@ -114,8 +114,13 @@ world (high quality only). `?scale=1` turns off the adaptive resolution. `?seed=
   - **Cover**: low walls, barriers, crates, wrecks, craters and trenches. Roads are quicker; water is crossed at fords and
     causeways only.
   - **Houses you can go into** (so far in House to House and Long Street): rooms, doors, windows and roofs. Click a house and
-    soldiers line up at the door, throw in a flashbang if somebody is inside, clear it and take the windows. From a roof,
-    rockets hit vehicles where the armor is thinnest.
+    soldiers line up at the door, throw in a flashbang if they've heard or seen somebody inside, and go through it room by
+    room; then they take the windows. From a roof, rockets hit vehicles where the armor is thinnest. Homes, a school, a
+    guest house, a doctor's, flats and more, each with its own rooms, furniture and back door.
+  - **Listening**: near houses, soldiers who stand still hear steps and doors behind the walls. A pale blue ring shows about
+    where. Running carries furthest; people who keep low are hardly heard.
+  - **Grenades and flashbangs**: thrown in an arc, through doors and windows, over walls and onto roofs. They bounce, people
+    who see one run for it, and they don't care whose side you're on.
   - Commanders use all of it: they post people on roofs, come up through dead ground and grass, and drive by road.
 - **Small maps** (skirmish), all mirrored so both sides start alike, with a new layout every game: **Oasis Basin**
   (balanced), **Dune Sea** (open dunes, scarce timber), **Rocky Pass** (two ridges, three passes), **Oil Fields**
@@ -353,7 +358,8 @@ Take direct control:
 | Take control | **F** on a soldier, drone, gun tower or searchlight: WASD + mouse, LMB fire (drone: dive), RMB aim/scope, R reload, G plant charge, V flare at the crosshair, N night vision, T slow motion, Esc/Tab exits | **Take control**, then left thumb moves, right thumb aims; **Fire**, **Aim**, **Reload**, **Charge** and **NVG** buttons |
 | Lead your squad on foot | **1** attack that, **2** hold there, **3** on me, **E** switch soldier, **Enter** take over the team that called last | **Attack**, **Hold**, **On me**, **Swap**; **Take over** on a radio message |
 | Flare | **V** or **Flare** with soldiers selected, then click (Esc cancels) | **Flare**, then tap |
-| Advanced orders | **X** attack-move (fight anything on the way), **C** patrol (back and forth, fighting), **Z** hold fire (stay hidden until you order an attack), **J** run the rest of the way, **K** hold position (fight from where they stand) | **Advance**, **Patrol**, **Hold fire**, **Run**, **Stay put** in the selection bar |
+| Advanced orders | **X** attack-move (fight anything on the way), **C** patrol (back and forth, fighting), **Z** hold fire (stay hidden until you order an attack), **J** run the rest of the way, **K** hold position (fight from where they stand), **L** keep low (slower, hard to hear) | **Advance**, **Patrol**, **Hold fire**, **Run**, **Stay put**, **Keep low** in the selection bar |
+| Grenade, flashbang | **G** or **T**, then click where it should land; on foot hold **Z** or **X** to see where it goes, let go to throw | **Grenade**, **Flashbang** in the selection bar; on foot hold **Gren.** or **Flash** |
 | Rally points | Select a Barracks, Motor Pool or Contracts Office, then right-click the ground (or **Y**) | Tap the building, **Set rally point**, tap the ground |
 | Map and alerts | The map (top right): click or drag to look. An alarm and a ping when you're attacked; **Tab** jumps there (again for older ones) | Tap the map; tap the warning beside it to jump to the attack |
 | Other | Ctrl+1–9 saves a group, 1–9 recalls it, Space centers, H returns to base, P pauses | **1–4** group buttons under the map (tap to recall, hold to save), **Base**, **All** |

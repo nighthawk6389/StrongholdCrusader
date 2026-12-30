@@ -785,6 +785,25 @@ docs/
     always; any sound ambush wins on Easy and Normal, with 2 to 19 lost; on Hard about half with the rockets on the tank,
     none with them in the wrong place. Both stand alone for now, outside the campaign. The names of the houses are on the
     briefing map and over the houses. Enter presses the button on the card (after calls for help, unless it can't wait).
+32. **Special forces that behave like it, bigger houses, grenades.** Asked for: homes that feel real, an enemy that hides,
+    ambushes and moves quietly, and no more "send everyone to clear a house and move on".
+    *Houses*: ten plans (`missions/townHouses.ts`) of 11 to 19 tiles a side with 4 to 11 rooms, furniture, courtyards, two
+    or more ways out; both towns laid out anew. *Hearing* (`ears.ts`, only on maps with houses): steps at 3/7/11.5 tiles
+    (low, walking, running), half that for a listener on the move, less through a wall. *Search* (`search.ts`): up to four
+    people line up at every door, listen, go in a corner each and look into what they haven't seen; about half a minute
+    to a minute a house, and it only finds what somebody lays eyes on. *Grenades* (`grenades.ts`): real arcs and bounces,
+    2.5 s, kill within about 2 tiles and hurt within 3.6, walls stop them; whoever sees one runs. On foot the path is drawn
+    while the key is held. *The enemy* (`missions/shadows.ts`, `quarter.ts`): pairs know only what they've seen or heard.
+    They lie in wait where the player is likely to come next, inside or outside, never at a window; follow teams and hit
+    them from behind; open up on the same man together, throw a grenade where people bunch up and one behind them when they
+    leave; are somewhere else a few seconds later; and work east out of sight. One pair has a marksman. If you wait outside
+    the town, they wait for the dark and then rush from every side at once.
+    By script (8 battles each, Easy/Normal/Hard): each team going house by house wins 7/3/2, holding a line outside 8/5/4,
+    a careful player who listens and covers 7/4/4, most wins on Normal with 2 to 8 of 10 soldiers lost. *Long Street*: a
+    sound ambush with grenades wins 8/8/5; rockets in the wrong place 8/4/2; doing nothing never.
+    *Operators* have bodies of their own (`render/detail/operatorModel.ts`): slim plate carriers, headsets, raised night
+    vision that comes down at dusk, short suppressed carbines, three looks a side by soldier; green and tan for ours,
+    charcoal and deep red for theirs. Fewer triangles than before.
 
 ---
 

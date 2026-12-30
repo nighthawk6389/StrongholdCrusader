@@ -326,7 +326,7 @@ export const quarter: MissionScript = {
   info: {
     key: 'quarter',
     title: 'House to House',
-    brief: 'Their special forces are hiding in the old quarter and mean to be in the fort by dark. Yours go through the houses one by one, while they try to slip past.',
+    brief: 'Their special forces are somewhere in the old quarter and mean to be in the fort by dark. They set ambushes, throw grenades and never stay in one place. Hunt them down with yours.',
     views: 'Command, on foot, close quarters',
     bonus: ['Stop them all before dark', 'Not one of them reaches the fort', 'Lose no more than two soldiers'],
     seed: 5151,
@@ -334,7 +334,7 @@ export const quarter: MissionScript = {
   stages: [
     {
       title: 'Hunt them down',
-      text: 'They’re moving about in there in pairs, and they’ll be waiting for you where you least want them. Keep your teams close enough to help each other, stop and listen, and never line up at a door with nobody watching the street. Three of them inside the fort are too many.',
+      text: 'They go about in pairs, and they’ll be waiting where you least want them. Keep your teams close to each other, stop and listen, and always have somebody watching the street. Three of them in the fort are too many.',
     },
     {
       title: 'It’s dark: stop them',

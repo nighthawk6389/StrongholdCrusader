@@ -486,8 +486,8 @@ export function briefingMap(sim: Sim, key: MissionKey, difficulty: string, playe
   marks.push({ kind: 'you', x: you.x, z: you.z });
 
   // Everything marked, and some ground around it.
-  const xs = [...marks, ...routes.flatMap((r) => r.points)];
   const { map } = sim;
+  const xs = [...marks, ...routes.flatMap((r) => r.points), ...map.houses.flatMap((h) => [{ x: h.x0, z: h.z0 }, { x: h.x0 + h.w, z: h.z0 + h.h }])];
   let x0 = Math.min(...xs.map((p) => p.x)) - 7;
   let x1 = Math.max(...xs.map((p) => p.x)) + 7;
   let z0 = Math.min(...xs.map((p) => p.z)) - 7;

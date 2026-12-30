@@ -2757,7 +2757,8 @@ kbd {
     font-size: 11.5px;
     padding: 5px 8px;
   }
-  .radio-feed .radio-msg:nth-last-child(n + 4) {
+  /* (Only the latest two: there's a squad panel underneath.) */
+  .radio-feed > .radio-row:nth-last-child(n + 3) {
     display: none;
   }
   .leader-tag {
