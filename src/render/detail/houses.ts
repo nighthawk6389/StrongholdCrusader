@@ -212,7 +212,9 @@ function floors(k: Kit, p: Plan, L: Look): void {
   for (let z = 0; z < p.h; z++) {
     for (let x = 0; x < p.w; x++) {
       if (!OPEN.includes(p.at(x, z)) || p.at(x, z) === ' ') continue;
-      k.box(S.Block, (x + z) % 2 ? 0xb39f7d : 0xa8946f, 1.0, 0.05, 1.0, ox + x, -0.016, oz + z, { r: 0.012, wear: 0.6 });
+      // (Up to the face of the wall.)
+      const [l, r, t, b] = [[-1, 0], [1, 0], [0, -1], [0, 1]].map(([dx, dz]) => (WALLS.includes(p.at(x + dx, z + dz)) ? 0.5 - T / 2 : 0));
+      k.box(S.Block, (x + z) % 2 ? 0xb39f7d : 0xa8946f, 1 + l + r, 0.05, 1 + t + b, ox + x + (r - l) / 2, -0.016, oz + z + (b - t) / 2, { r: 0.012, wear: 0.6 });
       if (!k.lod && k.rnd() < 0.3) k.leaves(ox + x + k.vary(-0.4, 0.4), 0.02, oz + z + k.vary(-0.4, 0.4), 0.05, 0.03, 0.05, 5, 0.04, 0x7a7d4a);
     }
   }

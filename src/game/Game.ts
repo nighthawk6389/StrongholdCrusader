@@ -806,6 +806,7 @@ export class Game implements GameActions {
       control: this.controlInfo(),
       aiming: this.renderer.ots.aiming,
       holdFire: this.selected.size > 0 && [...this.selected].every((id) => u.stance[id] === STANCE_HOLD_FIRE),
+      searching: this.searching(),
       sneaking: this.selected.size > 0 && [...this.selected].every((id) => this.sim.tactics.sneak[id] === 1),
       frags: [...this.selected].reduce((n, id) => n + this.sim.grenades.frag[id], 0),
       flashes: [...this.selected].reduce((n, id) => n + this.sim.grenades.flash[id], 0),
@@ -814,6 +815,20 @@ export class Game implements GameActions {
       groups: [1, 2, 3, 4].map((n) => (this.groups.get(n) ?? []).filter((id) => u.isAlive(id) && u.owner[id] === this.player).length),
       simTime: this.sim.timeSec,
     });
+  }
+
+  /** The house the selected soldiers are going through, and how many of its rooms they've looked at. */
+  private searching(): { name: string; rooms: number; of: number; clear: boolean } | null {
+    const { map, rooms, units: u } = this.sim;
+    if (!map.houses.length) return null;
+    for (const i of this.selected) {
+      const h = map.houses[map.indoors(u.x[i], u.z[i], u.layer[i]) - 1];
+      const known = h && rooms.knows(this.player, h.id);
+      if (!known) continue;
+      const left = new Set(h.floor.filter((_, k) => !known.seen[k]).map((f) => f.room));
+      return { name: h.name, rooms: h.rooms.length - left.size, of: h.rooms.length, clear: known.clear };
+    }
+    return null;
   }
 
   /** Name, rank and record when exactly one soldier is selected. */

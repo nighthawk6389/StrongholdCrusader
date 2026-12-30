@@ -73,9 +73,9 @@ export class Rooms {
     return this.known.some((k) => k.owner === owner && k.house === house && k.clear);
   }
 
-  /** Has anybody of this side ever been in there? */
+  /** Has anybody of this side been in there, since this started? */
   entered(owner: number, house: number): boolean {
-    return this.known.some((k) => k.owner === owner && k.house === house);
+    return this.known.some((k) => k.owner === owner && k.house === house && k.last >= 0);
   }
 
   /** Is this side up against people who shoot on sight? Then nobody holds their fire. */
@@ -90,7 +90,7 @@ export class Rooms {
   /** They've been through this house already, before any of this started. */
   familiar(owner: number, house: number): void {
     const h = this.sim.map.houses[house - 1];
-    if (!this.knows(owner, house)) this.known.push({ owner, house, seen: h.floor.map(() => 1), last: this.sim.tick, clear: true });
+    if (!this.knows(owner, house)) this.known.push({ owner, house, seen: h.floor.map(() => 1), last: -1, clear: true });
   }
 
   /** How much of a house a side has looked at (0..1). */
@@ -132,7 +132,7 @@ export class Rooms {
     let e = this.entries.find((n) => n.owner === owner && n.house === house);
     if (!e) {
       const k = this.known.find((n) => n.owner === owner && n.house === house);
-      if (k && tick - k.last < FRESH) return false;
+      if (k && (tick - k.last < FRESH || (k.clear && k.last < 0))) return false;
       const door = this.ahead(i, house);
       if (!door) return false;
       e = { owner, house, x: door.x, z: door.z, since: tick, go: 0 };

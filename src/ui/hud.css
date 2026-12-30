@@ -3753,3 +3753,11 @@ kbd {
     animation: none;
   }
 }
+
+.found-some {
+  color: #a9d8e8;
+}
+
+.found-clear {
+  color: #9fd08a;
+}

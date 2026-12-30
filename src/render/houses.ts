@@ -73,10 +73,10 @@ export class HouseRenderer {
       if (!map.door[i]) continue;
       const [tx, tz] = [i % w, Math.floor(i / w)];
       // Hung in a wall that runs east to west, or north to south.
-      const across = !map.lid[i - 1] && map.house[i - 1] === map.house[i];
-      const h = map.houses[map.house[i] - 1];
+      const way = map.houses[map.house[i] - 1].ways.find((q) => Math.floor(q.x) === tx && Math.floor(q.z) === tz);
+      const across = way ? way.dz !== 0 : true;
       // Doors to the outside open inwards.
-      const inward = across ? (tz === h.z0 ? 1 : -1) : tx === h.x0 ? 1 : -1;
+      const inward = way ? (way.dx || way.dz) * (way.b < 0 ? -1 : 1) : 1;
       const [x, z] = across ? [tx + 0.14, tz + 0.5] : [tx + 0.5, tz + 0.14];
       const ry = across ? 0 : -Math.PI / 2;
       this.hinges.push({ tile: i, x, z, y: map.heightAt(tx + 0.5, tz + 0.5), ry, swing: across ? -inward : inward, at: map.door[i] === Door.Open ? 1 : 0 });
@@ -98,7 +98,7 @@ export class HouseRenderer {
   /** A green light over the doors of every house your side has been through. */
   private stick(team: number): void {
     const { map, rooms } = this.sim;
-    const clear = map.houses.filter((h) => rooms.cleared(team, h.id));
+    const clear = map.houses.filter((h) => rooms.entered(team, h.id) && rooms.cleared(team, h.id));
     const key = clear.reduce((n, h) => n * 31 + h.id, 0);
     if (key === this.stuck || !this.sticks) return;
     this.stuck = key;

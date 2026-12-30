@@ -288,6 +288,8 @@ export interface HudState {
   frags: number;
   flashes: number;
   sneaking: boolean;
+  /** The house they're in: how many of its rooms somebody has looked at. */
+  searching: { name: string; rooms: number; of: number; clear: boolean } | null;
   /** All selected soldiers are holding fire. */
   holdFire: boolean;
   /** All selected soldiers are holding their position. */
@@ -372,6 +374,7 @@ export const useHud = create<HudState>(() => ({
   frags: 0,
   flashes: 0,
   sneaking: false,
+  searching: null,
   canRun: false,
   running: false,
   groups: [0, 0, 0, 0],

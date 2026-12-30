@@ -839,6 +839,11 @@ function RtsPanel({ game }: { game: GameActions }) {
               )}
             </div>
             {s.soldier && <SoldierCard who={s.soldier} />}
+            {s.searching && (
+              <div className={`small ${s.searching.clear ? 'found-clear' : 'found-some'}`}>
+                {s.searching.name}: {s.searching.clear ? 'every room looked at' : `${s.searching.rooms} of ${s.searching.of} rooms looked at`}
+              </div>
+            )}
             {s.selectionGroups.length > 1 && (
               <div className="sel-chips" title="Tap a type to keep only those; × drops them from the selection">
                 {s.selectionGroups.map((g) => (

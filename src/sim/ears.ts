@@ -10,7 +10,8 @@ const DOOR = [4, 10];
 /** On the move yourself you hear this much less, and through a wall. */
 const MOVING = 0.5;
 const WALLED = 0.62;
-const RUNNING = 2.2;
+/** This much faster than they usually go is running. */
+const RUNNING = 1.12;
 /** A guess is this far out for every tile it's away. */
 const OFF = 0.13;
 /** Not the same one again before this many ticks, and forgotten after so many. */
@@ -100,7 +101,7 @@ export class Ears {
       if (t.fly || t.vehicle || !t.armed) continue;
       const speed = Math.hypot(u.x[j] - u.px[j], u.z[j] - u.pz[j]) / TICK_SEC;
       if (speed < 0.4) continue;
-      const reach = STEPS[u.posture[j] !== Posture.Stand ? 0 : speed > RUNNING ? 2 : 1];
+      const reach = STEPS[u.posture[j] !== Posture.Stand ? 0 : speed > RUNNING * t.speed ? 2 : 1];
       for (const owner of [1, 2]) {
         if (owner === u.owner[j] || sim.vision.isSeen(owner, j)) continue;
         const d = this.hears(owner, u.x[j], u.z[j], reach);
