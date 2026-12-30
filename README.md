@@ -69,8 +69,8 @@ world (high quality only). `?scale=1` turns off the adaptive resolution. `?seed=
     get away before the search party finds you. The first mission on the same kind of ground as the big maps: a village,
     a river bed, crops, a bluff.
   - **Turncoat Guns**: free eight prisoners inside a fort, turn its gun towers round and hold it until morning.
-  - **Eye of the Storm**: cross open desert by day while the sand blows, crawl in through a drain, blind the cameras, put
-    a slow charge on the radar and be gone before it blows.
+  - **Eye of the Storm**: cross open desert by day while the sand blows, crawl in through a drain, time the guard who
+    walks the lane inside, blind the cameras, put a slow charge on the radar and be gone before it blows.
   - **Dead Man's Road**: a convoy that stops for nobody, and two passes. Bring the rock down on one, mine the other, and
     shoot the trucks to a standstill before they're past you.
 - **Skirmish:** a 1v1 against an AI commander of your choice, on a map of your choice. Every commander runs a

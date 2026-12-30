@@ -751,10 +751,15 @@ docs/
     Backspace): from the checkpoint, from the beginning, or in the campaign back to the squad. *Eye of the Storm*: a
     scripted player who followed the old briefing lost every time on every difficulty, so the mission was rebuilt around
     one plan that works: over to a drain in the wind, up a lane behind the houses, breaker, charge, back out through the
-    drain before it blows, away in the storm. Following it wins about 23 of 24 tries on Easy and Normal and 14 of 24 on
-    Hard. `sim.devices.slow` gives a structure a slow fuse: a charge on it burns instead of going off at once, and always
+    drain before it blows, away in the storm. (That first version was far too easy inside; see 29.) `sim.devices.slow` gives a structure a slow fuse: a charge on it burns instead of going off at once, and always
     finishes it. In such a mission a charge can't be wasted on a wall or a shed. Followers no longer rope over a wall
     you only walk along (`follow()` in `sim.ts`). Saves of this mission from before start over (`REWRITTEN`).
+29. **Somebody to avoid.** *Eye of the Storm*: one man walks the lane inside on a steady round (`habits.steady`), stops at
+    the far end, comes to look at the breaker (always from there, so there's time to leave), and is looked for if he
+    goes missing. Sheds with room behind them to wait, a gap the yard can look through, an alley beside the radar. The
+    other two operators wait at the hatch by themselves. Measured by script: somebody who goes when he has just turned
+    the corner wins about 9 of 10 on Easy, 3 of 4 on Normal, 2 of 5 on Hard; somebody who walks from marker to marker
+    never does.
 
 ---
 

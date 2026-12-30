@@ -279,6 +279,19 @@ export class Awareness {
     return best;
   }
 
+  /** The nearest of `owner` who is just standing at a post goes to see about something at (x, z). Returns who, or -1. */
+  sendSomebody(owner: number, x: number, z: number, r: number): number {
+    const u = this.sim.units;
+    let best = -1;
+    let bestD = r;
+    for (const [j, p] of this.posts) {
+      const d = Math.hypot(u.x[j] - x, u.z[j] - z);
+      if (u.alive[j] && u.owner[j] === owner && d < bestD && !p.beat && !p.strict && this.canCheck(j)) [best, bestD] = [j, d];
+    }
+    if (best >= 0) this.check(best, x, z);
+    return best;
+  }
+
   /** A stone thrown to draw somebody off. They fall for that a couple of times. */
   lure(owner: number, x: number, z: number, r: number): void {
     const j = this.noise(owner, x, z, r);

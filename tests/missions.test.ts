@@ -6,6 +6,7 @@ import { loadSim, saveSim } from '../src/sim/save';
 import { createScenario, type GameMode, type MatchOptions } from '../src/sim/scenario';
 import type { Sim, SimEvent } from '../src/sim/sim';
 import { Res, type Structure } from '../src/sim/structures';
+import { Order } from '../src/sim/units';
 import { UNIT_TYPES, UnitKind } from '../src/sim/unitTypes';
 
 const PLAYER = 1;
@@ -400,7 +401,7 @@ describe('missions', () => {
       expect(m.alarm).toBe(false);
       expect(m.bonus[0]).toBe('open');
       for (const i of [a, b, c]) u.hp[i] = 1e6;
-      for (let k = 0; k < 30 && m.stage === 3; k++) run(1);
+      for (let k = 0; k < 60 && m.stage === 3; k++) run(1);
       expect(m.stage).toBe(4);
       expect(sim.structureById(radar.id)).toBeUndefined();
       expect(m.bonus[0]).toBe('won');
@@ -414,6 +415,50 @@ describe('missions', () => {
       run(0.5);
       expect(sim.result?.result).toBe('victory');
       expect(m.stars & 4).toBe(4);
+    });
+
+    it('one guard walks the lane inside, comes to look at the breaker from the far end, and is missed when he is gone', () => {
+      const { sim, m, run, a, b, c, only } = inside();
+      const u = sim.units;
+      const w = m.vars.walker;
+      // Your two wait at the hatch while you go on.
+      run(1);
+      expect([u.order[b], u.order[c]]).toEqual([Order.Idle, Order.Idle]);
+      // His round takes him down the lane and round the corner past the radar, and he takes no breaks.
+      let [south, east, turns, out] = [0, 0, 0, true];
+      for (let k = 0; k < 120; k++) {
+        run(0.5);
+        south = Math.max(south, u.z[w]);
+        east = Math.max(east, u.x[w]);
+        if (out !== u.goalX[w] > 88) turns++;
+        out = u.goalX[w] > 88;
+      }
+      expect([south > 57, east > 90, turns >= 4, m.alarm]).toEqual([true, true, true, false]);
+      // The cameras go out: he comes, but not before he has been to the far end.
+      const breaker = only('breaker');
+      sim.devices.blackout.set(ENEMY, sim.tick + 200);
+      run(0.2);
+      expect(m.stage).toBe(2);
+      for (const i of [a, b, c]) [u.x[i], u.z[i]] = [20 + i, 110];
+      let far = false;
+      let came = false;
+      for (let k = 0; k < 160 && !came; k++) {
+        run(0.5);
+        far ||= u.x[w] > 90;
+        came = Math.hypot(u.x[w] - breaker.tx - 1.5, u.z[w] - breaker.tz - 0.5) < 1.6;
+        if (came) expect(far).toBe(true);
+      }
+      expect(came).toBe(true);
+      run(20);
+      expect(u.order[w]).toBe(Order.Patrol);
+      // Without him: somebody else comes up the lane to look for him.
+      m.vanish(sim, w);
+      let looked = false;
+      for (let k = 0; k < 120 && !looked; k++) {
+        run(0.5);
+        looked = m.group('garrison').some((i) => u.layer[i] === 0 && u.x[i] < 84.5 && u.x[i] > 80 && Math.abs(u.z[i] - 56.5) < 2);
+      }
+      expect(looked).toBe(true);
     });
 
     it('nobody switches the cameras on again behind your back', () => {
@@ -434,7 +479,7 @@ describe('missions', () => {
       const [mortar, radar] = [only('mortar'), only('radar')];
       // Between the house and the mortar, closer to the house.
       const u = sim.units;
-      const house = sim.structures.find((s) => s.kind === 'house' && s.tz === mortar.tz)!;
+      const house = sim.structures.find((s) => s.kind === 'house' && s.tx < mortar.tx && s.tx > mortar.tx - 5 && Math.abs(s.tz - mortar.tz) < 2)!;
       const gap = mortar.tx - (house.tx + house.w);
       expect(gap).toBeLessThan(2.5);
       // Up against the wall behind it: keep it.
@@ -456,7 +501,7 @@ describe('missions', () => {
       run(0.1);
       expect(sim.devices.fuses.get(mortar.id)).toBe(sim.devices.fuses.get(radar.id));
       for (const i of m.group('team')) [u.x[i], u.z[i], u.order[i]] = [20 + i, 110, 0];
-      run(30);
+      run(62);
       expect([sim.structureById(mortar.id), sim.structureById(radar.id)]).toEqual([undefined, undefined]);
       expect(m.bonus.slice(0, 2)).toEqual(['won', 'won']);
     });

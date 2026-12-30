@@ -199,19 +199,22 @@ export const BRIEFINGS: Record<MissionKey, BriefingText> = {
   },
   storm: {
     situation:
-      'A radar station in the open desert sees everything that moves on the road, so the food trucks can’t go anywhere while it’s running. Their lookout can see for miles, except when the wind blows sand in his face. So you cross in the wind, crawl in through an old drain, put a charge on the radar, and walk home in the storm.',
+      'A radar station in the open desert sees everything that moves on the road, so the food trucks can’t go anywhere while it’s running. Their lookout can see for miles, except when the wind blows sand in his face. So you cross in the wind, crawl in through an old drain, get past the guard who walks the lane inside, put a charge on the radar, and walk home in the storm.',
     have: ['Three operators with a charge each', 'The wind: it blows for about twenty seconds, then the air is clear for about as long. The mission card counts it down'],
     watch: [
       'A lookout in the tower in front of the station. He sees you a long way off in clear air, and only a few steps away in the wind',
-      'Four cameras: two on the west wall, one on the south wall, and one in the lane where the drain comes out',
-      'Guards in the yard and pairs walking round the outside. Three alarm boxes, and whoever finds you runs for one',
+      'One guard walks the lane where the drain comes out: down to the gap, back up, round the corner, past the radar, and a short stop at the far end. Then the same again, all day',
+      'Four cameras: two on the west wall, one on the south wall, and one at the top of the lane',
+      'Guards in the yard, who can look into the lane through one gap halfway up. Pairs walking round the outside. Three alarm boxes, and whoever finds you runs for one',
     ],
     tips: [
       'Wait for the wind, then run for the drain. If you don’t make it in one go, lie down behind the rock halfway',
-      'The drain comes out in a lane behind their buildings. Crouch, and they won’t look in there. Throw the breaker first: that switches off the cameras for good',
-      'Walk up the lane and put your charge on the near side of the radar. Then go straight back through the drain and lie down behind the rock before it blows',
+      'Go alone inside: the other two wait at the hatch. Stay crouched, and only move when the guard has just gone round the corner at the top. You have about fifteen seconds. If you’re late, get in behind the nearest shed and wait for the next round',
+      'First round: up to the breaker, throw it, and back behind the shed by the hatch. He’ll come to see why the cameras are off. Let him look and leave',
+      'Next round: up the lane and in behind the last shed. The round after that: follow him round the corner and into the alley beside the radar, right to the end. Plant the charge there',
+      'He walks past the end of the alley twice. When he has gone past to the right, go back the way you came, through the drain, and lie down behind the rock before it blows',
       'After the bang the real storm comes. Give it a few seconds, then go north in a wide curve, well away from the lookout',
-      'For the mortar: it’s round the corner at the other end of the lane. Take a second operator there first. Both charges go off together',
+      'For the mortar: it’s round the corner at the bottom of the lane. Do it with a second operator, before the radar. Both charges go off together',
     ],
     quiet: true,
   },

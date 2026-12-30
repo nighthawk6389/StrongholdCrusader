@@ -199,6 +199,11 @@ export class Habits {
     }
   }
 
+  /** This one takes no breaks: there's a rhythm to their rounds, and somebody may be counting on it. */
+  steady(i: number): void {
+    this.next[i] = 0x7fffffff;
+  }
+
   /** Time for something? `p`: the post they stand at (null = on their rounds). */
   private consider(i: number, p: Post | null): void {
     const { sim } = this;
