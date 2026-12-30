@@ -5,7 +5,7 @@ import { MARKS, ROUTE_NAMES, type Mark, type MarkKind, type Route } from '../gam
 /** Pixels per tile the ground is drawn at. */
 const PX = 7;
 /** Which marks sit on top when they crowd each other (last wins). */
-const ORDER: MarkKind[] = ['fuel', 'camera', 'lookout', 'gun', 'tunnel', 'breaker', 'rock', 'alarm', 'force', 'perch', 'hide', 'weak', 'phone', 'maybe', 'away', 'goal', 'you'];
+const ORDER: MarkKind[] = ['fuel', 'camera', 'lookout', 'gun', 'tunnel', 'breaker', 'rock', 'charge', 'alarm', 'force', 'perch', 'hide', 'weak', 'phone', 'maybe', 'away', 'goal', 'you'];
 
 /** The ground, what stands on it, and everything known about it. */
 export function BriefingMap({ game }: { game: GameActions }) {
@@ -44,6 +44,11 @@ export function BriefingMap({ game }: { game: GameActions }) {
               markerEnd="url(#brief-arrow)"
               markerStart={o.kind === 'rounds' ? 'url(#brief-arrow)' : undefined}
             />
+          ))}
+          {map.houses.map((h) => (
+            <text key={h.name} x={h.x} y={h.z + 1.2} className="brief-house" textAnchor="middle" fontSize={r * 1.05} strokeWidth={r * 0.25}>
+              {h.name}
+            </text>
           ))}
           {marks.map((m, i) => (
             <MarkSign key={i} mark={m} r={r} />

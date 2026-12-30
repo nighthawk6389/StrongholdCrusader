@@ -40,7 +40,7 @@ export function MissionCard({ game }: { game: GameActions }) {
   const view = useHud((s) => s.view);
   const over = useHud((s) => !!s.result);
   // (Enter answers a call for help first.)
-  const enter = useHud((s) => !s.isTouch && !openCalls(s.radio, s.control?.team ?? -1).length);
+  const enter = useHud((s) => !s.isTouch && (s.mission?.urgent || !openCalls(s.radio, s.control?.team ?? -1).length));
   const busy = useHud((s) => !!s.building || s.buildOpen || !!s.placing);
   const [hidden, setHidden] = useState(false);
   // Short screens: the instructions fold away once read; tap the title to see them again.
@@ -69,7 +69,7 @@ export function MissionCard({ game }: { game: GameActions }) {
     </span>
   );
   // Somebody is where they should be: that's worth more than the way there.
-  const spot = m.spots.find((s) => s.done) ?? m.spots.find((s) => s.inside.length > 0 && s.need > 1);
+  const spot = m.spots.find((s) => s.done && s.need > 0) ?? m.spots.find((s) => s.inside.length > 0 && s.need > 1);
   const here = spot && (
     <span className={`mission-way ${spot.done ? 'done' : ''}`}>
       {spot.done && <Icon name="check" size={14} />}

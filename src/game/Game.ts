@@ -1225,10 +1225,11 @@ export class Game implements GameActions {
     ctx.drawImage(this.miniTerrain, view.x, view.z, view.w, view.h, 0, 0, ctx.canvas.width, ctx.canvas.height);
   }
 
-  /** The Enter key: whoever is calling for help comes first, then the button on the mission's card. */
+  /** The Enter key: whoever is calling for help comes first, then the button on the mission's card (or the other way round, if that can't wait). */
   enter(): void {
     const { mission } = useHud.getState();
-    if ((mission?.action || mission?.skippable) && !openCalls(this.radio.entries, this.controlled >= 0 ? this.controlledTeam : -1).length) this.missionReady();
+    const button = mission && (mission.action || mission.skippable);
+    if (button && (mission.urgent || !openCalls(this.radio.entries, this.controlled >= 0 ? this.controlledTeam : -1).length)) this.missionReady();
     else this.answerCall();
   }
 

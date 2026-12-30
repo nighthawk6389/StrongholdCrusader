@@ -1238,6 +1238,7 @@ function RadioFeed({ game }: { game: GameActions }) {
   const view = useHud((s) => s.view);
   const isTouch = useHud((s) => s.isTouch);
   const own = useHud((s) => s.control?.team ?? -1);
+  const button = useHud((s) => !!s.mission?.urgent && !!s.mission.action);
   if (radio.length === 0) return null;
   const calls = openCalls(radio, own);
   const latest = calls.at(-1)?.id;
@@ -1257,7 +1258,7 @@ function RadioFeed({ game }: { game: GameActions }) {
           </button>
           {calls.includes(m) && !(view === 'control' && !isTouch && m.id !== latest) && (
             <button type="button" className="radio-take" onClick={() => game.answerCall(m.id)} title="Step in as the leader of this fireteam (Enter: the latest call)">
-              Take over{!isTouch && m.id === latest && <kbd>Enter</kbd>}
+              Take over{!isTouch && !button && m.id === latest && <kbd>Enter</kbd>}
             </button>
           )}
         </div>

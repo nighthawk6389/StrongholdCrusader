@@ -370,7 +370,7 @@ export const market: MissionScript = {
     for (const i of m.group('ops')) sim.rooms.flash[i] = 2;
     // They're driving through, not standing guard.
     sim.awareness.minds.delete(ENEMY);
-    m.places = ['Hotel', 'Bakery', 'Tea house', 'Smithy'].flatMap((n) => sim.map.houses.filter((h) => h.name === n).map(mid));
+    m.places = ['Hotel', 'Bakery', 'Tea house', 'Cobbler'].flatMap((n) => sim.map.houses.filter((h) => h.name === n).map(mid));
     sim.holdClock = phaseStartSec('day') + 16;
   },
 
@@ -388,6 +388,8 @@ export const market: MissionScript = {
     const spot = m.spots[0];
     return spot && spot.inside.length >= ENOUGH && spot.inside.length < yours(sim).length ? `Leave now, with ${spot.inside.length} of ${yours(sim).length}` : null;
   },
+
+  urgent: (m) => m.stage < 3,
 
   act(m, sim) {
     if (m.stage === 0) m.ready = true;

@@ -69,6 +69,8 @@ describe('Long Street', () => {
     expect(mine().filter((i) => !inside(i))).toEqual([]);
     press();
     expect(m.stage).toBe(1);
+    // (Enter springs it, even while somebody is on the radio.)
+    expect(m.status(sim)).toMatchObject({ action: 'Spring the ambush', urgent: true });
     until(60, () => (onCharge(0) && onCharge(1)) || m.stage !== 1);
     expect(m.stage).toBe(1);
     expect(mine()).toHaveLength(20);

@@ -50,6 +50,8 @@ export interface MissionStatus {
   skippable: boolean;
   /** Something to be done once, whenever you like: what the button says. */
   action: string | null;
+  /** The button comes before a call for help. */
+  urgent: boolean;
   /** There is a base to run, or only traps to lay (null: it's troops only). */
   builds: 'base' | 'traps' | null;
   /** 0..1: how close somebody is to making you out, and what they know already (null = not sneaking). */
@@ -200,6 +202,7 @@ export class Mission implements Controller {
       builds: this.script.builds === 'traps' && k > 0 ? null : (this.script.builds ?? null),
       skippable: this.timer !== null && this.timer > 1 && !this.ready && !!this.script.builds && !this.script.act && k === 0,
       action: this.stage >= 0 ? (this.script.action?.(this, sim) ?? null) : null,
+      urgent: this.stage >= 0 && !!this.script.urgent?.(this),
       exposure: sneaking ? (this.alarm ? 1 : Math.min(1, this.exposure)) : null,
       mood: this.alarm ? 'alarm' : this.mood,
       note: this.note ?? this.shiftNote(sim),

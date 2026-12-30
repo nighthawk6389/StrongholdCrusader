@@ -1,3 +1,4 @@
+import type { House } from '../sim/map';
 import type { Sim } from '../sim/sim';
 import { STRUCTURE_DEFS, type Structure, type StructureKind } from '../sim/structures';
 import { UNIT_TYPES, UnitKind } from '../sim/unitTypes';
@@ -26,6 +27,8 @@ interface Tag {
   z: number;
   /** How far along somebody working on it is, or -1. */
   k: number;
+  /** Only the name of a house. */
+  house?: boolean;
 }
 
 /** Names over the things your soldiers could do something with, and how far along whoever is at it is. */
@@ -50,6 +53,7 @@ export class DeviceTags {
       if (!shown) return;
       this.seen.push({ id: t.id, x: this.at.x, y: this.at.y });
       if (el.textContent !== t.text) el.textContent = t.text;
+      el.classList.toggle('house', !!t.house);
       el.style.transform = `translate(${this.at.x.toFixed(1)}px, ${this.at.y.toFixed(1)}px) translate(-50%, -100%)`;
       const done = t.k < 0 ? '0%' : `${Math.round(t.k * 100)}%`;
       if (el.dataset.k !== done) el.style.setProperty('--k', (el.dataset.k = done));
@@ -89,7 +93,13 @@ export class DeviceTags {
       if (!job && ((FITTINGS.has(s.kind) && !mine && !(sneaky && d < (SNEAK[s.kind] ?? 14)) && d > 4) || !usable(s))) continue;
       add(s.id, job ? job.doing : ((mine && OWN[s.kind]) || (NAMES[s.kind] ?? STRUCTURE_DEFS[s.kind].name)), x, z, s.kind === 'guntower' ? 3.4 : s.kind === 'gate' ? 2.7 : s.kind === 'radar' ? 2.6 : 1.6, job ? job.k : -1);
     }
-    if (!onFoot) return;
+    // Houses go by their names, on the map and over the radio.
+    const roof = (h: House): number => map.heightAt(h.x0 + h.w / 2, h.z0 + h.h / 2);
+    if (!onFoot) {
+      const by = map.houses.map((h) => ({ h, d: near(h.x0 + h.w / 2, h.z0 + h.h / 2) })).filter((o) => o.d < 34).sort((a, b) => a.d - b.d);
+      for (const { h } of by) if (this.tags.length < MAX_TAGS) this.tags.push({ id: -1, text: h.name, x: h.x0 + h.w / 2, y: roof(h) + 2, z: h.z0 + h.h / 2, k: -1, house: true });
+      return;
+    }
     for (let j = 0; j < u.count; j++) {
       if (u.alive[j] && u.kind[j] === UnitKind.Truck && u.owner[j] !== u.owner[who[0]] && near(u.x[j], u.z[j]) < NEAR) add(-1, UNIT_TYPES[UnitKind.Truck].name, u.x[j], u.z[j], 1.9, -1);
     }

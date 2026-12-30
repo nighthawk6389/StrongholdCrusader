@@ -324,7 +324,7 @@ export const BRIEFINGS: Record<MissionKey, BriefingText> = {
 
 // ------------------------------------------------------------------ the map
 
-export type MarkKind = 'you' | 'goal' | 'away' | 'alarm' | 'breaker' | 'tunnel' | 'camera' | 'gun' | 'fuel' | 'rock' | 'phone' | 'maybe' | 'force' | 'perch' | 'weak' | 'hide' | 'lookout';
+export type MarkKind = 'you' | 'goal' | 'away' | 'alarm' | 'breaker' | 'tunnel' | 'camera' | 'gun' | 'fuel' | 'rock' | 'charge' | 'phone' | 'maybe' | 'force' | 'perch' | 'weak' | 'hide' | 'lookout';
 
 export interface Mark {
   kind: MarkKind;
@@ -343,6 +343,8 @@ export interface BriefingMap {
   routes: Route[];
   /** Buildings and walls: tile rectangles. */
   blocks: { x: number; z: number; w: number; h: number; mine: boolean | null }[];
+  /** Houses you can go into, by name. */
+  houses: { x: number; z: number; name: string }[];
   /** The part of the map worth showing, in tiles. */
   view: { x: number; z: number; w: number; h: number };
   /** Something isn't on it on purpose. */
@@ -360,6 +362,7 @@ export const MARKS: Record<MarkKind, { letter: string; name: string }> = {
   gun: { letter: 'G', name: 'Heavy gun' },
   fuel: { letter: 'F', name: 'Fuel drums' },
   rock: { letter: 'R', name: 'Rigged rock' },
+  charge: { letter: 'X', name: 'Charge under the road' },
   phone: { letter: 'L', name: 'Telephone line' },
   maybe: { letter: '?', name: 'Could be here' },
   force: { letter: '▲', name: 'More of yours, later' },
@@ -404,8 +407,8 @@ const EXTRA: Record<MissionKey, { marks?: (Mark & { until?: number })[]; routes?
   longshot: { marks: [{ kind: 'away', x: 15, z: 108 }] },
   quarter: { marks: WAYS_IN.map((w) => ({ kind: 'weak' as const, x: w.x, z: w.z })), routes: WAYS_IN.map((w) => ({ kind: 'attack' as const, points: [...w.by, { x: w.x, z: w.z }] })) },
   market: {
-    marks: [{ kind: 'rock', ...CHARGES[0], until: 2 }, { kind: 'rock', ...CHARGES[1], until: 2 }, { kind: 'away', ...PICKUP }],
-    routes: [{ kind: 'road', points: [{ x: 6, z: 54 }, { x: 107, z: 54 }] }, { kind: 'way', points: [{ x: 48, z: 66 }, { x: 47.5, z: 80 }, { ...PICKUP }] }],
+    marks: [{ kind: 'charge', ...CHARGES[0], until: 2 }, { kind: 'charge', ...CHARGES[1], until: 2 }, { kind: 'away', ...PICKUP }],
+    routes: [{ kind: 'road', points: [{ x: 13, z: 54 }, { x: 90, z: 54 }] }, { kind: 'way', points: [{ x: 48, z: 66 }, { x: 47.5, z: 80 }, { ...PICKUP }] }],
   },
   turncoat: {
     routes: [
@@ -499,6 +502,7 @@ export function briefingMap(sim: Sim, key: MissionKey, difficulty: string, playe
     marks,
     routes,
     blocks,
+    houses: map.houses.map((h) => ({ x: h.x0 + h.w / 2, z: h.z0 + h.h, name: h.name })),
     view: { x: x0, z: z0, w: x1 - x0, h: z1 - z0 },
     note: guessing ? 'Captain Vale is in one of the three camps. The drone will show you which.' : !rounds && (BRIEFINGS[key].quiet || key === 'founding') ? 'On Hard, the map doesn’t show where their patrols walk.' : null,
   };

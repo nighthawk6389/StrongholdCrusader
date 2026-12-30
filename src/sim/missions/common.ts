@@ -84,6 +84,8 @@ export interface MissionScript {
   /** Something you can do once, from the card: what it says on the button (null: not now), and doing it. */
   action?(m: Mission, sim: Sim): string | null;
   act?(m: Mission, sim: Sim): void;
+  /** The button can't wait: on the keyboard it comes before a call for help. */
+  urgent?(m: Mission): boolean;
 }
 
 /** Lays things out for one side. */

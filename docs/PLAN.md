@@ -771,6 +771,20 @@ docs/
     always gets in unseen, a careless one about 1 in 4; somebody who shoots from the wall after the lights are out gets
     five to seven and loses both operators (used to end the mission in seconds); the assault by one plain order loses
     about 10 of 29.
+31. **Houses you can go into, and two missions in them.** `Land.hall` builds a house from a small plan (rooms, doors,
+    windows, steps); floor and roof are the two layers people walk on already. `src/sim/rooms.ts` has the rules: lining
+    up at a door, flashbangs (everybody near is dazed, those who threw it hardly), which rooms have been looked at, and
+    where people stand afterwards: windows with a view of the street or the roof's edge, taken over when somebody falls.
+    Told to attack from in there, they look for a window or an edge they can hit the target from (`vantage`) before they
+    leave; without that, a player who told the rockets to go for the tank lost every time. Nothing on wheels drives into
+    a house. *House to House* (`quarter`): their operators, in pairs, slip from house to house towards the fort; five
+    minutes, then they all run for it. By script: doing nothing or standing in a line loses on Normal and Hard; going
+    where they were seen wins 6 of 6 on Easy and Normal, 5 of 6 on Hard. *Long Street* (`market`): twenty people hidden
+    in the houses, a column with a tank in it, two charges to shut the street, then out on foot with the district after
+    you. The tank clears the wreckage if it's left alone (34/27/27 s). By script (8 battles each): doing nothing loses
+    always; any sound ambush wins on Easy and Normal, with 2 to 19 lost; on Hard about half with the rockets on the tank,
+    none with them in the wrong place. Both stand alone for now, outside the campaign. The names of the houses are on the
+    briefing map and over the houses. Enter presses the button on the card (after calls for help, unless it can't wait).
 
 ---
 
