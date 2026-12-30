@@ -88,6 +88,27 @@ export interface Prop {
   join?: number;
 }
 
+/** A house you can go into. Its walls, windows and doorways are tiles of their own. */
+export interface House {
+  /** What `GameMap.house` says on its tiles (from 1 up). */
+  id: number;
+  name: string;
+  x0: number;
+  z0: number;
+  w: number;
+  h: number;
+  /** Its rooms, by a clear place in the middle of each. */
+  rooms: { x: number; z: number; w: number; h: number }[];
+  /** Doorways in the outside walls, and which way is out. */
+  doors: { x: number; z: number; dx: number; dz: number }[];
+  /** Windows: the floor just inside them, and which way they look. */
+  windows: { x: number; z: number; dx: number; dz: number }[];
+  /** Where the steps to the roof begin. */
+  steps: { x: number; z: number } | null;
+}
+
+export const Door = { None: 0, Shut: 1, Open: 2 } as const;
+
 /** Heights in `GameMap.top` are kept in steps of this. */
 export const TOP_STEP = 0.05;
 
@@ -138,6 +159,16 @@ export class GameMap {
   /** 1 where roads are asphalt, 0 where they're dirt tracks. */
   paved = 0;
   readonly props: Prop[] = [];
+  /** Houses with rooms in them, and which one a tile belongs to (0 = none). */
+  readonly houses: House[] = [];
+  readonly house: Uint8Array;
+  /** What's overhead (a roof, a lintel): from how far up, and to how far up, in steps of TOP_STEP (0 = the open sky). */
+  readonly lid: Uint8Array;
+  readonly cap: Uint8Array;
+  /** Doors (see `Door`). You can always walk through one, but until somebody has, nobody sees past it. */
+  readonly door: Uint8Array;
+  /** Goes up whenever a door opens. */
+  opened = 0;
   /** Good places to look and shoot from (roofs, hilltops). */
   readonly lookouts: { x: number; z: number; layer: number }[] = [];
   /** Incremented whenever passability changes (flow-field caches key off this). */
@@ -163,6 +194,42 @@ export class GameMap {
     this.structOwner = new Uint8Array(n);
     this.top = new Uint8Array(n);
     this.brush = new Uint8Array(n);
+    this.house = new Uint8Array(n);
+    this.lid = new Uint8Array(n);
+    this.cap = new Uint8Array(n);
+    this.door = new Uint8Array(n);
+  }
+
+  /** The house whose rooms (x, z) is in, for somebody on this layer (0 = out of doors, or on a roof). */
+  indoors(x: number, z: number, layer = 0): number {
+    if (layer === 1 || !this.houses.length) return 0;
+    const i = Math.floor(z) * this.width + Math.floor(x);
+    return this.lid[i] ? this.house[i] : 0;
+  }
+
+  /** Is this tile the way through a doorway? */
+  doorway(tile: number): boolean {
+    return this.blocked[tile] === Block.Free && this.lid[tile] > 0 && this.lid[tile] * TOP_STEP < 1.3;
+  }
+
+  /** A door opens, for good. */
+  openDoor(tile: number): void {
+    if (this.door[tile] !== Door.Shut) return;
+    this.door[tile] = Door.Open;
+    this.top[tile] = 0;
+    this.opened++;
+  }
+
+  /** Is a point `y` up under (1) or on top of (2) the roof over a tile, or in it (3)? 0 = there isn't one. */
+  storey(tile: number, x: number, y: number, z: number): number {
+    if (!this.lid[tile]) return 0;
+    const over = y - this.heightAt(x, z);
+    return over < this.lid[tile] * TOP_STEP ? 1 : over >= this.cap[tile] * TOP_STEP ? 2 : 3;
+  }
+
+  /** The same for somebody standing there, who is one or the other. */
+  private floorOf(tile: number, x: number, y: number, z: number): number {
+    return this.lid[tile] ? (this.onRoof(tile, x, y, z) ? 2 : 1) : 0;
   }
 
   /** Flatten or burn off the brush within `r` of a point. */
@@ -201,6 +268,11 @@ export class GameMap {
     const there = Math.floor(z1) * w + Math.floor(x1);
     const roof0 = this.onRoof(own, x0, y0, z0);
     const roof1 = this.onRoof(there, x1, y1, z1);
+    const rooms = this.houses.length > 0;
+    let floor = rooms ? this.floorOf(own, x0, y0, z0) : 0;
+    const last = rooms ? this.floorOf(there, x1, y1, z1) : 0;
+    // One under a roof and one on top of the same one.
+    if (floor && last && floor !== last && this.house[own] === this.house[there]) return false;
     for (let k = 1; k < steps; k++) {
       const t = k / steps;
       const y = y0 + (y1 - y0) * t;
@@ -210,12 +282,18 @@ export class GameMap {
       const g = this.heightAt(x, z);
       if (y < g) return false;
       const tile = Math.floor(z) * w + Math.floor(x);
+      const lean = deck[tile] === 1 && ((roof0 && len * t < ROOF_LEAN) || (roof1 && len * (1 - t) < ROOF_EDGE));
+      if (rooms) {
+        const now = lean || tile === own || tile === there ? floor : this.storey(tile, x, y, z);
+        // Into a roof (or a lintel), or through one between here and the last step.
+        if (now === 3 || (now && floor && now !== floor)) return false;
+        floor = lean ? 0 : now;
+      }
       const up = top[tile];
-      if (up === 0 || y >= g + up * TOP_STEP || tile === own || tile === there) continue;
-      if (deck[tile] && ((roof0 && len * t < ROOF_LEAN) || (roof1 && len * (1 - t) < ROOF_EDGE))) continue;
+      if (up === 0 || y >= g + up * TOP_STEP || tile === own || tile === there || lean) continue;
       return false;
     }
-    return true;
+    return !(floor && last && floor !== last);
   }
 
   /** Is a point this high above a tile up on whatever roof or wall is there? */

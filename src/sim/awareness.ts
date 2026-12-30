@@ -193,6 +193,7 @@ export class Awareness {
 
   /** Has this soldier no idea that `by` is there (or not taken it in yet)? */
   unaware(i: number, by: number): boolean {
+    if (this.sim.rooms.dazed[i]) return true;
     return (this.level[i] < Alert.Alarmed || this.reactAt[i] > 0) && !this.sim.vision.isSeen(this.sim.units.owner[i], by);
   }
 

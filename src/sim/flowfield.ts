@@ -269,7 +269,8 @@ export class FlowField {
         const op = (1 - layer) * pn;
         const on = (1 - layer) * n;
         for (let d = 0; d < 8; d += 2) {
-          if (pass[op + pi + pOff[d]] === 0) continue;
+          // (Not from inside a house, nor down into one.)
+          if (pass[op + pi + pOff[d]] === 0 || map.lid[layer === 1 ? tile + tOff[d] : tile]) continue;
           const ni = on + tile + tOff[d];
           const nd = d0 + cost;
           if (nd < dist[ni]) {
@@ -313,7 +314,7 @@ export class FlowField {
       const op = (1 - layer) * pn;
       const on = (1 - layer) * n;
       for (let d = 0; d < 8; d += 2) {
-        if (pass[op + pi + pOff[d]] === 0) continue;
+        if (pass[op + pi + pOff[d]] === 0 || map.lid[layer === 0 ? tile : tile + tOff[d]]) continue;
         const nd = dist[on + tile + tOff[d]];
         if (nd < bestD) {
           bestD = nd;

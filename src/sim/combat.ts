@@ -842,6 +842,10 @@ export class Combat {
     const there = mark >= 0 ? Math.floor(u.z[mark]) * w + Math.floor(u.x[mark]) : -1;
     const markT = mark >= 0 ? Math.hypot(u.x[mark] - ox, u.z[mark] - oz) : Infinity;
     const up = mark >= 0 && u.layer[mark] === 1;
+    const rooms = map.houses.length > 0;
+    let floor = rooms && map.lid[own] ? (roof ? 2 : 1) : 0;
+    // Straight down through the roof at somebody in the room under it, or up at them.
+    if (rooms && there >= 0 && map.house[own] && map.house[own] === map.house[there] && roof !== up && map.lid[own] && map.lid[there]) return { t: 0.5, struct: 0, gate: false };
     for (let t = 0.45; t <= range; t += 0.2) {
       const x = ox + dx * t;
       const z = oz + dz * t;
@@ -854,8 +858,14 @@ export class Combat {
       if (y < g) return { t, struct: 0, gate: false };
       const tile = tz * w + tx;
       const top = map.top[tile];
-      if (top === 0 || tile === own || tile === there || y >= g + top * TOP_STEP) continue;
-      if (map.deck[tile] && ((roof && t < ROOF_LEAN) || (up && markT - t < ROOF_LEAN / 2))) continue;
+      const lean = map.deck[tile] === 1 && ((roof && t < ROOF_LEAN) || (up && markT - t < ROOF_LEAN / 2));
+      if (rooms) {
+        // Into a roof, or through one.
+        const now = lean || tile === own ? floor : map.storey(tile, x, y, z);
+        if (now === 3 || (now && floor && now !== floor)) return { t, struct: 0, gate: false };
+        floor = lean ? 0 : now;
+      }
+      if (top === 0 || tile === own || tile === there || lean || y >= g + top * TOP_STEP) continue;
       return { t, struct: map.structAt[tile], gate: map.blocked[tile] === Block.Gate };
     }
     return { t: range, struct: 0, gate: false };
@@ -1002,6 +1012,8 @@ export class Combat {
 
     let maxT = o.startT + o.range;
     let block: Structure | undefined;
+    const rooms = map.houses.length > 0;
+    let floor = 0;
     for (let t = o.startT; t <= maxT; t += 0.12) {
       const px = ex + dx * t;
       const py = ey + dy * t;
@@ -1020,6 +1032,15 @@ export class Combat {
       const tile = map.idx(tx, tz);
       if (map.relief && !map.structAt[tile]) {
         const top = map.top[tile] * TOP_STEP;
+        if (rooms) {
+          const near = o.nearR > 0 && Math.hypot(px - o.nearX, pz - o.nearZ) < o.nearR;
+          const now = near && py >= g + map.deckH[tile] - 0.3 ? 0 : map.storey(tile, px, py, pz);
+          if (now === 3 || (now && floor && now !== floor)) {
+            maxT = t;
+            break;
+          }
+          floor = now;
+        }
         if (top === 0 || py >= g + top || (o.nearR > 0 && map.deck[tile] && Math.hypot(px - o.nearX, pz - o.nearZ) < o.nearR)) continue;
         maxT = t;
         break;
@@ -1573,7 +1594,7 @@ export class Combat {
       if (!u.alive[j] || u.owner[j] === owner) continue;
       const jy = sim.map.heightAt(u.x[j], u.z[j]) + u.elev[j] + 0.5;
       const d = Math.hypot(u.x[j] - x, u.z[j] - z, (jy - y) * 0.7);
-      if (d < b.radius) this.damageUnit(j, b.damage * (1 - (0.6 * d) / b.radius), -1, true);
+      if (d < b.radius) this.damageUnit(j, b.damage * (1 - (0.6 * d) / b.radius) * this.shelter(x, Math.max(y, sim.map.heightAt(x, z) + 0.4), z, j), -1, true);
     }
     for (const s of [...sim.structures]) {
       if (s.owner === owner || s.owner === 0) continue;
@@ -1607,8 +1628,14 @@ export class Combat {
     for (let j = 0; j < u.count; j++) {
       if (!u.alive[j] || u.owner[j] === owner || j === skip || UNIT_TYPES[u.kind[j]].fly) continue;
       const d = Math.hypot(u.x[j] - x, u.z[j] - z);
-      if (d < radius) this.damageUnit(j, dmg * (1 - (0.5 * d) / radius), -1, ap);
+      if (d < radius) this.damageUnit(j, dmg * (1 - (0.5 * d) / radius) * this.shelter(x, this.sim.map.heightAt(x, z) + 0.6, z, j), -1, ap);
     }
+  }
+
+  /** What's left of a blast by the time it gets to somebody behind the walls, or under the roof, of a house (1 = all of it). */
+  private shelter(x: number, y: number, z: number, j: number): number {
+    const { map, units: u } = this.sim;
+    return !map.houses.length || map.clearLine(x, y, z, u.x[j], this.aimY(j), u.z[j]) ? 1 : 0.15;
   }
 
   /** Where a ray from the camera meets the ground, or null. */

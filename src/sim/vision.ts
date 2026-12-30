@@ -351,6 +351,7 @@ export class Vision {
     const out: Observer[] = [];
     for (let i = 0; i < u.count; i++) {
       if (!u.alive[i] || u.owner[i] !== team) continue;
+      if (sim.rooms.dazed[i]) continue;
       const t = UNIT_TYPES[u.kind[i]];
       const y = relief ? map.heightAt(u.x[i], u.z[i]) + u.elev[i] + (t.vehicle ? 1.2 : EYE) : 0;
       let sight = t.sight * (1 + 0.12 * Math.min(u.elev[i], 3));
@@ -463,7 +464,7 @@ export class Vision {
     const [keen, reach] = sim.awareness.minds.has(team) ? [this.wits.keen, this.wits.reach] : [1, 1];
     for (let i = 0; i < u.count; i++) {
       // (Somebody with an arm round their neck has other things on their mind.)
-      if (!u.alive[i] || u.owner[i] !== team || sim.hands.held[i]) continue;
+      if (!u.alive[i] || u.owner[i] !== team || sim.hands.held[i] || sim.rooms.dazed[i]) continue;
       const t = UNIT_TYPES[u.kind[i]];
       if (!t.armed && !t.fly) continue;
       const alert = sim.awareness.level[i];

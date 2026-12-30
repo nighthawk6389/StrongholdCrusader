@@ -83,7 +83,7 @@ export class Hands {
       if (d >= bestD || Math.abs(u.elev[j] - u.elev[i]) > 0.6) continue;
       if (u.kind[j] === UnitKind.Commander || !this.onFoot(j) || this.held[j] || !sim.awareness.unaware(j, i)) continue;
       // From behind (or any side, if they're asleep), and looking at them.
-      if (d > 0.2 && !sim.habits.asleep(j) && (-dx * Math.sin(u.heading[j]) - dz * Math.cos(u.heading[j])) / d > FROM_BEHIND) continue;
+      if (d > 0.2 && !sim.habits.asleep(j) && !sim.rooms.dazed[j] && (-dx * Math.sin(u.heading[j]) - dz * Math.cos(u.heading[j])) / d > FROM_BEHIND) continue;
       if (d > 0.5 && (dx * Math.sin(u.heading[i]) + dz * Math.cos(u.heading[i])) / d < 0.3) continue;
       if (!sim.vision.sightline(u.x[i], u.z[i], u.elev[i] + 0.7, u.x[j], u.z[j], u.elev[j] + 0.7)) continue;
       bestD = d;

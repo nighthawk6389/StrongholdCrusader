@@ -63,6 +63,7 @@ const SKIP = new Set([
   'oases',
   'rivers',
   'props',
+  'houses', 'house', 'lid', 'cap',
   'lookouts',
   'relief', 'paved',
   // Who saw whom last: only there to look in the likely place first.

@@ -1227,6 +1227,8 @@ export class Tactics {
   /** Too close to the goal, in a gateway or safe at home: no point in stopping here. */
   private legless(t: Team, i: number): boolean {
     const u = this.sim.units;
+    // In a house, or on the way into one: straight on.
+    if (this.sim.map.indoors(u.x[i], u.z[i]) || (this.sim.map.indoors(u.goalX[i], u.goalZ[i]) && Math.hypot(u.goalX[i] - u.x[i], u.goalZ[i] - u.z[i]) < 12)) return true;
     if (t.near > DANGER_RANGE - 2 && this.cover.inBase(t.owner, u.x[i], u.z[i])) return true;
     if (Math.hypot(u.goalX[i] - u.x[i], u.goalZ[i] - u.z[i]) < 6) return true;
     return this.narrow(Math.floor(u.x[i]), Math.floor(u.z[i]));
@@ -1356,7 +1358,7 @@ export class Tactics {
           const tz = tz0 + dz;
           if (!map.walkable(tx, tz, 0, u.owner[i])) continue;
           const tile = tz * w + tx;
-          if (Math.abs(f.distAt(tile) - goal) > 5 || !this.free(tile, i) || this.narrow(tx, tz)) continue;
+          if (map.lid[tile] || Math.abs(f.distAt(tile) - goal) > 5 || !this.free(tile, i) || this.narrow(tx, tz)) continue;
           const px = tx + 0.5;
           const pz = tz + 0.5;
           const c = threat ? this.cover.from(px, pz, t.ex, t.ez) : this.cover.against(px, pz, fx, fz);
@@ -1402,6 +1404,12 @@ export class Tactics {
     const sim = this.sim;
     const u = sim.units;
     if (sim.tied(i)) return Nav.Moving;
+    // Lined up beside a door, waiting for the others.
+    if (sim.rooms.waits(i)) {
+      this.leg[i] = Leg.None;
+      this.halt(i);
+      return Nav.Moving;
+    }
     const leg = this.leg[i];
     if (leg === Leg.Cover) {
       if (sim.tick < this.legUntil[i]) {

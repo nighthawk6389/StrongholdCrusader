@@ -6,6 +6,7 @@ import { Economy } from './economy';
 import { AT_GOAL, CLIMB_BASE, DIR_X, DIR_Z, FlowFieldCache, SWITCH_LAYER, fieldKey } from './flowfield';
 import { Vision } from './vision';
 import { Block, Tile, TOP_STEP, type GameMap } from './map';
+import { Rooms } from './rooms';
 import { Quiet } from './quiet';
 import { Rng } from './rng';
 import { STRUCTURE_DEFS, footprint, stepHeight, structureTop, type ResId, type Structure, type StructureKind } from './structures';
@@ -65,6 +66,8 @@ export type Command =
       crouch?: boolean;
       /** Throw a stone at whatever the crosshair is on. */
       toss?: boolean;
+      /** Throw a flashbang the same way. */
+      flash?: boolean;
     }
   /** Aim a gun tower (fire needs a soldier up top) or a searchlight yourself. */
   | {
@@ -186,7 +189,13 @@ export type SimEvent =
   | { type: 'rope'; what: 'throw' | 'fix' | 'in' | 'cut'; owner: number; x: number; z: number }
   /** Quiet work without a gun (see Hands): somebody grabbed, down or loose again; a body taken hold of or left; a stone landing. */
   | { type: 'hands'; what: 'grab' | 'down' | 'loose' | 'lift' | 'drop' | 'clink'; unit: number; owner: number; x: number; z: number }
-  | { type: 'stone'; unit: number; owner: number; fromX: number; fromY: number; fromZ: number; toX: number; toY: number; toZ: number; flight: number }
+  | { type: 'stone'; unit: number; owner: number; fromX: number; fromY: number; fromZ: number; toX: number; toY: number; toZ: number; flight: number; flash?: boolean }
+  /** A flashbang goes off. */
+  | { type: 'flashbang'; owner: number; x: number; y: number; z: number }
+  /** A door in one of the houses is opened. */
+  | { type: 'door'; x: number; z: number }
+  /** Every room of a house has been looked into, and nobody's there. */
+  | { type: 'cleared'; owner: number; house: number; x: number; z: number }
   /** They change shifts: a whistle at (x, z). */
   | { type: 'shift'; owner: number; x: number; z: number }
   /** A sentry lights a cigarette, or snores. */
@@ -258,6 +267,7 @@ export class Sim {
   readonly hands: Hands;
   readonly habits: Habits;
   readonly quiet: Quiet;
+  readonly rooms: Rooms;
   /** What one side's soldiers wear and carry (campaign missions). */
   outfit: Outfit = { ...PLAIN };
   director: WaveDirector | null = null;
@@ -303,6 +313,7 @@ export class Sim {
     this.hands = new Hands(this);
     this.habits = new Habits(this);
     this.quiet = new Quiet(this);
+    this.rooms = new Rooms(this);
     this.cellHead = new Int32Array(this.map.width * this.map.height).fill(-1);
     this.cellNext = new Int32Array(this.units.alive.length).fill(-1);
   }
@@ -512,6 +523,7 @@ export class Sim {
     this.devices.onSpawn(id);
     this.quiet.onSpawn(id);
     this.hands.onSpawn(id);
+    this.rooms.onSpawn(id);
     this.vision.onSpawn(id);
     this.mission?.onSpawn(id);
     return id;
@@ -687,6 +699,7 @@ export class Sim {
     this.devices.update();
     this.quiet.update();
     this.hands.update();
+    this.rooms.update();
     this.updateMovement();
     this.drones.update();
     this.combat.update();
@@ -939,6 +952,7 @@ export class Sim {
         if (c.plant) this.combat.startPlant(id);
         if (c.use) this.use(id);
         if (c.toss) this.hands.toss(id, c);
+        if (c.flash) this.rooms.aimed(id, c);
         if (c.fire) this.combat.controlledFire(id, c, len > 0.2);
         u.trigger[id] = c.fire ? 1 : 0;
         break;
@@ -1105,13 +1119,15 @@ export class Sim {
     const rx = -fz;
     const rz = fx;
 
+    // Into a house: everybody inside it. Beside one: nobody the other side of its wall.
+    const home = map.indoors(cx, cz);
     const taken = new Set<number>();
     const place = (id: number, offR: number, offF: number): void => {
       let sx = cx + rx * offR + fx * offF;
       let sz = cz + rz * offR + fz * offF;
-      if (!map.walkableAt(sx, sz, 0, team) || taken.has(Math.floor(sx * 2) * 4096 + Math.floor(sz * 2))) {
+      if (!this.standsAt(sx, sz, team, home) || taken.has(Math.floor(sx * 2) * 4096 + Math.floor(sz * 2))) {
         // The slot is inside something (or already handed out): find the nearest free half-tile spot.
-        const spot = this.freeSlot(sx, sz, team, taken);
+        const spot = this.freeSlot(sx, sz, team, taken, home);
         sx = spot?.x ?? gx;
         sz = spot?.z ?? gz;
       }
@@ -1142,9 +1158,15 @@ export class Sim {
     this.tactics.acknowledge(teams, kind, run);
   }
 
+  /** Can somebody of this group end up here: on their feet, in the same house (or the open) as the rest, not in a doorway? */
+  private standsAt(x: number, z: number, team: number, home: number): boolean {
+    const { map } = this;
+    if (!map.walkableAt(x, z, 0, team)) return false;
+    return !map.houses.length || (map.indoors(x, z) === home && !map.doorway(map.idx(Math.floor(x), Math.floor(z))));
+  }
+
   /** Nearest walkable half-tile spot (quarter-tile centres) not yet handed to another unit. */
-  private freeSlot(x: number, z: number, team: number, taken: Set<number>): { x: number; z: number } | null {
-    const map = this.map;
+  private freeSlot(x: number, z: number, team: number, taken: Set<number>, home: number): { x: number; z: number } | null {
     const hx = Math.floor(x * 2);
     const hz = Math.floor(z * 2);
     for (let r = 0; r <= 14; r++) {
@@ -1155,7 +1177,7 @@ export class Sim {
           if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
           const px = (hx + dx + 0.5) / 2;
           const pz = (hz + dz + 0.5) / 2;
-          if (taken.has((hx + dx) * 4096 + (hz + dz)) || !map.walkableAt(px, pz, 0, team)) continue;
+          if (taken.has((hx + dx) * 4096 + (hz + dz)) || !this.standsAt(px, pz, team, home)) continue;
           const d = Math.hypot(px - x, pz - z);
           if (d < bestD) {
             bestD = d;
@@ -1484,7 +1506,7 @@ export class Sim {
 
   /** On a rope, in a tunnel, working on something or in somebody's grip: not going anywhere. */
   tied(i: number): boolean {
-    return this.ropes.busy(i) || this.devices.hidden(i) || this.devices.on[i] !== 0 || this.hands.busy(i);
+    return this.ropes.busy(i) || this.devices.hidden(i) || this.devices.on[i] !== 0 || this.hands.busy(i) || (this.rooms.dazed[i] > 0 && this.units.order[i] !== Order.Control);
   }
 
   commanderOf(owner: number): number {
@@ -1564,6 +1586,7 @@ export class Sim {
     this.devices.hash(mix);
     this.quiet.hash(mix);
     this.hands.hash(mix);
+    this.rooms.hash(mix);
     return h >>> 0;
   }
 }
