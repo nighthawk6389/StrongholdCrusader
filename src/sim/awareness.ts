@@ -73,6 +73,28 @@ interface Check {
   walking: boolean;
 }
 
+/** Somebody out there who picks them off without a sound: what it has cost a side lately, and what they make of it. */
+interface Picked {
+  n: number;
+  /** Tick of the last one, and of the last one that counted: a volley is over before anybody can make sense of it. */
+  last: number;
+  counted: number;
+  /** Where they think it comes from. */
+  x: number;
+  z: number;
+  /** Tick a flare goes up over it (0 = none on the way), and when the last one did. */
+  flare: number;
+  lit: number;
+}
+
+/** So close together, men falling without a sound are one shooter's work. */
+const PICKED_SEC = 60;
+const VOLLEY = 1.2 * TICK_RATE;
+/** From this many on nobody goes out to look for him any more: they stay behind something. */
+const PINNED = 3;
+/** Between flares. */
+const FLARE_GAP = 14 * TICK_RATE;
+
 /** How far a shot carries: enough to alarm people, or (silenced) just to make them look up. */
 const LOUD = 26;
 const QUIET = 5;
@@ -125,6 +147,9 @@ export class Awareness {
   readonly parties = new Map<number, Party>();
   readonly bodies: Body[] = [];
   readonly checks = new Map<number, Check>();
+  readonly picked = new Map<number, Picked>();
+  /** Sides that have seen enough tonight: on their toes for good. */
+  readonly shaken = new Set<number>();
   /** How often each of them has gone to look for nothing lately, and when that last happened. */
   private readonly fooled = new Uint8Array(MAX_UNITS);
   private readonly fooledAt = new Int32Array(MAX_UNITS);
@@ -446,19 +471,64 @@ export class Awareness {
     if (this.bodies.length > 40) this.bodies.shift();
     // Whoever saw them go down knows roughly where it came from, and says so unless they're in the thick of it already.
     const calling: number[] = [];
+    let noticed = false;
     for (let i = 0; i < u.count; i++) {
       if (!u.alive[i] || u.owner[i] !== u.owner[j]) continue;
       const dx = u.x[i] - u.x[j];
       const dz = u.z[i] - u.z[j];
       if (Math.abs(dx) > 10 || Math.abs(dz) > 10) continue;
       const d = Math.hypot(dx, dz);
+      if (d < 10 && this.level[i] > Alert.Calm) noticed = true; // On their toes already: they hear him go down.
       if (d > 10 || this.sim.hands.held[i] || (d > (quiet ? 1.5 : 3.5) && !this.sim.vision.lookingAt(i, u.x[j], u.z[j]))) continue;
+      noticed = true;
       const [ex, ez] = known ? this.whence(u.x[j], u.z[j], x, z) : [u.x[j], u.z[j]];
       if (!this.engrossed(i)) calling.push(i, ex, ez);
       if (this.level[i] < Alert.Alarmed) this.bark(i, ['Man down!', 'They got him! Get down!', 'Sniper!'].slice(known ? 0 : 1), true);
       this.alarm(i, ex, ez, 3 + ((i * 7) % 6));
     }
     for (let k = 0; k < calling.length; k += 3) this.shout(u.owner[j], u.x[calling[k]], u.z[calling[k]], calling[k + 1], calling[k + 2]);
+    if (noticed && !known && !quiet && this.minds.has(u.owner[j]) && Math.hypot(x - u.x[j], z - u.z[j]) > 1.5) this.tally(j, x, z);
+  }
+
+  /** Another one down in front of them, shot from (x, z) without a sound. Twice in a row is no accident: they begin to see where it comes from. */
+  private tally(j: number, x: number, z: number): void {
+    const { sim } = this;
+    const u = sim.units;
+    const { tick } = sim;
+    const owner = u.owner[j];
+    const near: number[] = [];
+    for (let i = 0; i < u.count; i++) if (i !== j && u.alive[i] && u.owner[i] === owner && this.reacts(i) && Math.hypot(u.x[i] - u.x[j], u.z[i] - u.z[j]) < 20) near.push(i);
+    if (near.length === 0) return;
+    let p = this.picked.get(owner);
+    if (!p) this.picked.set(owner, (p = { n: 0, last: 0, counted: -VOLLEY, x, z, flare: 0, lit: -FLARE_GAP }));
+    if (tick - p.last > PICKED_SEC * TICK_RATE) p.n = 0;
+    p.last = tick;
+    if (p.n > 0 && tick - p.counted < VOLLEY) return;
+    p.counted = tick;
+    p.n++;
+    if (p.n < Math.max(2, sim.vision.wits.patience)) return;
+    this.shaken.add(owner);
+    // The more of them it hits, the better they know.
+    [p.x, p.z] = this.guess(x, z, Math.max(2, 8 - 1.7 * p.n));
+    const dark = sim.vision.lightAt(p.x, p.z) < 0.5;
+    if (dark && !p.flare && tick - p.lit > FLARE_GAP && sim.economy.player(owner).flares > 0) p.flare = tick + Math.round(1.3 * TICK_RATE);
+    near.sort((a, b) => Math.hypot(u.x[a] - u.x[j], u.z[a] - u.z[j]) - Math.hypot(u.x[b] - u.x[j], u.z[b] - u.z[j]) || a - b);
+    this.bark(near[0], p.flare ? ['He’s out there in the dark! Get a light up!', 'They’re shooting from over there! Flare!'] : ['Stay down! He can see us and we can’t see him!', 'Heads down! Nobody goes out there!'], true);
+    for (const i of near) this.alarm(i, p.x, p.z, 4 + ((i * 7) % 9));
+  }
+
+  /** A flare over (x, z), if they have one left and it's dark there. */
+  light(owner: number, x: number, z: number): boolean {
+    const { sim } = this;
+    const stock = sim.economy.player(owner);
+    if (stock.flares <= 0 || sim.vision.lightAt(x, z) >= 0.5) return false;
+    stock.flares--;
+    const p = this.picked.get(owner);
+    if (p) p.lit = sim.tick;
+    sim.vision.addFlare(x, z, owner);
+    sim.traps.igniteNear(x, z, 1.5);
+    sim.emit({ type: 'flare', owner, x, z });
+    return true;
   }
 
   /** Roughly there: `off` tiles out at most. */
@@ -518,9 +588,14 @@ export class Awareness {
         this.react(i);
       }
       if (this.level[i] > 0 && tick >= this.until[i]) {
-        this.level[i]--;
+        if (this.level[i] > Alert.Wary || !this.shaken.has(u.owner[i])) this.level[i]--;
         this.until[i] = tick + WARY_TICKS;
       }
+    }
+    for (const [owner, p] of this.picked) {
+      if (!p.flare || tick < p.flare) continue;
+      p.flare = 0;
+      this.light(owner, p.x, p.z);
     }
     for (const [i, c] of this.checks) this.goAndSee(i, c);
     for (const [i, p] of this.posts) this.stand(i, p);
@@ -702,6 +777,8 @@ export class Awareness {
     if (p.phase === 'cover') {
       const quiet = (tick - p.heard) * TICK_SEC;
       if (quiet < (p.ids.length > 1 ? WAIT_SEC + (p.id % 3) * 0.4 : ALONE_SEC)) return;
+      const shooter = this.picked.get(p.owner);
+      if (shooter && shooter.n >= PINNED && tick - shooter.last < 40 * TICK_RATE) return;
       this.send(p, p.ids, false);
     } else if (p.phase === 'search') {
       if (near === 0 && sec < 22 && p.sent.some((i) => u.order[i] === Order.AttackMove)) return;

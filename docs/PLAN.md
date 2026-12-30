@@ -760,6 +760,17 @@ docs/
     other two operators wait at the hatch by themselves. Measured by script: somebody who goes when he has just turned
     the corner wins about 9 of 10 on Easy, 3 of 4 on Normal, 2 of 5 on Hard; somebody who walks from marker to marker
     never does.
+30. **Shooting everybody in the dark is a bad plan.** `Awareness.tally`: a man shot without a sound counts if somebody saw
+    him drop or was on his guard nearby (a volley counts once). From the second (third on Easy) they work out roughly
+    where it comes from, closer with every man, alarm those around, put a flare up over it and never quite calm down
+    again (`shaken`); from the third nobody goes out to look, they stay behind something. A lone man nobody is looking at
+    is still free. True for every mission. *Blackout*: no Commander standing about to be shot (the story has him gone
+    already), the HQ has to come down; the siren brings help from outside in the first half too (55/40/28 s); once it's
+    dark they flare whoever they can make out; one or two riflemen more on the north wall. The pairs north of the wall and
+    in the yard walk a little differently, so that watching them pays. Measured by script on Normal: a patient sneaker
+    always gets in unseen, a careless one about 1 in 4; somebody who shoots from the wall after the lights are out gets
+    five to seven and loses both operators (used to end the mission in seconds); the assault by one plain order loses
+    about 10 of 29.
 
 ---
 

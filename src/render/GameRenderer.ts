@@ -473,6 +473,7 @@ export class GameRenderer {
       dt: f.dt,
       selected: f.selected,
       cameraQuat: this.camera.quaternion,
+      cameraPos: this.camera.position,
       visible,
       skipBody: this.closeUp?.drawsUnit,
       motor,

@@ -61,7 +61,8 @@ world (high quality only). `?scale=1` turns off the adaptive resolution. `?seed=
   lives of their own: they smoke, talk, nod off at night and change shifts at the whistle. Watch them for a while, and
   move when they aren't looking.
   Who is the colonel, and which camp holds the officer, is different every time you start.
-  - **Blackout**: over the wall by rope at night, kill the power, then lead the assault through the dark.
+  - **Blackout**: over the wall by rope at night, kill the power, then lead the assault through the dark. Pick off one man too
+    many and they put a flare up over you.
   - **Hold for Relief**: dig in, man the gun tower while three attacks break on your wall, then go for their guns.
   - **Homecoming**: find the captured Captain Vale by drone, break the lock on foot, and cover the way home from above.
   - **The Long Shot**: three men dressed as one colonel. Find a roof to shoot from (three good ones, or any other with a

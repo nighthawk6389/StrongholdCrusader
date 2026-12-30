@@ -107,6 +107,40 @@ describe('missions', () => {
       expect(sim.result?.result).toBe('defeat');
     });
 
+    it('the siren brings help from outside while the two are still at it', () => {
+      const { sim, m, run } = play('blackout');
+      run(1);
+      for (const i of m.group('operators')) sim.units.hp[i] = 1e6;
+      const n = m.group('guards').length;
+      sim.devices.raise(ENEMY, 95, 67, 92, 50);
+      run(30);
+      expect(m.alarm).toBe(true);
+      expect(m.group('guards').length).toBeLessThanOrEqual(n);
+      run(12);
+      const late = m.group('guards').slice(n);
+      expect(late.some((i) => sim.units.kind[i] === UnitKind.ArmoredCar)).toBe(true);
+      expect(late.length).toBeGreaterThan(2);
+    });
+
+    it('in the dark they light up whoever they can make out, and only the HQ ends it', () => {
+      const { sim, m, log, run } = play('blackout');
+      run(31);
+      expect(sim.commanderOf(ENEMY)).toBe(-1);
+      sim.damageStructure(sim.structures.find((s) => s.owner === ENEMY && s.kind === 'generator')!, 1e9);
+      run(2);
+      expect(sim.result).toBeNull();
+      const [a] = m.group('force');
+      sim.units.hp[a] = 1e6;
+      for (let k = 0; k < 100; k++) {
+        sim.units.x[a] = sim.units.px[a] = 79.5;
+        sim.units.z[a] = sim.units.pz[a] = 66.5;
+        run(0.1);
+      }
+      const lights = log.filter((e): e is Extract<SimEvent, { type: 'flare' }> => e.type === 'flare' && e.owner === ENEMY);
+      expect(lights.length).toBeGreaterThan(0);
+      expect(Math.hypot(lights[0].x - 79.5, lights[0].z - 66.5)).toBeLessThan(18);
+    });
+
     it('being seen sends a guard running for the alarm box; a glimpse does not', () => {
       const { sim, m, log, run } = play('blackout');
       run(1);

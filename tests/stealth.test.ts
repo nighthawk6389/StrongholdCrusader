@@ -243,6 +243,51 @@ describe('coming too close', () => {
   });
 });
 
+describe('men dropping without a sound', () => {
+  /** A shooter to the north in the dark, and four guards who can all see each other but have their backs to the shooter. */
+  function yard(): { sim: Sim; op: number; men: number[] } {
+    const sim = field();
+    const op = sim.spawnUnit(UnitKind.Operator, PLAYER, 32.5, 14.5, N);
+    sim.units.stance[op] = 1;
+    const men = [guard(sim, 30.5, 32.5, N), guard(sim, 34.5, 32.5, N), guard(sim, 31.5, 38.5, S), guard(sim, 33.5, 38.5, S)];
+    run(sim, 1);
+    return { sim, op, men };
+  }
+  const flares = (log: SimEvent[]) => log.filter((e): e is Extract<SimEvent, { type: 'flare' }> => e.type === 'flare' && e.owner === ENEMY);
+
+  it('one is a mystery; after the second they put a flare up over whoever it was, and stay on their toes', () => {
+    const { sim, op, men } = yard();
+    sim.combat.damageUnit(men[0], 1e6, op);
+    expect(flares(run(sim, 5))).toHaveLength(0);
+    sim.combat.damageUnit(men[1], 1e6, op);
+    const [f] = flares(run(sim, 5));
+    expect(f).toBeDefined();
+    expect(Math.hypot(f.x - 32.5, f.z - 14.5)).toBeLessThan(8);
+    sim.units.x[op] = sim.units.px[op] = 4.5;
+    sim.units.z[op] = sim.units.pz[op] = 4.5;
+    run(sim, 150);
+    for (const i of men.slice(2)) expect(sim.awareness.level[i]).toBeGreaterThanOrEqual(Alert.Wary);
+  });
+
+  it('several at the same moment are one surprise, not many', () => {
+    const { sim, op, men } = yard();
+    for (const i of men.slice(0, 3)) sim.combat.damageUnit(i, 1e6, op);
+    expect(sim.awareness.picked.get(ENEMY)?.n).toBe(1);
+    expect(flares(run(sim, 4))).toHaveLength(0);
+  });
+
+  it('somebody nobody was looking at tells them nothing', () => {
+    const { sim, op } = yard();
+    const lone = [guard(sim, 50.5, 14.5, S), guard(sim, 56.5, 20.5, N)];
+    run(sim, 1);
+    for (const i of lone) {
+      sim.combat.damageUnit(i, 1e6, op);
+      run(sim, 3);
+    }
+    expect(sim.awareness.picked.size).toBe(0);
+  });
+});
+
 describe('special forces hold their fire', () => {
   function team(): { sim: Sim; ops: number[]; foes: number[] } {
     const sim = field();

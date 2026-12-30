@@ -253,6 +253,7 @@ export interface UnitDrawState {
   dt: number;
   selected: ReadonlySet<number>;
   cameraQuat: THREE.Quaternion;
+  cameraPos: THREE.Vector3;
   /** False for enemy units your side can't currently see. */
   visible: (id: number) => boolean;
   /** Units whose body is drawn elsewhere (the detailed close-up model); rings and health bars stay. */
@@ -645,7 +646,8 @@ export class UnitRenderer {
       const frac = u.hp[i] / maxHp;
       if (selected || frac < 0.999) {
         this.pos.set(x, y + (1.32 - 0.22 * knee - 0.72 * flat) * k, z);
-        this.scl.set(1, 1, 1);
+        // Right in front of the camera (on foot, with the squad around you) it would fill the screen.
+        this.scl.setScalar(Math.min(1, Math.max(0.05, (this.pos.distanceTo(s.cameraPos) - 1) / 5)));
         this.m.compose(this.pos, s.cameraQuat, this.scl);
         this.barBg.setMatrixAt(bars, this.m);
         this.local.makeTranslation(-0.3, 0, 0).scale(this.scl.set(Math.max(frac, 0.001), 1, 1));
