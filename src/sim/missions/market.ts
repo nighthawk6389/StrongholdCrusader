@@ -26,7 +26,7 @@ const COLUMN = {
   normal: [ArmoredCar, Truck, Tank, Truck, Truck, ArmoredCar],
   hard: [ArmoredCar, Truck, Truck, Tank, Truck, Truck, ArmoredCar],
 };
-const ON_FOOT = { easy: 4, normal: 7, hard: 8 };
+const ON_FOOT = { easy: 4, normal: 6, hard: 8 };
 /** Who sits in the back of the trucks, one lot after another. */
 const RIDERS: [number, number][][] = [
   [[Rifleman, 4], [Gunner, 1]],
@@ -35,7 +35,7 @@ const RIDERS: [number, number][][] = [
   [[Rifleman, 3], [Gunner, 2]],
 ];
 /** Riflemen more or fewer in each lot. */
-const EXTRA = { easy: -1, normal: 0, hard: 0 };
+const EXTRA = { easy: -2, normal: -1, hard: 0 };
 /** An armoured car on its own goes home after this long without a shot landing on anybody. */
 const LULL_SEC = 45;
 /** Tiles between one vehicle and the next, and the most a gap may grow before the front waits for the back. */
@@ -60,10 +60,10 @@ const WAIT_SEC = { easy: 170, normal: 150, hard: 135 };
 const ENOUGH = 5;
 /** Those who come running afterwards: seconds between one lot and the next, how many in it, and how many at a time. */
 const EVERY = { easy: 17, normal: 13, hard: 11 };
-const LOT = { easy: 2, normal: 4, hard: 5 };
-const MOST = { easy: 7, normal: 15, hard: 20 };
+const LOT = { easy: 2, normal: 3, hard: 4 };
+const MOST = { easy: 6, normal: 11, hard: 16 };
 /** The ones who get between you and the trucks. */
-const CUTTERS = { easy: 2, normal: 5, hard: 7 };
+const CUTTERS = { easy: 2, normal: 4, hard: 6 };
 
 const gap = (a: Point, b: Point): number => Math.hypot(a.x - b.x, a.z - b.z);
 const key = (what: string, i: number): string => `${what}${i}`;
@@ -368,6 +368,10 @@ export const market: MissionScript = {
     const u = sim.units;
     for (const i of yours(sim)) u.stance[i] = STANCE_HOLD_FIRE;
     for (const i of m.group('ops')) sim.grenades.flash[i] = 2;
+    // A grenade for everybody who can be trusted with one.
+    for (const i of [...m.group('red'), ...m.group('blue'), ...m.group('ops')]) if (u.kind[i] !== Gunner) sim.grenades.frag[i] = 1;
+    // (Our people have been here since the morning and have looked into every room.)
+    for (const h of sim.map.houses) sim.rooms.familiar(PLAYER, h.id);
     // They're driving through, not standing guard.
     sim.awareness.minds.delete(ENEMY);
     m.places = ['Hotel', 'Bakery', 'Tea house', 'Cobbler'].flatMap((n) => sim.map.houses.filter((h) => h.name === n).map(mid));

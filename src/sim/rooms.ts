@@ -87,6 +87,12 @@ export class Rooms {
     return this.known.find((k) => k.owner === owner && k.house === house);
   }
 
+  /** They've been through this house already, before any of this started. */
+  familiar(owner: number, house: number): void {
+    const h = this.sim.map.houses[house - 1];
+    if (!this.knows(owner, house)) this.known.push({ owner, house, seen: h.floor.map(() => 1), last: this.sim.tick, clear: true });
+  }
+
   /** How much of a house a side has looked at (0..1). */
   share(owner: number, house: number): number {
     const k = this.knows(owner, house);

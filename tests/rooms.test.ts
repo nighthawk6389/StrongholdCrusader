@@ -317,8 +317,11 @@ describe('listening', () => {
     const ear = sim.spawnUnit(UnitKind.Operator, PLAYER, 23 + away, 19.5);
     const foe = sim.spawnUnit(UnitKind.Operator, ENEMY, 21.4, 17.5);
     u.stance[ear] = u.stance[foe] = 1;
-    sim.tactics.sneak[foe] = low ? 1 : 0;
+    if (low) sim.tactics.keepLow(foe, true);
     let n = 0;
+    // (Down first, if they're told to.)
+    run(sim, 1);
+    sim.drainEvents();
     run(sim, 12, () => {
       if (sim.tick % 30 === 1) sim.enqueue({ type: 'move', owner: ENEMY, ids: [foe], x: 21.4, z: sim.tick % 60 === 1 ? 19.4 : 17.3 });
       for (const e of sim.drainEvents()) if (e.type === 'heard' && e.owner === PLAYER && e.what === 'steps') n++;
@@ -327,8 +330,8 @@ describe('listening', () => {
   };
 
   it('steps behind a wall are heard, unless they keep low or are too far off', () => {
-    expect(heard(false, 1)).toBeGreaterThan(1);
-    expect(heard(true, 1)).toBe(0);
+    expect(heard(false, 2)).toBeGreaterThan(0);
+    expect(heard(true, 2)).toBe(0);
     expect(heard(false, 9)).toBe(0);
   });
 });

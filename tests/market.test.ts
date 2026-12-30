@@ -38,7 +38,7 @@ function town(level: Level = 'normal', seed = 1) {
   const hide = (): void => {
     send(m.group('red'), 'Hotel');
     send(m.group('blue'), 'Tea house');
-    send(m.group('ops'), 'Grocer');
+    send(m.group('ops'), 'Cobbler');
     send(m.group('hunters').slice(0, 2), 'Bakery', true);
     send(m.group('hunters').slice(2), 'Cobbler', true);
     send(m.group('eyes'), 'Hotel', true);
@@ -122,7 +122,7 @@ describe('Long Street', () => {
         } else {
           const ids = mine().filter((i) => Math.hypot(u.x[i] - PICKUP.x, u.z[i] - PICKUP.z) > 4);
           const last = ids.filter((i) => u.z[i] > 86);
-          sim.enqueue({ type: 'attackMove', owner: PLAYER, ids: ids.filter((i) => u.z[i] <= 86), x: 48, z: 90 });
+          sim.enqueue({ type: 'attackMove', owner: PLAYER, ids: ids.filter((i) => u.z[i] <= 86), x: 50, z: 91 });
           sim.enqueue({ type: 'move', owner: PLAYER, ids: last, x: PICKUP.x, z: PICKUP.z, run: true });
         }
       }

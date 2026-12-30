@@ -949,6 +949,12 @@ export class Tactics {
     return false;
   }
 
+  /** Told to keep low from now on, or that it doesn't matter any more. */
+  keepLow(i: number, on: boolean): void {
+    this.sneak[i] = this.creeping[i] = on ? 1 : 0;
+    if (on && this.sim.units.order[i] !== Order.Control) this.crouch(i, true);
+  }
+
   /** Setting off: on your feet, or at a crouch if that's how it has to be. Returns how fast that is. */
   setOff(i: number): number {
     if (this.creeping[i]) {

@@ -52,7 +52,7 @@ export class Search {
   private free(i: number): boolean {
     const { sim } = this;
     const u = sim.units;
-    return u.alive[i] === 1 && u.order[i] === Order.Idle && u.layer[i] === 0 && u.target[i] < 0 && !sim.rooms.dazed[i] && !sim.tactics.hold[i] && !sim.awareness.posts.has(i) && !sim.tied(i) && UNIT_TYPES[u.kind[i]].stealth < 1 && !sim.grenades.dodging(i);
+    return u.alive[i] === 1 && u.order[i] === Order.Idle && u.layer[i] === 0 && u.target[i] < 0 && !sim.rooms.dazed[i] && !sim.tactics.hold[i] && !sim.awareness.posts.has(i) && !sim.tied(i) && UNIT_TYPES[u.kind[i]].armed && !UNIT_TYPES[u.kind[i]].vehicle && !UNIT_TYPES[u.kind[i]].fly && !sim.grenades.dodging(i);
   }
 
   /** The room of house h that (x, z) is in, or whichever is nearest. */

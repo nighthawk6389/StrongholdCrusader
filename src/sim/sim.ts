@@ -913,7 +913,7 @@ export class Sim {
         break;
       }
       case 'sneak':
-        for (const id of c.ids) if (owned(id) && this.tactics.eligible(id)) this.tactics.sneak[id] = c.on ? 1 : 0;
+        for (const id of c.ids) if (owned(id) && this.tactics.eligible(id)) this.tactics.keepLow(id, c.on);
         break;
       case 'holdPosition':
         this.tactics.setHold(c.ids.filter(owned), c.on);

@@ -286,7 +286,7 @@ export const BRIEFINGS: Record<MissionKey, BriefingText> = {
   market: {
     situation:
       'They’re moving everything they have left in the valley, and there’s only one road for it: Long Street, straight through the market town. The people who live there left a week ago. You have twenty people, three rocket launchers, and two big charges under the road, one at each end. In under three minutes the first engine will turn the corner, and by then everybody should be behind a window.',
-    have: ['Eight riflemen and two gunners, in two squads', 'Three rocket soldiers and an engineer', 'Four operators with flashbangs, and two marksmen', 'Two charges under the road, and enough steel for a few mines'],
+    have: ['Eight riflemen and two gunners, in two squads, with a grenade for every rifleman', 'Three rocket soldiers and an engineer', 'Four operators with grenades and flashbangs, and two marksmen', 'Two charges under the road, and enough steel for a few mines'],
     watch: [
       'The column: armoured cars at both ends, trucks full of soldiers, and a tank in the middle. More of everything on Hard',
       'Whoever is out in the street when they come gets seen, and then the surprise is gone',
@@ -410,7 +410,7 @@ const EXTRA: Record<MissionKey, { marks?: (Mark & { until?: number })[]; routes?
   quarter: { marks: WAYS_IN.map((w) => ({ kind: 'weak' as const, x: w.x, z: w.z })), routes: WAYS_IN.map((w) => ({ kind: 'attack' as const, points: [...w.by, { x: w.x, z: w.z }] })) },
   market: {
     marks: [{ kind: 'charge', ...CHARGES[0], until: 2 }, { kind: 'charge', ...CHARGES[1], until: 2 }, { kind: 'away', ...PICKUP }],
-    routes: [{ kind: 'road', points: [{ x: 13, z: 54 }, { x: 90, z: 54 }] }, { kind: 'way', points: [{ x: 48, z: 66 }, { x: 47.5, z: 80 }, { ...PICKUP }] }],
+    routes: [{ kind: 'road', points: [{ x: 13, z: 54 }, { x: 90, z: 54 }] }, { kind: 'way', points: [{ x: 53, z: 72 }, { x: 51, z: 84 }, { ...PICKUP }] }],
   },
   turncoat: {
     routes: [
