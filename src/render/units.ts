@@ -6,11 +6,44 @@ import { Res } from '../sim/structures';
 import { box, cylinder, merge, sphere } from './geometry';
 import { COLORS, COMMANDER_TINT, TEAM_COLORS } from './palette';
 import { detailMaterial } from './detail/detailMaterial';
-import { buildOf, IDLE_COLOR, LOOKS, lookOf, shirtOf } from './looks';
-import { figureCivilian, figureGear, figureLeg, figureLoad, figureRifle, figureTeam } from './detail/figures';
+import { buildOf, IDLE_COLOR, LOOKS, lookOf, OPERATOR_SIDES, shirtOf } from './looks';
+import { figureCivilian, FIGURE_TROUSERS, figureGear, figureLeg, figureLoad, figureRifle, figureTeam, sideTone } from './detail/figures';
 
 const HIP_Y = 0.46;
 const HIP_X = 0.085;
+
+/** A special-forces operator but for the legs: lean, slim carrier and pack, cut-away helmet with the goggles swung up, short carbine. */
+function operator({ look: o, helmet, owner }: (typeof OPERATOR_SIDES)[number]): THREE.BufferGeometry {
+  const theirs = owner === 2;
+  const kit = sideTone(o.carrier, owner, 0.35);
+  const patch = sideTone(0x202020, owner, 0.85);
+  const fit = theirs ? 0x1d1e20 : 0x8b7a55;
+  return merge([
+    box(0.27, 0.36, 0.16, 0, 0.66, 0, o.shirt),
+    box(0.22, 0.24, 0.23, 0, 0.71, 0, kit),
+    box(0.18, 0.09, 0.05, 0, 0.65, 0.13, o.pouch),
+    box(0.16, 0.18, 0.05, 0, 0.72, -0.135, sideTone(o.pouch, owner, 0.3)),
+    box(0.1, 0.05, 0.01, 0, 0.77, -0.165, patch),
+    box(0.3, 0.06, 0.21, 0, 0.49, 0, o.strap),
+    box(0.04, 0.13, 0.07, -0.16, 0.42, 0, o.hard), // pistol
+    box(0.075, 0.08, 0.32, -0.155, 0.74, 0.13, o.cloth),
+    box(0.075, 0.08, 0.29, 0.16, 0.73, 0.1, o.cloth),
+    box(0.08, 0.05, 0.06, -0.157, 0.765, 0.04, patch),
+    box(0.08, 0.05, 0.06, 0.162, 0.755, 0.02, patch),
+    box(0.15, 0.17, 0.16, 0, 0.93, 0, theirs ? 0x18191b : o.skin),
+    theirs ? box(0.13, 0.05, 0.03, 0, 0.945, 0.08, 0x4a130c) : box(0.155, 0.08, 0.1, 0, 0.88, 0.04, 0x261d17), // glasses, beard
+    box(0.19, 0.09, 0.22, 0, 1.035, -0.005, helmet),
+    box(0.17, 0.07, 0.05, 0, 0.97, -0.09, helmet),
+    box(0.21, 0.07, 0.05, 0, 0.95, 0, o.hard), // headset
+    box(0.07, 0.015, 0.14, 0, 1.085, -0.03, patch),
+    box(0.03, 0.03, 0.06, 0, 1.075, 0.115, o.hard),
+    box(0.09, 0.07, 0.04, 0, 1.115, 0.13, 0x1a1b1a, { rx: -0.5 }), // goggles
+    box(0.04, 0.06, 0.4, 0.08, 0.76, 0.22, fit),
+    box(0.03, 0.11, 0.05, 0.08, 0.69, 0.22, theirs ? 0x141416 : 0x2b2b29),
+    box(0.035, 0.04, 0.1, 0.08, 0.81, 0.16, 0x151617),
+    box(0.04, 0.04, 0.16, 0.08, 0.765, 0.5, theirs ? 0x141517 : 0x2b2b29),
+  ]);
+}
 
 /** Procedural low-poly soldier, split so team colour and walk cycle can be applied per instance. */
 function soldierParts(): { team: THREE.BufferGeometry; gear: THREE.BufferGeometry[]; leg: THREE.BufferGeometry } {
@@ -46,17 +79,7 @@ function soldierParts(): { team: THREE.BufferGeometry; gear: THREE.BufferGeometr
       box(0.05, 0.07, 0.46, 0.08, 0.76, 0.26, COLORS.rifle),
       band(),
     ]),
-    // SF operator: balaclava, night-vision goggles, plate carrier, suppressed rifle.
-    merge([
-      box(0.18, 0.18, 0.18, 0, 0.94, 0, 0x1e1f1c),
-      box(0.16, 0.06, 0.08, 0, 1.0, 0.11, 0x2a3a2a),
-      box(0.05, 0.05, 0.06, -0.04, 1.0, 0.16, 0x5aff8a),
-      box(0.05, 0.05, 0.06, 0.04, 1.0, 0.16, 0x5aff8a),
-      box(0.32, 0.22, 0.24, 0, 0.7, 0.01, 0x2b2e26),
-      box(0.18, 0.2, 0.1, 0, 0.66, -0.16, 0x23251f),
-      box(0.045, 0.06, 0.5, 0.08, 0.76, 0.3, 0x141414),
-      box(0.06, 0.06, 0.22, 0.08, 0.76, 0.64, 0x2a2a2a),
-    ]),
+    operator(OPERATOR_SIDES[0]),
     // AT specialist: launcher tube over the shoulder, spare rocket on the back.
     merge([
       head(),
@@ -75,6 +98,7 @@ function soldierParts(): { team: THREE.BufferGeometry; gear: THREE.BufferGeometr
       box(0.38, 0.07, 0.38, 0, 1.13, 0.01, 0xd3bf8c),
       box(0.22, 0.02, 0.1, 0, 1.045, 0.18, 0x17171a),
     ]),
+    operator(OPERATOR_SIDES[1]),
   ];
   const leg = merge([
     box(0.13, 0.4, 0.15, 0, -0.2, 0, COLORS.pants),
@@ -221,14 +245,13 @@ function civilianParts(): { shirt: THREE.BufferGeometry; heads: THREE.BufferGeom
   return { shirt, heads };
 }
 
-/** Which gear mesh each unit kind wears. */
+/** Which gear mesh each unit kind wears. (Operators are 4, theirs 7: a model of their own rather than something worn.) */
 const GEAR_VARIANT: Record<number, number> = {
   [UnitKind.Rifleman]: 0,
   [UnitKind.Commander]: 6,
   [UnitKind.Gunner]: 1,
   [UnitKind.Marksman]: 2,
   [UnitKind.Engineer]: 3,
-  [UnitKind.Operator]: 4,
   [UnitKind.AT]: 5,
 };
 
@@ -282,6 +305,8 @@ export class UnitRenderer {
   private vehicleTeam: THREE.InstancedMesh[];
   private droneRotor: THREE.InstancedMesh[];
   private shadows: THREE.InstancedMesh;
+  /** What dyes the legs: everyone's, our operators', theirs. */
+  private trousers = [new THREE.Color(1, 1, 1), new THREE.Color(), new THREE.Color()];
   private phase = new Float32Array(MAX_UNITS);
   /** Rifles of people lying down (the one they wear would point into the ground). */
   private rifles: THREE.InstancedMesh;
@@ -320,7 +345,8 @@ export class UnitRenderer {
       this.group.add(im);
     }
     // Instance colours for team tint (initialise so the attribute exists).
-    for (let i = 0; i < cap; i++) this.team.setColorAt(i, this.col.setHex(0xffffff));
+    for (let i = 0; i < cap; i++) for (const im of [this.team, this.legL, this.legR]) im.setColorAt(i, this.col.setHex(0xffffff));
+    this.dye(COLORS.pants);
 
     const civ = civilianParts();
     this.civShirt = new THREE.InstancedMesh(civ.shirt, mat, cap);
@@ -415,6 +441,15 @@ export class UnitRenderer {
     this.vehicleTeam = vehicleTeamParts().map(vmesh);
   }
 
+  /** Work out what turns trousers of this colour into the operators'. */
+  private dye(from: number): void {
+    this.col.setHex(from);
+    OPERATOR_SIDES.forEach(({ look }, i) => {
+      const c = this.trousers[i + 1].setHex(look.cloth);
+      c.setRGB(c.r / this.col.r, c.g / this.col.g, c.b / this.col.b);
+    });
+  }
+
   /** Swap the blocky people for shaped ones. */
   dress(): void {
     this.shaped = true;
@@ -432,6 +467,7 @@ export class UnitRenderer {
     set(this.legR, leg.clone().scale(-1, 1, 1));
     flip(this.legR.geometry);
     set(this.civShirt, civ.shirt);
+    this.dye(FIGURE_TROUSERS);
     this.civHeads.forEach((im, i) => set(im, civ.heads[i]));
     set(this.cargo, figureLoad());
     set(this.rifles, figureRifle());
@@ -483,7 +519,7 @@ export class UnitRenderer {
   update(s: UnitDrawState): void {
     const u = this.sim.units;
     const map = this.sim.map;
-    const gearN = [0, 0, 0, 0, 0, 0, 0];
+    const gearN = this.gear.map(() => 0);
     let n = 0; // soldiers
     let c = 0; // civilians
     const heads = SIMPLE_LOOKS.map(() => 0);
@@ -612,14 +648,16 @@ export class UnitRenderer {
           this.cargo.setColorAt(cargo, this.col.setHex(CARGO_COLORS[carry] ?? 0xffffff));
           cargo++;
         }
+      } else if (body && kind === UnitKind.Operator) {
+        const g = owner === 2 ? 7 : 4;
+        this.gear[g].setMatrixAt(gearN[g]++, this.trunk);
       } else if (body) {
         this.team.setMatrixAt(n, this.trunk);
         const g = GEAR_VARIANT[kind] ?? 0;
         this.gear[g].setMatrixAt(gearN[g]++, this.trunk);
-        this.team.setColorAt(n, this.col.setHex(isCmd ? COMMANDER_TINT[owner] : TEAM_COLORS[owner] ?? 0xffffff));
-        if (kind === UnitKind.Operator) this.col.multiplyScalar(0.45), this.team.setColorAt(n, this.col);
+        this.col.setHex(isCmd ? COMMANDER_TINT[owner] : TEAM_COLORS[owner] ?? 0xffffff);
         // As muted as the sculpted soldiers, so nobody stands out where one turns into the other.
-        if (this.shaped) this.team.setColorAt(n, this.col.multiplyScalar(0.72));
+        this.team.setColorAt(n, this.shaped ? this.col.multiplyScalar(0.72) : this.col);
         n++;
       }
 
@@ -630,6 +668,9 @@ export class UnitRenderer {
         this.local.makeRotationX(right).setPosition(HIP_X, hip, 0);
         this.tmp.multiplyMatrices(this.m, this.local);
         this.legR.setMatrixAt(legs, this.tmp);
+        const dyed = this.trousers[kind === UnitKind.Operator ? (owner === 2 ? 2 : 1) : 0];
+        this.legL.setColorAt(legs, dyed);
+        this.legR.setColorAt(legs, dyed);
         legs++;
       }
 

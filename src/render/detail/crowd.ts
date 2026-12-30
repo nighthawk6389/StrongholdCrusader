@@ -23,6 +23,8 @@ export class Crowd {
   readonly group = new THREE.Group();
   /** 0..1: stronger team colours, for telling sides apart from above. */
   readonly bold = { value: 0 };
+  /** 0..1: the operators' night-vision goggles, from swung up to over the eyes. */
+  readonly goggles = { value: 0 };
   private data = new Float32Array(CROWD * WIDTH * 4);
   private tex: THREE.DataTexture;
   private layers = new Map<string, Layer>();
@@ -32,8 +34,8 @@ export class Crowd {
     this.tex = new THREE.DataTexture(this.data, WIDTH, CROWD, THREE.RGBAFormat, THREE.FloatType);
     this.tex.needsUpdate = true;
     const bones = { value: this.tex };
-    const mat = soldierMaterial(bones, this.bold);
-    const shadow = soldierShadow(bones);
+    const mat = soldierMaterial(bones, this.bold, this.goggles);
+    const shadow = soldierShadow(bones, this.goggles);
     for (const name of names) {
       const src = models.get(name)!;
       const geo = new THREE.InstancedBufferGeometry();
@@ -62,7 +64,7 @@ export class Crowd {
     return this.rows >= CROWD;
   }
 
-  /** `matrices`: column-major skinning matrices, 16 floats per bone. `shade` darkens the clothes; for civilians it's 2 and up, their looks. */
+  /** `matrices`: column-major skinning matrices, 16 floats per bone. `shade` darkens the clothes; for civilians it's 2 and up, their looks, for operators 20 and up. */
   add(models: readonly (string | null)[], matrices: Float32Array, tint: THREE.Color, shade: number): void {
     if (this.full) return;
     const r = this.rows++;

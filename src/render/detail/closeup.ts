@@ -16,7 +16,7 @@ import { CloseFort } from './fort';
 import { GroundDetail } from './groundDetail';
 import { LodView } from './lod';
 import { RICH } from '../rich/look';
-import { CAMP_NAMES, CLOSE_NAMES, countryNames, loadModels, WORLD_NAMES, type Models } from './models';
+import { CAMP_NAMES, CLOSE_NAMES, countryNames, loadModels, OPERATOR_NAMES, WORLD_NAMES, type Models } from './models';
 import { DetailVehicles } from './motor';
 import { OasisDetail } from './oasis';
 import { bakeSand } from './sandTexture';
@@ -96,7 +96,10 @@ export class CloseUp {
       world = true;
       start();
     });
-    loadModels(CLOSE_NAMES, this.models, () => {
+    // People need both of these, made side by side.
+    let half = false;
+    const people = (): void => {
+      if (!half) return void (half = true);
       const soldiers = new CloseSoldiers(sim, this.models, this.view);
       const fort = new CloseFort(sim, this.models, stage.ground.material);
       soldiers.onStep = (x, z, h, left) => this.ground.step(x, z, h, left);
@@ -108,7 +111,9 @@ export class CloseUp {
       });
       // Until the recorded movement is there (or if it never comes) they move by sums.
       void loadMoves().then((set) => set && soldiers.animate(set));
-    });
+    };
+    loadModels(CLOSE_NAMES, this.models, people);
+    loadModels(OPERATOR_NAMES, this.models, people);
   }
   /** Somebody's boot comes down (for the sound of it). */
   onFoot: ((id: number, x: number, z: number, hard: boolean) => void) | null = null;
@@ -168,7 +173,7 @@ export class CloseUp {
 
   /** 0..1: how much of the detailed world has been made. */
   get progress(): number {
-    return (this.models.size / (this.names.length + CLOSE_NAMES.length)) * 0.7 + (this.bake ? 0 : 0.2) + (this.dressed ? 0.05 : 0) + (this.soldiers ? 0.05 : 0);
+    return (this.models.size / (this.names.length + CLOSE_NAMES.length + OPERATOR_NAMES.length)) * 0.7 + (this.bake ? 0 : 0.2) + (this.dressed ? 0.05 : 0) + (this.soldiers ? 0.05 : 0);
   }
 
   /** Do the next bit of work that has to happen on the page itself. */
@@ -239,6 +244,10 @@ export class CloseUp {
       this.stage.structures.lod(this.view, v.gameDt);
       if (this.soldiers) {
         this.soldiers.crowd.bold.value = 1 - this.k;
+        // Goggles come down over the eyes at dusk and go up again at dawn.
+        const { goggles } = this.soldiers.crowd;
+        const down = light.day < 0.45 ? 1 : light.day > 0.55 ? 0 : Math.round(goggles.value);
+        goggles.value += (down - goggles.value) * (1 - Math.exp(-5 * v.dt));
         this.soldiers.update(v);
       }
       this.battle!.update(v.dt, v.gameDt, v.alpha, (x, y, z) => this.view.scale(x, y, z) > 55, v.camera, this.soldiers?.lay ?? null);

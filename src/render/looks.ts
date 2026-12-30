@@ -44,3 +44,43 @@ export const lookOf = (id: number): number => Math.floor(hash(id) * LOOKS.length
 /** How big someone is next to a soldier. */
 export const buildOf = (id: number): number => 0.89 + 0.1 * hash(id + 1013);
 export const shirtOf = (id: number, job: StructureKind | null): number => (job && JOB_COLORS[job]) ?? OWN[Math.floor(hash(id + 509) * OWN.length)];
+
+/**
+ * Special-forces operators: the same body in different colours, each look with a head and a carbine of its own
+ * (`operatorModel.ts`). The first three are the player's, the other three the enemy's.
+ */
+export interface OperatorLook {
+  /** Trousers and sleeves, shirt, plate carrier, pouches, webbing, hard parts, magazines, gloves, boots. */
+  cloth: number;
+  shirt: number;
+  carrier: number;
+  pouch: number;
+  strap: number;
+  hard: number;
+  mag: number;
+  glove: number;
+  boot: number;
+  skin: number;
+  /** Bare forearms. */
+  rolled: boolean;
+  /** Light stick, and the band on the tourniquet. */
+  light: number;
+}
+export const OPERATORS: OperatorLook[] = [
+  // Ours: green, tan and brown.
+  { cloth: 0x8d8262, shirt: 0x5d6148, carrier: 0x565b43, pouch: 0x6c6549, strap: 0x7b6d4c, hard: 0x35352f, mag: 0x8a7650, glove: 0x4b4638, boot: 0x7a6142, skin: 0xa67655, rolled: true, light: 0xa9b84a },
+  { cloth: 0x7f7a5c, shirt: 0x6f6a5a, carrier: 0x7d6a48, pouch: 0x6e5d40, strap: 0x5b5038, hard: 0x2e2d2a, mag: 0x24252a, glove: 0x7c6646, boot: 0x5f4d36, skin: 0xb98766, rolled: true, light: 0xc98a3a },
+  { cloth: 0x86805f, shirt: 0x4c5141, carrier: 0x4b503c, pouch: 0x565943, strap: 0x3f4234, hard: 0x2b2c29, mag: 0x24252a, glove: 0x2c2d2a, boot: 0x83704f, skin: 0x6d452e, rolled: false, light: 0xa9b84a },
+  // Theirs: black and charcoal (never quite black, or nothing of it shows).
+  { cloth: 0x4f5157, shirt: 0x2d2e32, carrier: 0x2a2c30, pouch: 0x36383d, strap: 0x3f4146, hard: 0x191a1c, mag: 0x1c1c1f, glove: 0x1f2022, boot: 0x2a2826, skin: 0xb98562, rolled: false, light: 0x7c1d17 },
+  { cloth: 0x3f4046, shirt: 0x26272b, carrier: 0x232428, pouch: 0x2e2f34, strap: 0x431f1f, hard: 0x161718, mag: 0x4a1916, glove: 0x1a1b1c, boot: 0x201f1e, skin: 0xb98562, rolled: false, light: 0x7c1d17 },
+  { cloth: 0x55534c, shirt: 0x302f2e, carrier: 0x31302d, pouch: 0x3d3b36, strap: 0x4a4740, hard: 0x1c1c1c, mag: 0x1c1c1f, glove: 0x242220, boot: 0x342e27, skin: 0x8a5a3c, rolled: false, light: 0x7c1d17 },
+];
+/** Someone's look: the same for as long as he lives, and different for those who came with him. */
+export const operatorLook = (owner: number, id: number): number => (id % 3) + (owner === 2 ? 3 : 0);
+
+/** The simple figures only come in two: `[ours, theirs]`, each with the look they take their colours from and the side's colour. */
+export const OPERATOR_SIDES: { look: OperatorLook; helmet: number; owner: number }[] = [
+  { look: OPERATORS[0], helmet: 0x5d6147, owner: 1 },
+  { look: OPERATORS[3], helmet: 0x1b1c1e, owner: 2 },
+];

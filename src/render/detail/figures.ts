@@ -1,5 +1,6 @@
-import type { Look } from '../looks';
-import type * as THREE from 'three';
+import * as THREE from 'three';
+import { OPERATOR_SIDES, type Look } from '../looks';
+import { TEAM_COLORS } from '../palette';
 import { Kit } from './kit';
 import { Surface as S } from './surfaces';
 
@@ -49,7 +50,7 @@ function head(k: Kit, wrap: number | null = SAND_DARK): void {
   if (wrap !== null) k.cyl(S.Cloth, wrap, 0.062, 0.085, 0.05, 0, 0.838, 0);
 }
 
-function rifle(k: Kit, x: number, y: number, len: number, o: { scope?: boolean; can?: boolean } = {}): void {
+function rifle(k: Kit, x: number, y: number, len: number, o: { scope?: boolean } = {}): void {
   k.box(S.Steel, GUN, 0.03, 0.055, 0.2, x, y, 0.2);
   k.box(S.Steel, 0x3a352c, 0.032, 0.045, 0.16, x, y, 0.37);
   k.box(S.Steel, 0x3a352c, 0.026, 0.06, 0.13, x, y - 0.008, 0.04);
@@ -57,7 +58,6 @@ function rifle(k: Kit, x: number, y: number, len: number, o: { scope?: boolean; 
   k.box(S.Steel, GUN, 0.022, 0.1, 0.045, x, y - 0.065, 0.24, { rx: 0.25 });
   k.box(S.Steel, GUN, 0.02, 0.03, 0.06, x, y + 0.045, 0.2);
   if (o.scope) k.bar(S.Steel, 0x111214, [x, y + 0.062, 0.1], [x, y + 0.062, 0.32], 0.018);
-  if (o.can) k.bar(S.Steel, 0x2a2b2c, [x, y + 0.008, len - 0.16], [x, y + 0.008, len + 0.02], 0.018);
 }
 
 function pack(k: Kit, w: number, h: number, d: number, color: number): void {
@@ -66,7 +66,55 @@ function pack(k: Kit, w: number, h: number, d: number, color: number): void {
   k.cyl(S.Canvas, 0x8d8262, 0.035, 0.035, w * 1.05, 0, 0.69 - h / 2 - 0.03, -0.14, { rz: Math.PI / 2 });
 }
 
-/** Gear per soldier type: rifleman, machine gunner, marksman, engineer, operator, AT specialist, commander. */
+/** A kit colour with this much of the side's colour in it. */
+export function sideTone(hex: number, owner: number, k: number): number {
+  return new THREE.Color(hex).lerp(new THREE.Color(TEAM_COLORS[owner] ?? 0xffffff), k).getHex();
+}
+
+/** A special-forces operator but for the legs: lean, with a slim carrier, a cut-away helmet, goggles swung up and a short carbine. */
+function operator(k: Kit, { look: o, helmet, owner }: (typeof OPERATOR_SIDES)[number]): void {
+  const theirs = owner === 2;
+  const kit = sideTone(o.carrier, owner, 0.3);
+  k.limb(S.Cloth, o.shirt, [[0, 0.49, 0, 0.1], [0, 0.6, 0.002, 0.103], [0, 0.72, 0.0, 0.126], [0, 0.82, 0, 0.09]], { flat: 0.72 });
+  for (const s of [-1, 1]) k.ball(S.Cloth, o.shirt, 0.056, s * 0.148, 0.79, 0);
+  // Carrier: plates front and back, straps, magazines, a flat pack with the side's patch.
+  k.box(S.Cloth, kit, 0.185, 0.21, 0.045, 0, 0.72, 0.088);
+  k.box(S.Cloth, kit, 0.185, 0.23, 0.04, 0, 0.72, -0.092);
+  k.box(S.Cloth, kit, 0.24, 0.07, 0.17, 0, 0.645, 0);
+  for (const s of [-1, 1]) k.box(S.Cloth, kit, 0.04, 0.03, 0.19, s * 0.068, 0.838, 0);
+  for (const x of [-0.058, 0, 0.058]) k.box(S.Cloth, o.pouch, 0.05, 0.085, 0.035, x, 0.655, 0.122);
+  k.box(S.Cloth, sideTone(o.pouch, owner, 0.25), 0.14, 0.18, 0.04, 0, 0.73, -0.128);
+  k.box(S.Cloth, sideTone(0x202020, owner, 0.85), 0.08, 0.045, 0.012, 0, 0.785, -0.15);
+  for (const s of [-1, 1]) k.box(S.Cloth, sideTone(0x202020, owner, 0.75), 0.016, 0.05, 0.05, s * 0.2, 0.755, 0.03, { rz: s * 0.4 });
+  k.bar(S.Steel, 0x151515, [0.1, 0.74, -0.1], [0.12, 1.06, -0.13], 0.005);
+  // Belt with its pouches, a pistol on the right.
+  k.cyl(S.Cloth, o.strap, 0.112, 0.114, 0.04, 0, 0.485, 0);
+  for (const [x, z] of [[0.115, -0.03], [0.05, -0.105], [-0.06, -0.1]]) k.box(S.Cloth, o.pouch, 0.055, 0.07, 0.05, x, 0.47, z);
+  k.box(S.Paint, o.hard, 0.03, 0.12, 0.05, -0.135, 0.41, 0.0);
+  // Head: beard or balaclava under a helmet cut high over the headset.
+  k.ball(S.Skin, theirs ? 0x18191b : o.skin, 0.076, 0, 0.915, 0.008, { sy: 1.15 });
+  k.cyl(S.Cloth, theirs ? 0x18191b : o.shirt, 0.045, 0.06, 0.07, 0, 0.84, 0);
+  if (theirs) k.box(S.Glass, 0x2c0d08, 0.1, 0.036, 0.03, 0, 0.93, 0.076);
+  else k.ball(S.Cloth, 0x261d17, 0.06, 0, 0.873, 0.03, { sy: 0.85 });
+  k.ball(S.Paint, helmet, 0.1, 0, 0.985, -0.008, { sy: 0.82 });
+  k.box(S.Paint, helmet, 0.15, 0.07, 0.05, 0, 0.955, -0.072);
+  k.box(S.Cloth, sideTone(0x202020, owner, 0.85), 0.05, 0.02, 0.11, 0, 1.06, -0.03, { rx: -0.12 });
+  for (const s of [-1, 1]) k.box(S.Paint, o.hard, 0.03, 0.06, 0.05, s * 0.09, 0.93, -0.004);
+  k.box(S.Paint, o.hard, 0.03, 0.03, 0.05, 0, 1.03, 0.095, { rx: -0.6 });
+  for (const s of [-1, 1]) k.bar(S.Paint, 0x1a1b1a, [s * 0.026, 1.035, 0.145], [s * 0.026, 1.095, 0.1], 0.018);
+  arms(k, o.cloth, o.glove, [0.04, 0.72, 0.15], [0.09, 0.735, 0.36]);
+  // Carbine with a suppressor and a sight.
+  const gun = theirs ? 0x17181a : 0x2b2b29;
+  const fit = theirs ? 0x1d1e20 : 0x8b7a55;
+  k.box(S.Steel, gun, 0.026, 0.05, 0.14, 0.075, 0.76, 0.17);
+  k.box(S.Paint, fit, 0.03, 0.036, 0.15, 0.075, 0.765, 0.31);
+  k.box(S.Paint, fit, 0.022, 0.06, 0.1, 0.075, 0.75, 0.035);
+  k.box(S.Paint, fit, 0.018, 0.1, 0.036, 0.075, 0.69, 0.205, { rx: -0.2 });
+  k.box(S.Steel, 0x151617, 0.026, 0.036, 0.09, 0.075, 0.808, 0.15);
+  k.bar(S.Paint, fit, [0.075, 0.767, 0.4], [0.075, 0.767, 0.52], 0.015);
+}
+
+/** Gear per soldier type: rifleman, machine gunner, marksman, engineer, our operator (all of him), AT specialist, commander, their operator. */
 export function figureGear(): THREE.BufferGeometry[] {
   const make = (seed: number, f: (k: Kit) => void): THREE.BufferGeometry => {
     const k = kit(seed);
@@ -110,19 +158,7 @@ export function figureGear(): THREE.BufferGeometry[] {
       k.box(S.Steel, 0x6a6a62, 0.1, 0.11, 0.015, -0.09, 0.98, -0.25);
       k.cyl(S.Steel, 0xc8a34a, 0.05, 0.05, 0.05, 0.11, 0.55, -0.2, { rx: Math.PI / 2 });
     }),
-    make(6, (k) => {
-      // Operator: dark kit, night-vision goggles, silencer.
-      k.ball(S.Cloth, 0x23241f, 0.087, 0, 0.915, 0.012, { sy: 1.15 });
-      k.cyl(S.Cloth, 0x23241f, 0.05, 0.085, 0.07, 0, 0.84, 0);
-      hold(k, 0x37382f, 0x1c1c1a);
-      k.box(S.Cloth, 0x2b2c26, 0.24, 0.2, 0.05, 0, 0.7, 0.115);
-      k.box(S.Cloth, 0x26271f, 0.18, 0.2, 0.07, 0, 0.68, -0.14);
-      for (const s of [-1, 1]) {
-        k.bar(S.Steel, 0x1a1b1a, [s * 0.032, 0.96, 0.08], [s * 0.032, 0.955, 0.17], 0.02);
-        k.cyl(S.Lamp, 0x4fff86, 0.016, 0.016, 0.008, s * 0.032, 0.955, 0.174, { rx: Math.PI / 2 });
-      }
-      rifle(k, 0.075, 0.76, 0.6, { scope: true, can: true });
-    }),
+    make(6, (k) => operator(k, OPERATOR_SIDES[0])),
     make(7, (k) => {
       head(k);
       arms(k, SAND, 0x4a4434, [0.13, 0.86, 0.16], [0.17, 0.86, 0.34]);
@@ -154,6 +190,7 @@ export function figureGear(): THREE.BufferGeometry[] {
       k.box(S.Cloth, 0xe0b84a, 0.07, 0.02, 0.08, 0.165, 0.87, 0);
       rifle(k, 0.075, 0.76, 0.56, { scope: true });
     }),
+    make(9, (k) => operator(k, OPERATOR_SIDES[1])),
   ];
 }
 
@@ -164,6 +201,8 @@ export function figureRifle(): THREE.BufferGeometry {
   return k.done();
 }
 
+/** The colour of the trousers under it (operators' legs are the same ones, dyed). */
+export const FIGURE_TROUSERS = SAND;
 /** One leg, hanging from the hip joint at the origin. */
 export function figureLeg(): THREE.BufferGeometry {
   const k = kit(9);

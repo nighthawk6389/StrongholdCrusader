@@ -4,12 +4,12 @@ import { DIR_X, DIR_Z } from '../../sim/flowfield';
 import { UNIT_TYPES, UnitKind } from '../../sim/unitTypes';
 import { Task } from '../../sim/units';
 import { COMMANDER_TINT, TEAM_COLORS } from '../palette';
-import { buildOf, lookOf, shirtOf } from '../looks';
+import { buildOf, lookOf, operatorLook, shirtOf } from '../looks';
 import type { MoveSet } from './animator';
 import { Crowd } from './crowd';
 import { Crumple, groundTilt, lyingPose, LYING, poseMatrices, restingPose, type Pose } from './fallen';
 import type { LodView } from './lod';
-import { PEOPLE } from './models';
+import { OPERATOR_NAMES, PEOPLE } from './models';
 import { Bone, BONES, SOLDIER_SCALE } from './soldierModel';
 import { SoldierRig, type GripPose, type SoldierPose, type RopePose } from './soldierRig';
 
@@ -24,7 +24,7 @@ const MAX_UP = 120;
 /** Below this many pixels per unit people move at half the frame rate (they only slide along in between). */
 const HALF_RATE = 48;
 
-/** What each kind wears over the common model. */
+/** What each kind wears over the common model (operators have a model of their own). */
 const GEAR: Record<number, string | null> = {
   [UnitKind.Rifleman]: null,
   [UnitKind.Commander]: 'gear6',
@@ -32,7 +32,7 @@ const GEAR: Record<number, string | null> = {
   [UnitKind.Gunner]: 'gear1',
   [UnitKind.Marksman]: 'gear2',
   [UnitKind.Engineer]: 'gear3',
-  [UnitKind.Operator]: 'gear4',
+  [UnitKind.Operator]: null,
   [UnitKind.AT]: 'gear5',
 };
 
@@ -129,7 +129,7 @@ export class CloseSoldiers {
     models: Map<string, THREE.BufferGeometry>,
     private view: LodView,
   ) {
-    this.crowd = new Crowd(models, [...PEOPLE, 'gear1', 'gear2', 'gear3', 'gear4', 'gear5', 'gear6']);
+    this.crowd = new Crowd(models, [...PEOPLE, ...OPERATOR_NAMES, 'gear1', 'gear2', 'gear3', 'gear5', 'gear6']);
   }
 
   /** The recordings have arrived: everyone moves by them from now on. */
@@ -207,7 +207,10 @@ export class CloseSoldiers {
       const b = job >= 0 ? this.sim.structureById(job) : undefined;
       this.col.setHex(shirtOf(id, b?.kind ?? null));
     } else this.col.setHex((kind === UnitKind.Commander ? COMMANDER_TINT[owner] : TEAM_COLORS[owner]) ?? 0xaaaaaa);
-    this.crowd.add([(civ ? 'civilian' : 'soldier') + level, GEAR[kind] ?? null], matrices, this.col, civ ? 2 + lookOf(id) : kind === UnitKind.Operator ? 0.45 : 1);
+    if (kind === UnitKind.Operator) {
+      const look = operatorLook(owner, id);
+      this.crowd.add([`operator${level}`, `ops${level}${look}`], matrices, this.col, 20 + look);
+    } else this.crowd.add([(civ ? 'civilian' : 'soldier') + level, GEAR[kind] ?? null], matrices, this.col, civ ? 2 + lookOf(id) : 1);
   }
 
   /** Everyone on their feet and everyone going down. Follow with `lay` for the fallen, then `end`. */

@@ -53,9 +53,9 @@ export const REST: readonly (readonly [number, number, number])[] = (() => {
 })();
 
 /** What a surface is made of: picks its texture and shine in the shader. */
-const Mat = { Cloth: 0, Nylon: 1, Skin: 2, Hard: 3, Metal: 4, Rubber: 5, Glass: 6, Plain: 7 } as const;
+export const Mat = { Cloth: 0, Nylon: 1, Skin: 2, Hard: 3, Metal: 4, Rubber: 5, Glass: 6, Plain: 7, Camo: 8, Glow: 9 } as const;
 
-interface Paint {
+export interface Paint {
   color: number;
   mat: number;
   /** How much of the team colour shows, 0..1. */
@@ -84,12 +84,12 @@ const TANHARD: Paint = { color: 0x8b7a55, mat: Mat.Hard };
 const STEEL: Paint = { color: 0x24252a, mat: Mat.Metal };
 const GLASS: Paint = { color: 0x0c0f14, mat: Mat.Glass };
 
-type Geo = THREE.BufferGeometry;
+export type Geo = THREE.BufferGeometry;
 
 const tmpColor = new THREE.Color();
 
 /** Paint a part and fix it to one bone (or weight it by position when `bone` is a function). */
-function finish(g: Geo, paint: Paint | ((x: number, y: number, z: number) => Paint), bone: number | ((x: number, y: number, z: number, out: number[]) => void)): Geo {
+export function finish(g: Geo, paint: Paint | ((x: number, y: number, z: number) => Paint), bone: number | ((x: number, y: number, z: number, out: number[]) => void)): Geo {
   const p = g.getAttribute('position');
   const n = p.count;
   const col = new Float32Array(n * 3);
@@ -135,7 +135,7 @@ function finish(g: Geo, paint: Paint | ((x: number, y: number, z: number) => Pai
   return g;
 }
 
-function turned(g: Geo, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0): Geo {
+export function turned(g: Geo, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0): Geo {
   if (rx) g.rotateX(rx);
   if (ry) g.rotateY(ry);
   if (rz) g.rotateZ(rz);
@@ -143,11 +143,16 @@ function turned(g: Geo, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0)
 }
 
 /** Set while building the lighter model: small hard parts become plain boxes. */
-let plain = false;
+export let plain = false;
 /** Set while building the roughest model: the rifle's smallest parts are left out. */
-let rough = false;
+export let rough = false;
+/** Set both; the operators are built from the same parts. */
+export function fineness(isPlain: boolean, isRough: boolean): void {
+  plain = isPlain;
+  rough = isRough;
+}
 
-function slab(w: number, h: number, d: number, r: number, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0): Geo {
+export function slab(w: number, h: number, d: number, r: number, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0): Geo {
   let g: Geo;
   if (plain) {
     g = new THREE.BoxGeometry(w, h, d);
@@ -158,7 +163,7 @@ function slab(w: number, h: number, d: number, r: number, x: number, y: number, 
 }
 
 /** A round bar along z. */
-function rod(rFront: number, rBack: number, len: number, x: number, y: number, z: number, seg = 14, rx = 0, ry = 0, rz = 0): Geo {
+export function rod(rFront: number, rBack: number, len: number, x: number, y: number, z: number, seg = 14, rx = 0, ry = 0, rz = 0): Geo {
   const g = new THREE.CylinderGeometry(rFront, rBack, len, seg);
   g.deleteAttribute('uv');
   g.clearGroups();
@@ -166,25 +171,25 @@ function rod(rFront: number, rBack: number, len: number, x: number, y: number, z
   return turned(g, x, y, z, rx, ry, rz);
 }
 
-function tube(points: [number, number, number][], r: number, seg = 24): Geo {
+export function tube(points: [number, number, number][], r: number, seg = 24): Geo {
   const g = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p))), plain ? seg >> 1 : seg, r, plain ? 4 : 6);
   g.deleteAttribute('uv');
   return g;
 }
 
-function smooth(a: number, b: number, x: number): number {
+export function smooth(a: number, b: number, x: number): number {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
 }
 
-function bump(d: number, w: number): number {
+export function bump(d: number, w: number): number {
   return Math.exp(-(d * d) / (w * w));
 }
 
 // ------------------------------------------------------------------ weights
 
 /** Torso weights by height. */
-function torsoWeights(_x: number, y: number, _z: number, w: number[]): void {
+export function torsoWeights(_x: number, y: number, _z: number, w: number[]): void {
   const s = smooth(1.0, 1.12, y);
   const c = smooth(1.12, 1.3, y);
   w[Bone.Hips] = 1 - s;
@@ -193,7 +198,7 @@ function torsoWeights(_x: number, y: number, _z: number, w: number[]): void {
 }
 
 /** The uniform: torso, sleeves and trousers blend into each other at the joints. */
-function clothWeights(x: number, y: number, z: number, w: number[]): void {
+export function clothWeights(x: number, y: number, z: number, w: number[]): void {
   const left = x > 0;
   const ax = Math.abs(x);
   const [sx, sy] = REST[Bone.ArmL];
@@ -227,7 +232,7 @@ function clothWeights(x: number, y: number, z: number, w: number[]): void {
 }
 
 /** Boots bend at the ankle. */
-function footWeights(x: number, y: number, _z: number, w: number[]): void {
+export function footWeights(x: number, y: number, _z: number, w: number[]): void {
   const shin = smooth(0.11, 0.19, y);
   w[x > 0 ? Bone.FootL : Bone.FootR] = 1 - shin;
   w[x > 0 ? Bone.ShinL : Bone.ShinR] = shin;
@@ -393,7 +398,7 @@ function soleSdf(x: number, y: number, z: number): number {
 }
 
 /** Gloved fist closed round a bar: in hand space (wrist at the origin, knuckles along +y, bar along z). */
-function handSdf(x: number, y: number, z: number): number {
+export function handSdf(x: number, y: number, z: number): number {
   let d = roundBox(x, y, z, -0.006, 0.045, 0, 0.015, 0.045, 0.041, 0.014);
   d = smin(d, limb(x, y, z, 0, -0.018, 0, -0.002, 0.02, 0, 0.028, 0.029), 0.02);
   for (let k = 0; k < 4; k++) {
@@ -585,8 +590,8 @@ function rifle(): Geo[] {
 
 /**
  * What sets each kind of soldier apart, worn on top of the common model. Index matches the unit
- * renderer's gear variants: 1 machine gunner, 2 marksman, 3 engineer, 4 operator, 5 anti-tank,
- * 6 officer.
+ * renderer's gear variants: 1 machine gunner, 2 marksman, 3 engineer, 5 anti-tank,
+ * 6 officer (4, the operators, have a model of their own).
  */
 export function buildGear(variant: number): Geo {
   const out: Geo[] = [];
@@ -624,15 +629,6 @@ export function buildGear(variant: number): Geo {
     chest(slab(0.13, 0.17, 0.012, 0.005, 0.165, 1.05, -0.3, 0.1), STEEL);
     chest(turned(rod(0.04, 0.04, 0.22, 0, 0, 0, 14), 0, 1.5, -0.24, 0, Math.PI / 2), { color: 0xc77a2a, mat: Mat.Nylon });
     chest(slab(0.03, 0.06, 0.03, 0.006, -0.1, 1.42, 0.16), HARD);
-  } else if (variant === 4) {
-    // Night-vision tubes flipped up on the helmet, suppressor.
-    for (const sx of [-1, 1]) {
-      head(turned(rod(0.02, 0.017, 0.09, 0, 0, 0, 14), sx * 0.032, 1.822, 0.125, -0.75), HARD);
-      head(turned(rod(0.017, 0.017, 0.004, 0, 0, 0, 14), sx * 0.032, 1.854, 0.159, -0.75), GLASS);
-    }
-    head(slab(0.09, 0.02, 0.03, 0.006, 0, 1.802, 0.112, -0.4), HARD);
-    head(slab(0.07, 0.05, 0.03, 0.008, 0, 1.745, -0.152, 0.25), HARD);
-    gun(rod(0.019, 0.019, 0.17, 0, 0.068, 0.63, 16), HARD);
   } else if (variant === 5) {
     // Launcher slung across the pack.
     chest(turned(rod(0.047, 0.047, 0.86, 0, 0, 0, 18), 0.02, 1.33, -0.34, 0, Math.PI / 2, 0.95), TANHARD);

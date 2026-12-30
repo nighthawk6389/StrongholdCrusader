@@ -7,7 +7,9 @@ import { buildFarTower, buildLine, buildSearchHead, buildTowerGun, LINE_SHAPES, 
 import { ACACIAS, BOULDERS, buildAcacia, buildBoulder, buildBrush, buildBush, buildGrass, buildPalm, buildReeds, buildRubble, buildRuin, GRASSES, PALMS, RUBBLES, RUINS } from './nature';
 import { buildScenery } from './scenery';
 import { buildGear, civilianSteps, merged, type SoldierDetail, soldierSteps } from './soldierModel';
+import { buildOperatorLook, operatorSteps } from './operatorModel';
 import { buildVehiclePart, VEHICLE_PARTS } from './vehicles';
+import { OPERATORS } from '../looks';
 import { buildClutter, CLUTTER_NAMES } from '../rich/clutterModels';
 
 const each = (n: number, f: (i: number) => string[]): string[] => Array.from({ length: n }, (_, i) => f(i)).flat();
@@ -40,6 +42,9 @@ export const CAMP_NAMES: string[] = CLUTTER_NAMES.flatMap((n) => both(`c:${n}`))
 /** The sculpted people, finest last because they take longest to make. */
 export const PEOPLE = ['soldierFar', 'civilianFar', 'civilianNear', 'soldierNear', 'soldierHero'];
 
+/** Special-forces operators: one body, and for each look a head and a carbine. */
+export const OPERATOR_NAMES: string[] = ['Far', 'Near', 'Hero'].flatMap((l) => [`operator${l}`, ...each(OPERATORS.length, (i) => [`ops${l}${i}`])]);
+
 /** Only needed when you look closely. */
 export const CLOSE_NAMES: string[] = [
   ...each(PANELS, (i) => [`panel${i}`]),
@@ -48,7 +53,6 @@ export const CLOSE_NAMES: string[] = [
   'gear1',
   'gear2',
   'gear3',
-  'gear4',
   'gear5',
   'gear6',
   ...PEOPLE,
@@ -82,6 +86,8 @@ export function buildModel(name: string): THREE.BufferGeometry {
   if (is('bag')) return buildBag(n);
   if (is('gear')) return buildGear(n);
   if (is('soldier')) return merged(soldierSteps(name.slice(7).toLowerCase() as SoldierDetail).map((f) => f()));
+  if (is('operator')) return merged(operatorSteps(name.slice(8).toLowerCase() as SoldierDetail).map((f) => f()));
+  if (is('ops')) return buildOperatorLook(n, name.slice(3, -1).toLowerCase() as SoldierDetail);
   if (is('civilian')) return merged(civilianSteps(name.slice(8).toLowerCase() as 'near' | 'far').map((f) => f()));
   throw new Error(`unknown model ${name}`);
 }
