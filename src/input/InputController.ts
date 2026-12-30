@@ -721,7 +721,7 @@ export class InputController {
           break;
         case 'Enter':
           e.preventDefault();
-          this.game.answerCall();
+          if (!e.repeat) this.game.enter();
           break;
       }
       return;
@@ -733,7 +733,7 @@ export class InputController {
         break;
       case 'Enter':
         if (e.target instanceof HTMLButtonElement) break; // that presses the button
-        this.game.answerCall();
+        if (!e.repeat) this.game.enter();
         break;
       case 'KeyV':
         this.game.startFlare();

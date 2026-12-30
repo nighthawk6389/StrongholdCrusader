@@ -547,12 +547,14 @@ export class Sim {
       goalLayer = 0;
       goal = map.nearestOnLayer(Math.floor(x), Math.floor(z), 0, team, 6);
     }
+    // (Nothing on wheels goes into a house: as near to it as it gets.)
+    if (goal >= 0 && vehicle && map.lid[goal]) goal = map.nearestOutside(goal, team);
     if (goal < 0) return false;
     const exact = map.walkableAt(x, z, goalLayer, team) && Math.floor(x) + Math.floor(z) * map.width === goal;
     u.goalX[i] = exact ? x : (goal % map.width) + 0.5;
     u.goalZ[i] = exact ? z : Math.floor(goal / map.width) + 0.5;
     u.goalLayer[i] = goalLayer;
-    const shared = fieldTile >= 0 && map.walkable(fieldTile % map.width, Math.floor(fieldTile / map.width), goalLayer, team);
+    const shared = fieldTile >= 0 && !(vehicle && map.lid[fieldTile]) && map.walkable(fieldTile % map.width, Math.floor(fieldTile / map.width), goalLayer, team);
     const climb = UNIT_TYPES[u.kind[i]].climber;
     // Climbers go over walls rather than through them.
     u.field[i] = fieldKey(map, { goal: shared ? fieldTile : goal, goalLayer, team, breach: breach && !climb, climb, ground: vehicle });
@@ -571,6 +573,14 @@ export class Sim {
   /** How well unit i can move right now: pinned down, caught in wire or still getting up (1 = freely). */
   footing(i: number): number {
     return (this.units.suppressed[i] > 0 ? 0.6 : 1) * (this.traps.onEnemyWire(i) ? WIRE_SLOW : 1) * this.tactics.footing(i) * (this.map.relief ? this.going(i) : 1);
+  }
+
+  /** Making for a house (or its roof), and not in it yet: standing about on the steps isn't good enough. */
+  private onTheWayIn(i: number): boolean {
+    const { map, units: u } = this;
+    if (!map.houses.length) return false;
+    const to = map.house[map.idx(Math.floor(u.goalX[i]), Math.floor(u.goalZ[i]))];
+    return to > 0 && map.house[map.idx(Math.floor(u.x[i]), Math.floor(u.z[i]))] !== to;
   }
 
   /** Real ground: roads are quick, tall grass and climbing are slow. */
@@ -608,7 +618,7 @@ export class Sim {
     if (dist < u.navBest[i] - 0.15) {
       u.navBest[i] = dist;
       u.navBestTick[i] = this.tick;
-    } else if (layer === u.goalLayer[i] && dist < 8 && this.tick - u.navBestTick[i] > (dist < 4.5 ? 36 : 80)) {
+    } else if (layer === u.goalLayer[i] && dist < 8 && this.tick - u.navBestTick[i] > (this.onTheWayIn(i) ? 260 : dist < 4.5 ? 36 : 80)) {
       u.vx[i] = u.vz[i] = 0;
       return Nav.Stuck;
     }
@@ -662,7 +672,7 @@ export class Sim {
       }
     }
 
-    const speed = this.tactics.setOff(i) * type.speed * speedMul * this.footing(i) * Math.min(1, 0.3 + dist / 1.0);
+    const speed = this.tactics.setOff(i) * type.speed * speedMul * (this.mission?.pace(this, i) ?? 1) * this.footing(i) * Math.min(1, 0.3 + dist / 1.0);
     u.vx[i] = u.vx[i] * 0.35 + dirX * speed * 0.65;
     u.vz[i] = u.vz[i] * 0.35 + dirZ * speed * 0.65;
     const moved = this.moveWithCollision(i, u.vx[i] * TICK_SEC, u.vz[i] * TICK_SEC);
@@ -1366,7 +1376,8 @@ export class Sim {
     const layer = u.layer[i];
     const team = u.owner[i];
     const r = layer === 1 ? 0 : UNIT_TYPES[u.kind[i]].radius;
-    const ok = (px: number, pz: number): boolean => map.walkableAt(px, pz, layer, team);
+    const outside = map.houses.length > 0 && UNIT_TYPES[u.kind[i]].vehicle && !map.indoors(u.x[i], u.z[i]);
+    const ok = (px: number, pz: number): boolean => map.walkableAt(px, pz, layer, team) && !(outside && map.indoors(px, pz));
     const x = u.x[i];
     const z = u.z[i];
     let nx = x + dx;

@@ -31,7 +31,7 @@ export interface Spot extends Point {
   up?: boolean;
 }
 
-export type MissionKey = 'blackout' | 'relief' | 'homecoming' | 'storm' | 'convoy' | 'longshot' | 'quarter' | 'turncoat' | 'founding' | 'eve' | 'fort' | 'hold' | 'vigil';
+export type MissionKey = 'blackout' | 'relief' | 'homecoming' | 'storm' | 'convoy' | 'longshot' | 'quarter' | 'market' | 'turncoat' | 'founding' | 'eve' | 'fort' | 'hold' | 'vigil';
 
 export interface MissionInfo {
   key: MissionKey;
@@ -77,6 +77,10 @@ export interface MissionScript {
   siege?: boolean;
   /** Places so good to hide in that nobody notices whoever keeps still there. */
   hides?: readonly Point[];
+  /** Soldier i of yours is where nobody on the other side would notice them just now. */
+  unseen?(m: Mission, sim: Sim, i: number): boolean;
+  /** How fast unit i goes, compared to what it can do. */
+  pace?(m: Mission, sim: Sim, i: number): number;
   /** Something you can do once, from the card: what it says on the button (null: not now), and doing it. */
   action?(m: Mission, sim: Sim): string | null;
   act?(m: Mission, sim: Sim): void;

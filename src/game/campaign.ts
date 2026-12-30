@@ -16,7 +16,7 @@ import type { MatchSetup } from './setup';
  * down the road, the siege of that fort the day after, then holding on to both when they want it back, and once more
  * some nights later. What you build and what you break stays that way. This file is the rules and what's kept in the browser; the words are in story.ts.
  */
-export type DayKey = Exclude<MissionKey, 'relief' | 'quarter'>;
+export type DayKey = Exclude<MissionKey, 'relief' | 'quarter' | 'market'>;
 export const DAYS: readonly DayKey[] = ['founding', 'eve', 'fort', 'hold', 'convoy', 'homecoming', 'vigil', 'storm', 'blackout', 'longshot', 'turncoat'];
 /** The days fought in your own castle: it is there as you left it, and it is written down again at the end of each. */
 export const AT_HOME: readonly MissionKey[] = ['fort', 'hold', 'vigil'];

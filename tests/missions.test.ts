@@ -45,7 +45,7 @@ function hands(sim: Sim, i: number, run: (sec: number) => void): void {
 
 describe('missions', () => {
   it('each start in the right view, with a plan and three bonus goals', () => {
-    const view: Record<MissionKey, string> = { founding: 'command', eve: 'foot', fort: 'command', hold: 'command', vigil: 'command', blackout: 'foot', relief: 'command', homecoming: 'drone', storm: 'foot', convoy: 'command', longshot: 'foot', quarter: 'command', turncoat: 'foot' };
+    const view: Record<MissionKey, string> = { founding: 'command', eve: 'foot', fort: 'command', hold: 'command', vigil: 'command', blackout: 'foot', relief: 'command', homecoming: 'drone', storm: 'foot', convoy: 'command', longshot: 'foot', quarter: 'command', market: 'command', turncoat: 'foot' };
     for (const key of MISSION_KEYS) {
       const { sim, m, log, run } = play(key);
       run(1);

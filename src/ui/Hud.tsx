@@ -853,8 +853,12 @@ function RtsPanel({ game }: { game: GameActions }) {
             )}
             <div className="muted small hint">
               {s.isTouch
-                ? 'Tap ground to move (twice: run) · tap a wall top or roof to go up · tap an enemy to attack'
-                : 'Right-click: move (twice: run) · on a wall top or roof: go up · on an enemy: attack'}
+                ? s.houses
+                  ? 'Tap ground to move (twice: run) · tap a house to go in, its steps to go up · tap an enemy to attack'
+                  : 'Tap ground to move (twice: run) · tap a wall top or roof to go up · tap an enemy to attack'
+                : s.houses
+                  ? 'Right-click: move (twice: run) · on a house: go in · on its steps: up to the roof · on an enemy: attack'
+                  : 'Right-click: move (twice: run) · on a wall top or roof: go up · on an enemy: attack'}
             </div>
             <div className="row">
               <Btn onClick={() => game.takeControl()} className="primary" title="Take direct control (F)">

@@ -8,6 +8,8 @@ import { UNIT_TYPES, UnitKind } from './unitTypes';
 import { MAX_UNITS, Order, Posture, STANCE_HOLD_FIRE } from './units';
 import { NOISE_SEC } from './vision';
 
+/** Rockets from a roof do this much more to what's down in the street. */
+const FROM_ABOVE = 1.7;
 const ENGAGE_INTERVAL = 4;
 const CHARGE_DAMAGE = 520;
 /** What the mission wants blown up wins over anything else within reach. */
@@ -434,6 +436,7 @@ export class Combat {
       u.target[i] = -1;
       return;
     }
+    const type = UNIT_TYPES[u.kind[i]];
     const dist = Math.hypot(u.x[t] - u.x[i], u.z[t] - u.z[i]);
     if (dist <= this.reachTo(i, t) && this.los(i, t) && sim.vision.isSeen(u.owner[i], t)) {
       sim.tactics.seenAt[i] = sim.tick + 1;
@@ -443,9 +446,12 @@ export class Combat {
     // Out of sight: go to where they were last seen, and leave it there if they've gone.
     const known = sim.vision.isSeen(u.owner[i], t);
     if (u.repath[i] === 0 && (known || u.field[i] < 0)) {
-      const layer = u.layer[i] === 1 && u.layer[t] === 1 ? 1 : 0;
-      sim.setDestination(i, u.x[t], u.z[t], layer);
       u.repath[i] = 20;
+      // In a house: from another window, or further along the roof, before running out into the street after them.
+      const spot = known && !type.vehicle && !type.fly ? sim.rooms.vantage(i, t) : null;
+      if (spot) sim.setDestination(i, spot.x, spot.z, u.layer[i]);
+      else if (known && sim.rooms.house(i) && Math.hypot(u.vx[t], u.vz[t]) > 0.3 && dist < this.reachTo(i, t) * 1.8) sim.setDestination(i, u.x[i], u.z[i], u.layer[i]);
+      else sim.setDestination(i, u.x[t], u.z[t], u.layer[i] === 1 && u.layer[t] === 1 ? 1 : 0);
     }
     const r = sim.tactics.travel(i);
     if (r === Nav.Unreachable || (!known && r !== Nav.Moving)) {
@@ -1862,12 +1868,19 @@ export class Combat {
     return best;
   }
 
+  /** On top of a house, with vehicle j down in the street below: the armor is thinnest where nobody expects anything. */
+  private fromRoof(i: number, j: number): boolean {
+    const { map, units: u } = this.sim;
+    return u.layer[i] === 1 && u.layer[j] === 0 && map.house[map.idx(Math.floor(u.x[i]), Math.floor(u.z[i]))] > 0 && Math.hypot(u.x[i] - u.x[j], u.z[i] - u.z[j]) < 14;
+  }
+
   /** `ap`: armor-piercing (rockets, tank guns, explosives) ignores a vehicle's armor. `quiet`: without a sound. */
   damageUnit(j: number, dmg: number, attacker: number, ap = false, quiet = false): void {
     const sim = this.sim;
     const u = sim.units;
     if (!u.alive[j] || sim.devices.hidden(j)) return;
     if (!ap) dmg *= UNIT_TYPES[u.kind[j]].armor;
+    else if (attacker >= 0 && UNIT_TYPES[u.kind[j]].vehicle && this.fromRoof(attacker, j)) dmg *= FROM_ABOVE;
     if (u.owner[j] === sim.outfit.owner && serves(u.kind[j])) dmg *= sim.outfit.armour;
     sim.service.credit(attacker, j, dmg);
     u.hp[j] -= dmg;

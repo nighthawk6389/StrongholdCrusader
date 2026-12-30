@@ -45,6 +45,10 @@ export interface TipFacts {
   enemiesNear: boolean;
   /** One of the big maps, with hills, roofs and long grass. */
   country: boolean;
+  /** There are houses here to go into. */
+  houses: boolean;
+  /** On foot: flashbangs left. */
+  flash: number;
   /** On foot: standing in long grass or crops, or up on a roof, a tank or a lookout. */
   inGrass: boolean;
   aloft: boolean;
@@ -112,6 +116,15 @@ export const TIPS: Tip[] = [
     touch: 'From up here you see over walls and grass, and your rounds carry further. Crouch and the edge covers you.',
     when: (f) => f.aloft,
   },
+  {
+    id: 'flash',
+    view: 'control',
+    missions: true,
+    title: 'Clearing a room',
+    desktop: 'Throw a flashbang through the door with X, look away until it goes off, then go in. For a few seconds nobody in there can shoot back.',
+    touch: 'Throw a flashbang through the door with Flash, look away until it goes off, then go in. For a few seconds nobody in there can shoot back.',
+    when: (f) => f.houses && f.flash > 0 && f.playing !== null,
+  },
   // ---- from above, urgent first
   {
     id: 'my-gate',
@@ -145,6 +158,15 @@ export const TIPS: Tip[] = [
     desktop: 'Press Tab to go straight to it. Red marks on the map show the others.',
     touch: 'Tap the warning beside the map to go straight to it. Red marks on the map show the others.',
     when: (f) => f.attacked,
+  },
+  {
+    id: 'houses',
+    view: 'rts',
+    missions: true,
+    title: 'Into the houses',
+    desktop: 'Right-click a house with soldiers selected and they clear it, then take the windows. Right-click its outside steps to send them up to the roof.',
+    touch: 'Tap a house with soldiers selected and they clear it, then take the windows. Tap its outside steps to send them up to the roof.',
+    when: (f) => f.houses && f.selected > 0,
   },
   {
     id: 'calls',

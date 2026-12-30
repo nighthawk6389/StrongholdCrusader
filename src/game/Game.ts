@@ -369,6 +369,7 @@ export class Game implements GameActions {
     const label = { easy: 'Easy', normal: 'Normal', hard: 'Hard' }[difficulty];
     setHud({
       isTouch,
+      houses: this.sim.map.houses.length > 0,
       gameMode: mode,
       country: this.sim.map.relief ? mapInfo(setup.map).name : null,
       opponent: scenario.ai
@@ -1222,6 +1223,13 @@ export class Game implements GameActions {
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(this.miniTerrain, view.x, view.z, view.w, view.h, 0, 0, ctx.canvas.width, ctx.canvas.height);
+  }
+
+  /** The Enter key: whoever is calling for help comes first, then the button on the mission's card. */
+  enter(): void {
+    const { mission } = useHud.getState();
+    if ((mission?.action || mission?.skippable) && !openCalls(this.radio.entries, this.controlled >= 0 ? this.controlledTeam : -1).length) this.missionReady();
+    else this.answerCall();
   }
 
   missionReady(): void {
@@ -2799,7 +2807,9 @@ export class Game implements GameActions {
       myPowerOut: sim.devices.dark(player),
       calls: hud.view === 'rts' ? openCalls(hud.radio, -1).length : 0,
       enemiesNear: near,
-      country: sim.map.relief,
+      country: sim.map.relief && !sim.map.houses.length,
+      houses: sim.map.houses.length > 0,
+      flash: hud.control?.flash ?? 0,
       inGrass: c >= 0 && u.layer[c] === 0 && sim.map.inBrush(u.x[c], u.z[c]),
       aloft: c >= 0 && u.layer[c] === 1 && sim.map.structAt[sim.map.idx(Math.floor(u.x[c]), Math.floor(u.z[c]))] === 0,
     };

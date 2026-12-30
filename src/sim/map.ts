@@ -393,6 +393,21 @@ export class GameMap {
     return -1;
   }
 
+  /** The free tile out of doors nearest to one that's inside a house, or -1. */
+  nearestOutside(tile: number, team: number): number {
+    const [tx, tz] = [tile % this.width, Math.floor(tile / this.width)];
+    let best = -1;
+    let bestD = Infinity;
+    for (let dz = -9; dz <= 9; dz++) {
+      for (let dx = -9; dx <= 9; dx++) {
+        const d = dx * dx + dz * dz;
+        if (d >= bestD || !this.walkable(tx + dx, tz + dz, 0, team) || this.lid[this.idx(tx + dx, tz + dz)]) continue;
+        [best, bestD] = [this.idx(tx + dx, tz + dz), d];
+      }
+    }
+    return best;
+  }
+
   /** Straight-line walkability on a layer (sampled). Deck movement ignores unit radius. */
   segmentClearOn(
     x0: number,

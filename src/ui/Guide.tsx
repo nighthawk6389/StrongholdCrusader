@@ -147,7 +147,7 @@ const ABOVE: Row[] = [
   ['K', 'Hold position'],
   ['Ctrl 1–9', 'Save a group (1–9 picks it again)'],
   ['Tab', 'Go to the latest attack'],
-  ['Enter', 'Take over the team that called for help'],
+  ['Enter', 'Take over the team that called for help, or press the button on the mission card'],
   ['F', 'Step into the selected soldier, drone, gun tower or searchlight'],
   ['V', 'Fire a flare'],
   ['Y', 'Set where new soldiers gather'],
@@ -164,6 +164,7 @@ const FOOT: Row[] = [
   ['C', 'Crouch'],
   ['Space', 'Use what is in front of you: a rope, a switch, a guard from behind'],
   ['Q', 'Throw a stone'],
+  ['X', 'Throw a flashbang'],
   ['G', 'Plant a charge'],
   ['N', 'Night vision'],
   ['1 2 3', 'Squad: attack that, hold that, back to me'],
@@ -193,6 +194,7 @@ const TOUCH_FOOT: Row[] = [
   ['Aim', 'Look down the sights'],
   ['The_prompt', 'Use what is in front of you: a rope, a switch, a guard from behind'],
   ['Stone', 'Throw one to draw a guard away'],
+  ['Flash', 'Throw a flashbang where you’re aiming'],
   ['Attack Hold On_me', 'Order your squad about'],
   ['Swap', 'Become the next soldier'],
   ['Exit', 'Back up to the whole battle'],
@@ -277,6 +279,22 @@ const SECTIONS: Section[] = [
           ['Cover.', 'Low walls, wrecks, crates and trench edges stop bullets from the front. Soldiers look for them by themselves.'],
           ['Roads', 'are quicker, for people and even more for vehicles, and everybody knows it. Dry river beds and the backs of hills are slower and out of sight.'],
           ['Water', 'can only be crossed at fords and causeways. A few soldiers can hold one.'],
+        ]}
+      />
+    ),
+  },
+  {
+    key: 'houses',
+    name: 'Houses',
+    body: (touch) => (
+      <Points
+        list={[
+          ['In the old quarter and the market town', `soldiers can go into the houses. ${touch ? 'Tap' : 'Right-click'} one to send them in, or its outside steps to send them up to the roof.`],
+          ['Going in,', 'a team lines up beside the door and listens. If somebody is in there, a flashbang goes in first, if they have one. A green light by the door means every room has been looked at.'],
+          ['Then they spread out:', 'everybody takes a window with a view of the street, or a stretch of the roof’s edge. If one of them falls, another takes over the window.'],
+          ['Told to attack,', 'they look for a window or an edge they can hit the target from before they leave the house.'],
+          ['From a roof', 'rockets hit vehicles in the street below where the armor is thinnest, and do well over half as much damage again.'],
+          ['Flashbangs', `blind and deafen everybody near them for a few seconds, your own people too. ${touch ? 'Tap Flash' : 'Press X'} to throw one, and look away.`],
         ]}
       />
     ),

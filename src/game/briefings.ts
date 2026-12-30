@@ -1,5 +1,6 @@
 import { ENEMY } from '../sim/missions/common';
 import { SPOTS } from '../sim/missions/fortGround';
+import { CHARGES, PICKUP } from '../sim/missions/marketGround';
 import { WAYS_IN } from '../sim/missions/quarterGround';
 import { LOOKOUT, WAY } from '../sim/missions/storm';
 import type { Difficulty } from '../sim/ai';
@@ -280,6 +281,28 @@ export const BRIEFINGS: Record<MissionKey, BriefingText> = {
     ],
     quiet: false,
   },
+  market: {
+    situation:
+      'They’re moving everything they have left in the valley, and there’s only one road for it: Long Street, straight through the market town. The people who live there left a week ago. You have twenty people, three rocket launchers, and two big charges under the road, one at each end. In under three minutes the first engine will turn the corner, and by then everybody should be behind a window.',
+    have: ['Eight riflemen and two gunners, in two squads', 'Three rocket soldiers and an engineer', 'Four operators with flashbangs, and two marksmen', 'Two charges under the road, and enough steel for a few mines'],
+    watch: [
+      'The column: armoured cars at both ends, trucks full of soldiers, and a tank in the middle. More of everything on Hard',
+      'Whoever is out in the street when they come gets seen, and then the surprise is gone',
+      'The tank can push the wreckage aside. That takes it about half a minute',
+      'Riflemen, gunners, a marksman and special forces get out of the trucks and come into the houses after you',
+      'If three vehicles get out of the town, you’ve lost',
+      'Once the column is finished, more of them come from every side',
+    ],
+    tips: [
+      'Right-click a house to send people in, or its steps to send them up onto the roof. They find themselves a window or a place at the edge. Nobody notices them there, and they hold their fire',
+      'Once the street is shut, the tank goes for the wreckage at the far end, in the east. Have the rockets on the roofs there, the Bakery and the Cobbler: from above they hit it where the armor is thinnest',
+      'Then tell the rockets what to shoot at. The tank first, or it clears the way for all the others',
+      'Spring it with the button on the card, or with Enter. A shot of your own does it as well, but the charges stay buried until you press the button',
+      'Leave somebody behind the door of every house you want to keep',
+      'Before it’s over, think about the way out: down the lane by the tea house, and south to the trucks',
+    ],
+    quiet: false,
+  },
   turncoat: {
     situation:
       'One last fort stands between the food trucks and Port Merrin, and eight of ours are locked up inside. Haldric’s people are about to leave it, and they won’t take prisoners along. Two operators get in and open the cage. Then you turn the fort’s own guns on its garrison, and hold the place until the helicopters come at first light.',
@@ -380,6 +403,10 @@ const EXTRA: Record<MissionKey, { marks?: (Mark & { until?: number })[]; routes?
   },
   longshot: { marks: [{ kind: 'away', x: 15, z: 108 }] },
   quarter: { marks: WAYS_IN.map((w) => ({ kind: 'weak' as const, x: w.x, z: w.z })), routes: WAYS_IN.map((w) => ({ kind: 'attack' as const, points: [...w.by, { x: w.x, z: w.z }] })) },
+  market: {
+    marks: [{ kind: 'rock', ...CHARGES[0], until: 2 }, { kind: 'rock', ...CHARGES[1], until: 2 }, { kind: 'away', ...PICKUP }],
+    routes: [{ kind: 'road', points: [{ x: 6, z: 54 }, { x: 107, z: 54 }] }, { kind: 'way', points: [{ x: 48, z: 66 }, { x: 47.5, z: 80 }, { ...PICKUP }] }],
+  },
   turncoat: {
     routes: [
       { kind: 'attack', points: [{ x: 55, z: 60 }, { x: 72, z: 60 }] },
@@ -486,7 +513,7 @@ function goals(sim: Sim, key: MissionKey): { x: number; z: number }[] {
       return s ? [{ x: s.tx + s.w / 2, z: s.tz + s.h / 2 }] : [];
     });
   }
-  const kind = { blackout: 'generator', storm: 'radar', longshot: null, turncoat: 'cell', relief: 'hq', founding: null, eve: null, fort: 'hq', hold: null, vigil: null, homecoming: null, convoy: null, quarter: null }[key];
+  const kind = { blackout: 'generator', storm: 'radar', longshot: null, turncoat: 'cell', relief: 'hq', founding: null, eve: null, fort: 'hq', hold: null, vigil: null, homecoming: null, convoy: null, quarter: null, market: null }[key];
   const s = kind && sim.structures.find((o) => o.kind === kind && (key === 'relief' || o.owner === ENEMY));
   return s ? [{ x: s.tx + s.w / 2, z: s.tz + s.h / 2 }] : [];
 }

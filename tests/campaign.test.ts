@@ -57,7 +57,7 @@ function won(c: Campaign, o: { stars?: number; dead?: number[]; hp?: Record<numb
 describe('campaign: the squad and the days', () => {
   it('covers every mission once and starts with a squad that fits, all with different surnames', () => {
     // (The Relief Column was its first day once. It's still there to play on its own, like the fights in town.)
-    expect([...DAYS, 'relief', 'quarter'].sort()).toEqual([...MISSION_KEYS].sort());
+    expect([...DAYS, 'relief', 'quarter', 'market'].sort()).toEqual([...MISSION_KEYS].sort());
     const c = newCampaign(5, 'normal');
     for (const r of ROLES) expect(c.squad.filter((m) => m.kind === r.kind).length).toBeLessThanOrEqual(r.room);
     const surnames = c.squad.map((m) => soldierName(m.who).split(' ').pop());

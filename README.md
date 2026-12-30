@@ -53,7 +53,7 @@ world (high quality only). `?scale=1` turns off the adaptive resolution. `?seed=
   (Nightshade), Iron Duchess (Duchess Varga, Hard), The Long Siege (The Quartermaster, Hard) and The Fortress
   (Warden, Hard). Win a stage to unlock the next; progress is kept in your browser. Your best soldiers (up to six)
   come along to the next stage.
-- **Missions:** seven battles played partly on foot and partly from above, each with something of its own to use and
+- **Missions:** nine battles played partly on foot and partly from above, each with something of its own to use and
   three bonus goals. Stars are kept in your browser. Each starts with a briefing: how things stand, what you have,
   what to watch for, and a map with everything known (tap the mission's name or press **M** to read it again). Every new
   stage is a checkpoint: lose, and you can start again from there. You don't have to lose first: the round arrow at the
@@ -74,6 +74,10 @@ world (high quality only). `?scale=1` turns off the adaptive resolution. `?seed=
     walks the lane inside, blind the cameras, put a slow charge on the radar and be gone before it blows.
   - **Dead Man's Road**: a convoy that stops for nobody, and two passes. Bring the rock down on one, mine the other, and
     shoot the trucks to a standstill before they're past you.
+  - **House to House**: your special forces against theirs in the old quarter. They lie up in the houses and slip east, two by
+    two, to get at the fort behind you. Go through the houses, room by room, and find them before the light is gone.
+  - **Long Street**: an ambush. Hide twenty people in the houses of a market town, let the column drive in, shut the street
+    at both ends and finish it before the tank clears the way. Then get everybody out, with the whole district after you.
 - **Skirmish:** a 1v1 against an AI commander of your choice, on a map of your choice. Every commander runs a
   real economy, builds a walled fortress, mans the walls and attacks. Destroy their HQ or kill their Commander,
   and protect yours. Easy, Normal and Hard differ in reaction speed, attack timing and size, and a small
@@ -109,6 +113,9 @@ world (high quality only). `?scale=1` turns off the adaptive resolution. `?seed=
     15 running. They stop no bullets.
   - **Cover**: low walls, barriers, crates, wrecks, craters and trenches. Roads are quicker; water is crossed at fords and
     causeways only.
+  - **Houses you can go into** (so far in House to House and Long Street): rooms, doors, windows and roofs. Click a house and
+    soldiers line up at the door, throw in a flashbang if somebody is inside, clear it and take the windows. From a roof,
+    rockets hit vehicles where the armor is thinnest.
   - Commanders use all of it: they post people on roofs, come up through dead ground and grass, and drive by road.
 - **Small maps** (skirmish), all mirrored so both sides start alike, with a new layout every game: **Oasis Basin**
   (balanced), **Dune Sea** (open dunes, scarce timber), **Rocky Pass** (two ridges, three passes), **Oil Fields**
@@ -140,7 +147,7 @@ and three things to do first. After that, tips come up one at a time, each once,
 manual** (the book in the top bar) has everything else. Reading pauses the game. You can also link straight to a match: `?mode=skirmish&ai=jackal&map=pass&difficulty=hard`
 (`ai`: sarge, jackal, engineer, broker, nightshade, varga, quartermaster, warden; `map`: basin, dunes, pass, oilfields, ruins, flats, or borderland, oldtown, canyons, valley, refinery, quarry, airfield with `&size=huge`), a trail stage with
 `?mode=skirmish&trail=0` (0–7), a mission with
-`?mode=mission&mission=blackout` (or `relief`, `homecoming`), the campaign's screen with `?campaign=1`, the tutorial with `?mode=tutorial`, `?mode=hold` or `?mode=sandbox`.
+`?mode=mission&mission=blackout` (or `relief`, `homecoming`, `quarter`, `market` and so on), the campaign's screen with `?campaign=1`, the tutorial with `?mode=tutorial`, `?mode=hold` or `?mode=sandbox`.
 
 ## Sound, settings and offline play
 

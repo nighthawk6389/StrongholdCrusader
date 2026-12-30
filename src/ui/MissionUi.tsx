@@ -5,6 +5,7 @@ import { BRIEFINGS, LEVELS } from '../game/briefings';
 import { starCount, type MissionProgress } from '../game/missionProgress';
 import { MISSIONS, SINGLE_KEYS, type MissionKey } from '../sim/missions';
 import { BriefingMap } from './BriefingMap';
+import { openCalls } from '../game/radioLog';
 import { useHud, type MissionHud } from './store';
 
 /** Seconds the instructions stay up on a phone. */
@@ -38,6 +39,8 @@ export function MissionCard({ game }: { game: GameActions }) {
   const m = useHud((s) => s.mission);
   const view = useHud((s) => s.view);
   const over = useHud((s) => !!s.result);
+  // (Enter answers a call for help first.)
+  const enter = useHud((s) => !s.isTouch && !openCalls(s.radio, s.control?.team ?? -1).length);
   const busy = useHud((s) => !!s.building || s.buildOpen || !!s.placing);
   const [hidden, setHidden] = useState(false);
   // Short screens: the instructions fold away once read; tap the title to see them again.
@@ -113,11 +116,13 @@ export function MissionCard({ game }: { game: GameActions }) {
       {m.skippable && (
         <button type="button" className="btn mission-ready" onClick={() => game.missionReady()}>
           We're ready
+          {enter && <kbd>Enter</kbd>}
         </button>
       )}
       {m.action && (
         <button type="button" className="btn mission-ready" onClick={() => game.missionReady()}>
           {m.action}
+          {enter && <kbd>Enter</kbd>}
         </button>
       )}
     </div>

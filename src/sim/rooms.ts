@@ -1,5 +1,5 @@
 import { TICK_RATE, TICK_SEC } from './clock';
-import { Door } from './map';
+import { Door, Tile, type House } from './map';
 import type { Sim } from './sim';
 import { Act, MAX_UNITS, Order } from './units';
 import { UNIT_TYPES } from './unitTypes';
@@ -45,6 +45,15 @@ interface Entry {
 /** Who goes through a door by the book. */
 const drills = (kind: number): boolean => UNIT_TYPES[kind].stealth < 1 && !UNIT_TYPES[kind].fly;
 
+/** Somewhere to stand in a house, or on top of it. */
+interface Place {
+  x: number;
+  z: number;
+  /** Which way it looks out, and how much street there is to see. */
+  face: number;
+  view: number;
+}
+
 /** What a house is to one side: rooms looked into (bits), and when somebody of theirs was last inside. */
 interface Known {
   owner: number;
@@ -67,6 +76,10 @@ export class Rooms {
   readonly bangs: Bang[] = [];
   readonly entries: Entry[] = [];
   readonly known: Known[] = [];
+  /** The house (twice its number, and one more on its roof) somebody last picked a place in: they do that once. */
+  private readonly placed = new Int16Array(MAX_UNITS);
+  /** Good places in and on each house, worked out once. */
+  private readonly spots = new Map<number, Place[]>();
 
   constructor(private readonly sim: Sim) {}
 
@@ -84,6 +97,7 @@ export class Rooms {
     this.dazed[i] = 0;
     this.flash[i] = 0;
     this.next[i] = 0;
+    this.placed[i] = 0;
   }
 
   // ------------------------------------------------------------------ flashbangs
@@ -280,6 +294,120 @@ export class Rooms {
     }
   }
 
+  /** How much street somebody at (x, z), looking out along (dx, dz), has in front of them. */
+  private outlook(x: number, z: number, dx: number, dz: number, y: number): number {
+    const { map } = this.sim;
+    let n = 0;
+    for (const turn of [-0.7, -0.35, 0, 0.35, 0.7]) {
+      const a = Math.atan2(dx, dz) + turn;
+      for (let d = 1.5; d < 13; d += 1) {
+        const [px, pz] = [x + Math.sin(a) * d, z + Math.cos(a) * d];
+        if (!map.inBounds(Math.floor(px), Math.floor(pz))) break;
+        if (map.tiles[map.idx(Math.floor(px), Math.floor(pz))] !== Tile.Road) continue;
+        if (map.clearLine(x, y, z, px, map.heightAt(px, pz) + 0.6, pz)) n++;
+      }
+    }
+    return n;
+  }
+
+  /** Windows (indoors), or the edge of the roof: the ones that look out on the most street first. */
+  private places(h: House, up: boolean): Place[] {
+    const key = h.id * 2 + (up ? 1 : 0);
+    const had = this.spots.get(key);
+    if (had) return had;
+    const { map } = this.sim;
+    const out: Place[] = [];
+    const add = (x: number, z: number, dx: number, dz: number): void => {
+      const y = map.heightAt(x, z) + (up ? 2.2 : 0.75);
+      out.push({ x, z, face: Math.atan2(dx, dz), view: this.outlook(x, z, dx, dz, y) });
+    };
+    if (!up) for (const w of h.windows) add(w.x, w.z, w.dx, w.dz);
+    else {
+      for (let k = 1; k < h.w - 1; k++) for (const [z, dz] of [[h.z0, -1], [h.z0 + h.h - 1, 1]]) if (map.deck[map.idx(h.x0 + k, z)]) add(h.x0 + k + 0.5, z + 0.5, 0, dz);
+      for (let k = 1; k < h.h - 1; k++) for (const [x, dx] of [[h.x0, -1], [h.x0 + h.w - 1, 1]]) if (map.deck[map.idx(x, h.z0 + k)]) add(x + 0.5, h.z0 + k + 0.5, dx, 0);
+    }
+    out.sort((a, b) => b.view - a.view || a.z - b.z || a.x - b.x);
+    this.spots.set(key, out);
+    return out;
+  }
+
+  /** Told to go for unit t while in a house or up on its roof: the nearest window, or stretch of the edge, that they can hit it from. */
+  vantage(i: number, t: number): { x: number; z: number } | null {
+    const { map, units: u, combat } = this.sim;
+    const h = this.house(i);
+    if (!h) return null;
+    const reach = combat.reachTo(i, t) * 0.97;
+    const high = combat.shootY(i) - map.heightAt(u.x[i], u.z[i]);
+    let best: Place | null = null;
+    let bestD = Infinity;
+    for (const p of this.places(h, u.layer[i] === 1)) {
+      const d = Math.hypot(p.x - u.x[i], p.z - u.z[i]);
+      if (d >= bestD || Math.hypot(u.x[t] - p.x, u.z[t] - p.z) > reach) continue;
+      if (map.clearLine(p.x, map.heightAt(p.x, p.z) + high, p.z, u.x[t], combat.aimY(t), u.z[t])) [best, bestD] = [p, d];
+    }
+    return best;
+  }
+
+  /** Unit i has fallen: whoever else is up there or in there without a window of their own may take over that one. */
+  private relieve(i: number): void {
+    const u = this.sim.units;
+    const here = this.placed[i];
+    this.placed[i] = 0;
+    const places = this.places(this.sim.map.houses[(here >> 1) - 1], here % 2 === 1);
+    for (let j = 0; j < u.count; j++) {
+      if (u.alive[j] && u.owner[j] === u.owner[i] && this.placed[j] === here && !places.some((p) => Math.abs(p.x - u.x[j]) + Math.abs(p.z - u.z[j]) < 0.8)) this.placed[j] = 0;
+    }
+  }
+
+  /** The house unit i is in, or on the roof of. */
+  house(i: number): House | null {
+    const { map, units: u } = this.sim;
+    if (!map.houses.length) return null;
+    const at = map.house[map.idx(Math.floor(u.x[i]), Math.floor(u.z[i]))];
+    return at && (u.layer[i] === 1 || map.indoors(u.x[i], u.z[i])) ? map.houses[at - 1] : null;
+  }
+
+  /** Sent into a house or onto its roof, and nothing to do: everybody takes a window, or a stretch of the edge. */
+  private spread(): void {
+    const { sim } = this;
+    const { map, units: u } = sim;
+    for (let i = 0; i < u.count; i++) {
+      if (!u.alive[i] && this.placed[i]) this.relieve(i);
+      if (!u.alive[i] || !UNIT_TYPES[u.kind[i]].armed) continue;
+      const at = map.house[map.idx(Math.floor(u.x[i]), Math.floor(u.z[i]))];
+      const up = u.layer[i] === 1;
+      if (!at || (!up && !map.indoors(u.x[i], u.z[i]))) {
+        this.placed[i] = 0;
+        continue;
+      }
+      const here = at * 2 + (up ? 1 : 0);
+      if (this.placed[i] === here || u.order[i] !== Order.Idle || u.target[i] >= 0 || this.dazed[i] || sim.tactics.hold[i] || sim.awareness.posts.has(i)) continue;
+      // (Not before the others are in as well: whoever stops first would hold them up.)
+      const h = map.houses[at - 1];
+      let coming = false;
+      for (let j = 0; j < u.count && !coming; j++) {
+        coming = j !== i && u.alive[j] === 1 && u.owner[j] === u.owner[i] && u.order[j] === Order.Move && u.goalLayer[j] === u.layer[i] && !this.placed[j] &&
+          u.goalX[j] > h.x0 && u.goalX[j] < h.x0 + h.w && u.goalZ[j] > h.z0 && u.goalZ[j] < h.z0 + h.h && Math.hypot(u.x[j] - u.x[i], u.z[j] - u.z[i]) < 12;
+      }
+      if (coming) continue;
+      // (Looking through the house comes first.)
+      if (!up && !this.cleared(u.owner[i], at)) continue;
+      this.placed[i] = here;
+      const places = this.places(h, up);
+      const taken = (p: Place): boolean => {
+        for (let j = 0; j < u.count; j++) {
+          if (j === i || !u.alive[j] || u.layer[j] !== u.layer[i] || u.owner[j] !== u.owner[i]) continue;
+          const [x, z] = u.order[j] === Order.Move ? [u.goalX[j], u.goalZ[j]] : [u.x[j], u.z[j]];
+          if (Math.abs(x - p.x) + Math.abs(z - p.z) < (up ? 1.6 : 0.7)) return true;
+        }
+        return false;
+      };
+      const best = places.find((p) => p.view > 2 && !taken(p));
+      if (!best || !sim.setDestination(i, best.x, best.z, up ? 1 : 0)) continue;
+      u.order[i] = Order.Move;
+    }
+  }
+
   /** Who has looked into which rooms. */
   private look(): void {
     const { sim } = this;
@@ -327,6 +455,7 @@ export class Rooms {
     for (let i = 0; i < u.count; i++) if (u.alive[i] && !UNIT_TYPES[u.kind[i]].vehicle && !UNIT_TYPES[u.kind[i]].fly) this.doors(i);
     for (let k = this.entries.length - 1; k >= 0; k--) if (!this.enter(this.entries[k])) this.entries.splice(k, 1);
     if (sim.tick % 5 === 0) this.look();
+    if (sim.tick % 10 === 3) this.spread();
   }
 
   hash(mix: (v: number) => void): void {

@@ -703,7 +703,7 @@ export class Vision {
 
       const eyes = relief ? spread(observers) : observers;
       for (let j = 0; j < u.count; j++) {
-        if (!u.alive[j] || u.owner[j] === team || sim.devices.hidden(j)) continue;
+        if (!u.alive[j] || u.owner[j] === team || sim.devices.hidden(j) || sim.mission?.unseen(sim, j)) continue;
         const x = u.x[j];
         const z = u.z[j];
         const lit = this.lightAt(x, z);

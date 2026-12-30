@@ -310,6 +310,8 @@ export interface HudState {
   pointerLocked: boolean;
   selectMode: boolean;
   isTouch: boolean;
+  /** There are houses here to go into. */
+  houses: boolean;
   fps: number;
   simMs: number;
   playerUnits: number;
@@ -377,6 +379,7 @@ export const useHud = create<HudState>(() => ({
   pointerLocked: false,
   selectMode: false,
   isTouch: false,
+  houses: false,
   fps: 0,
   simMs: 0,
   playerUnits: 0,

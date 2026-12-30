@@ -18,6 +18,7 @@ import { SPOTS } from './fortGround';
 import { hold } from './hold';
 import { homecoming } from './homecoming';
 import { longshot } from './longshot';
+import { market } from './market';
 import { quarter, type Pair } from './quarter';
 import { relief } from './relief';
 import { storm } from './storm';
@@ -25,7 +26,7 @@ import { turncoat } from './turncoat';
 import { vigil } from './vigil';
 
 /** In the order they are offered. */
-export const SCRIPTS: Record<MissionKey, MissionScript> = { blackout, relief, homecoming, storm, convoy, longshot, quarter, turncoat, founding, eve, fort, hold, vigil };
+export const SCRIPTS: Record<MissionKey, MissionScript> = { blackout, relief, homecoming, storm, convoy, longshot, quarter, market, turncoat, founding, eve, fort, hold, vigil };
 
 /** How the player should be looking at the battle when a stage begins. */
 export type MissionViewKind = 'foot' | 'drone' | 'command';
@@ -146,6 +147,15 @@ export class Mission implements Controller {
 
   get hides(): readonly Point[] {
     return this.script.hides ?? NOWHERE;
+  }
+
+  /** Out of everybody's sight, because the mission says so. */
+  unseen(sim: Sim, i: number): boolean {
+    return sim.units.owner[i] === PLAYER && !!this.script.unseen?.(this, sim, i);
+  }
+
+  pace(sim: Sim, i: number): number {
+    return this.script.pace?.(this, sim, i) ?? 1;
   }
 
   get info(): MissionInfo {

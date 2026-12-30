@@ -110,7 +110,8 @@ function roughness(map: GameMap, x: number, z: number, i: number): number {
   return 0.12 + (map.brush[i] ? 0.1 : 0) + (steep > 0.35 ? (steep - 0.35) * 0.9 : 0);
 }
 
-function readGround(map: GameMap, team: number, breach: boolean): Ground {
+/** `wheels`: for vehicles, which can't go through a house. */
+function readGround(map: GameMap, team: number, breach: boolean, wheels = false): Ground {
   const w = map.width;
   const h = map.height;
   const pw = w + 2;
@@ -122,6 +123,7 @@ function readGround(map: GameMap, team: number, breach: boolean): Ground {
       const i = z * w + x;
       const b = map.blocked[i];
       let ok = b === Block.Free || (b === Block.Gate && (map.gateOwner[i] === team || map.gateOwner[i] === GATE_OPEN));
+      if (wheels && map.lid[i]) ok = false;
       if (breach && isBreachable(map, i, team)) {
         enter[i] = BREACH_COST;
         ok = true;
@@ -333,7 +335,7 @@ export class FlowField {
 }
 
 export function buildFlowField(map: GameMap, spec: FieldSpec): FlowField {
-  return new FlowField(map, spec, readGround(map, spec.team, spec.breach));
+  return new FlowField(map, spec, readGround(map, spec.team, spec.breach, !!spec.ground));
 }
 
 /** Small LRU cache of flow fields; invalidated when the map changes. */
@@ -373,9 +375,10 @@ export class FlowFieldCache {
       this.grounds.clear();
       this.groundVersion = this.map.version;
     }
-    const k = spec.team * 2 + (spec.breach ? 1 : 0);
+    const wheels = !!spec.ground && this.map.houses.length > 0;
+    const k = spec.team * 4 + (spec.breach ? 2 : 0) + (wheels ? 1 : 0);
     let g = this.grounds.get(k);
-    if (!g) this.grounds.set(k, (g = readGround(this.map, spec.team, spec.breach)));
+    if (!g) this.grounds.set(k, (g = readGround(this.map, spec.team, spec.breach, wheels)));
     return g;
   }
 
