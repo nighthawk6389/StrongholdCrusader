@@ -66,6 +66,8 @@ const SKIP = new Set([
   'houses', 'house', 'lid', 'cap',
   'lookouts',
   'relief', 'paved',
+  // What can be seen from where: worked out again when it's needed.
+  'views',
   // Who saw whom last: only there to look in the likely place first.
   'lastEye',
 ]);

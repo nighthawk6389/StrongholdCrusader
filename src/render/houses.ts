@@ -23,28 +23,10 @@ interface Shown {
   off: 0 | 1 | 2;
 }
 
-/** The plan of a house read back off the map (the furniture is drawn by itself). */
-function planOf(map: GameMap, h: House): string[] {
-  const rows: string[] = [];
-  const window = (i: number): boolean => map.blocked[i] !== 0;
-  for (let z = h.z0; z < h.z0 + h.h; z++) {
-    let row = '';
-    for (let x = h.x0; x < h.x0 + h.w; x++) {
-      const i = map.idx(x, z);
-      if (map.house[i] !== h.id) row += ' ';
-      else if (!map.lid[i]) row += '#';
-      else if (map.lid[i] * 0.05 > 1.3) row += '.';
-      else row += window(i) ? 'w' : map.door[i] ? 'D' : '_';
-    }
-    rows.push(row);
-  }
-  return rows;
-}
-
 /** Names of the models this map's houses need. */
 export function houseNames(map: GameMap): string[] {
   if (!map.houses.length) return [];
-  return ['leaf', ...new Set(map.houses.flatMap((h) => (['base', 'top'] as const).map((part) => houseModel(part, h.id % HOUSE_LOOKS, planOf(map, h)))))];
+  return ['leaf', ...new Set(map.houses.flatMap((h) => (['base', 'top'] as const).map((part) => houseModel(part, h.id % HOUSE_LOOKS, h.plan))))];
 }
 
 /**
@@ -76,8 +58,7 @@ export class HouseRenderer {
     for (const h of map.houses) {
       const [x, z] = [h.x0 + h.w / 2, h.z0 + h.h / 2];
       const y = map.heightAt(x, z);
-      const plan = planOf(map, h);
-      const names = { base: houseModel('base', h.id % HOUSE_LOOKS, plan), top: houseModel('top', h.id % HOUSE_LOOKS, plan) };
+      const names = { base: houseModel('base', h.id % HOUSE_LOOKS, h.plan), top: houseModel('top', h.id % HOUSE_LOOKS, h.plan) };
       const mesh = (part: 'base' | 'top'): THREE.Mesh => {
         const m = new THREE.Mesh(buildHouse(names[part], 1), plain);
         m.position.set(x, y, z);

@@ -974,7 +974,7 @@ export class Game implements GameActions {
         use: this.sim.offer(c),
         gun: gunOf(u.kind[c])?.name ?? null,
         fireMode: gunOf(u.kind[c])?.auto ? (this.input.single ? 'single' : 'auto') : null,
-        flash: this.sim.rooms.flash[c],
+        flash: this.sim.grenades.flash[c],
         dazed: Math.min(1, this.sim.rooms.dazed[c] / 50),
         toss: this.sim.vision.sneaks(c) && this.sim.tactics.eligible(c) ? Math.min(1, 1 - (this.sim.hands.next[c] - this.sim.tick) / 32) : null,
         hauling: this.sim.hands.drag[c] !== 0,
@@ -2563,7 +2563,7 @@ export class Game implements GameActions {
   /** Throw a flashbang where you're aiming. */
   throwFlash(): void {
     const c = this.controlled;
-    if (c < 0 || !this.sim.rooms.flash[c]) return;
+    if (c < 0 || !this.sim.grenades.flash[c]) return;
     this.input.flashReq = true;
   }
 

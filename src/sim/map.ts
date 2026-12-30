@@ -97,8 +97,14 @@ export interface House {
   z0: number;
   w: number;
   h: number;
-  /** Its rooms, by a clear place in the middle of each. */
-  rooms: { x: number; z: number; w: number; h: number }[];
+  /** Its plan, a letter a tile (see `missions/townHouses`). */
+  plan: string[];
+  /** Its rooms, by a clear place in the middle of each, and what people call them. */
+  rooms: { x: number; z: number; w: number; h: number; name: string }[];
+  /** Every bit of floor there is to stand on, and the room it's in. */
+  floor: { x: number; z: number; room: number }[];
+  /** Every doorway, and what is on either side of it: (dx, dz) points from `a` to `b` (a room, `OUTSIDE` or `COURT`). */
+  ways: { x: number; z: number; dx: number; dz: number; a: number; b: number }[];
   /** Doorways in the outside walls, and which way is out. */
   doors: { x: number; z: number; dx: number; dz: number }[];
   /** Windows: the floor just inside them, and which way they look. */
@@ -106,6 +112,10 @@ export interface House {
   /** Where the steps to the roof begin. */
   steps: { x: number; z: number } | null;
 }
+
+/** What a doorway leads to if it isn't a room. */
+export const OUTSIDE = -1;
+export const COURT = -2;
 
 export const Door = { None: 0, Shut: 1, Open: 2 } as const;
 
@@ -205,6 +215,12 @@ export class GameMap {
     if (layer === 1 || !this.houses.length) return 0;
     const i = Math.floor(z) * this.width + Math.floor(x);
     return this.lid[i] ? this.house[i] : 0;
+  }
+
+  /** The house whose plot (x, z) is on: its rooms, its courtyard or its steps (0 = none). */
+  plot(x: number, z: number): number {
+    if (!this.houses.length) return 0;
+    return this.house[Math.floor(z) * this.width + Math.floor(x)];
   }
 
   /** The point itself if it's on the floor of this house, or the nearest place in it that is. */

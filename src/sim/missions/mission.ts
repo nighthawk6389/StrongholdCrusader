@@ -19,8 +19,9 @@ import { hold } from './hold';
 import { homecoming } from './homecoming';
 import { longshot } from './longshot';
 import { market } from './market';
-import { quarter, type Pair } from './quarter';
+import { quarter } from './quarter';
 import { relief } from './relief';
+import type { Cell, Shadows } from './shadows';
 import { storm } from './storm';
 import { turncoat } from './turncoat';
 import { vigil } from './vigil';
@@ -115,8 +116,9 @@ export class Mission implements Controller {
   readonly spot: number;
   /** Attacks under way, and where earlier ones were beaten back (of: 0 the HQ, 1 the fort). */
   columns: Column[] = [];
-  /** House to House: their pairs. */
-  teams: Pair[] = [];
+  /** House to House: their pairs, and what they all know. */
+  teams: Cell[] = [];
+  shadows: Shadows | null = null;
   beaten: { angle: number; at: number; of: number }[] = [];
 
   constructor(

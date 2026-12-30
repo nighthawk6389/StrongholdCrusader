@@ -2,16 +2,19 @@ import { CYCLE_SEC, TICK_SEC, cycleInfo, phaseStartSec, type CycleInfo, type Pha
 import { Combat } from './combat';
 import { Drones } from './drones';
 import { Traps, WIRE_SLOW } from './traps';
+import { Ears, type Sound } from './ears';
 import { Economy } from './economy';
 import { AT_GOAL, CLIMB_BASE, DIR_X, DIR_Z, FlowFieldCache, SWITCH_LAYER, fieldKey } from './flowfield';
 import { Vision } from './vision';
 import { Block, Tile, TOP_STEP, type GameMap } from './map';
 import { Rooms } from './rooms';
+import { Search } from './search';
 import { Quiet } from './quiet';
 import { Rng } from './rng';
 import { STRUCTURE_DEFS, footprint, stepHeight, structureTop, type ResId, type Structure, type StructureKind } from './structures';
 import { Awareness } from './awareness';
 import { Devices } from './devices';
+import { Grenades, type Thrown } from './grenades';
 import { Habits } from './habits';
 import { PLAIN, type Outfit } from './missions/orders';
 import { DRAG_SPEED, Hands } from './hands';
@@ -66,8 +69,9 @@ export type Command =
       crouch?: boolean;
       /** Throw a stone at whatever the crosshair is on. */
       toss?: boolean;
-      /** Throw a flashbang the same way. */
+      /** Throw a flashbang, or a grenade, the way they're looking. */
       flash?: boolean;
+      frag?: boolean;
     }
   /** Aim a gun tower (fire needs a soldier up top) or a searchlight yourself. */
   | {
@@ -85,6 +89,8 @@ export type Command =
     }
   /** Keep these units close to `leader` (your squad while you possess one of them). */
   | { type: 'follow'; owner: number; ids: number[]; leader: number }
+  /** One of these throws a flashbang or a grenade at (x, z); `up`: onto the roof there. */
+  | { type: 'throw'; owner: number; ids: number[]; x: number; z: number; kind: Thrown; up?: boolean }
   /** Go and do something with a thing on the map (see Devices). */
   | { type: 'useDevice'; owner: number; ids: number[]; id: number }
   | { type: 'launchDrone'; owner: number; bay: number; kind: number }
@@ -189,7 +195,14 @@ export type SimEvent =
   | { type: 'rope'; what: 'throw' | 'fix' | 'in' | 'cut'; owner: number; x: number; z: number }
   /** Quiet work without a gun (see Hands): somebody grabbed, down or loose again; a body taken hold of or left; a stone landing. */
   | { type: 'hands'; what: 'grab' | 'down' | 'loose' | 'lift' | 'drop' | 'clink'; unit: number; owner: number; x: number; z: number }
-  | { type: 'stone'; unit: number; owner: number; fromX: number; fromY: number; fromZ: number; toX: number; toY: number; toZ: number; flight: number; flash?: boolean }
+  | { type: 'stone'; unit: number; owner: number; fromX: number; fromY: number; fromZ: number; toX: number; toY: number; toZ: number; flight: number }
+  /** A flashbang or a grenade leaves somebody's hand, and hits the ground. */
+  | { type: 'thrown'; unit: number; owner: number; kind: Thrown; x: number; z: number }
+  | { type: 'clink'; kind: Thrown; x: number; z: number }
+  /** A grenade goes off. */
+  | { type: 'frag'; owner: number; x: number; y: number; z: number }
+  /** One side has heard something, about there. */
+  | { type: 'heard'; owner: number; what: Sound; x: number; z: number }
   /** A flashbang goes off. */
   | { type: 'flashbang'; owner: number; x: number; y: number; z: number }
   /** A door in one of the houses is opened. */
@@ -268,6 +281,9 @@ export class Sim {
   readonly habits: Habits;
   readonly quiet: Quiet;
   readonly rooms: Rooms;
+  readonly search: Search;
+  readonly grenades: Grenades;
+  readonly ears: Ears;
   /** What one side's soldiers wear and carry (campaign missions). */
   outfit: Outfit = { ...PLAIN };
   director: WaveDirector | null = null;
@@ -314,6 +330,9 @@ export class Sim {
     this.habits = new Habits(this);
     this.quiet = new Quiet(this);
     this.rooms = new Rooms(this);
+    this.search = new Search(this);
+    this.grenades = new Grenades(this);
+    this.ears = new Ears(this);
     this.cellHead = new Int32Array(this.map.width * this.map.height).fill(-1);
     this.cellNext = new Int32Array(this.units.alive.length).fill(-1);
   }
@@ -524,6 +543,7 @@ export class Sim {
     this.quiet.onSpawn(id);
     this.hands.onSpawn(id);
     this.rooms.onSpawn(id);
+    this.grenades.onSpawn(id);
     this.vision.onSpawn(id);
     this.mission?.onSpawn(id);
     return id;
@@ -709,8 +729,11 @@ export class Sim {
     this.devices.update();
     this.quiet.update();
     this.hands.update();
+    this.grenades.update();
     this.rooms.update();
+    this.search.update();
     this.updateMovement();
+    this.ears.update();
     this.drones.update();
     this.combat.update();
     this.traps.update();
@@ -739,6 +762,8 @@ export class Sim {
       this.awareness.ordered(ids);
       this.devices.ordered(ids);
       this.quiet.ordered(ids);
+      this.search.ordered(ids);
+      this.grenades.ordered(ids);
     }
     switch (c.type) {
       case 'move': {
@@ -758,6 +783,9 @@ export class Sim {
         );
         break;
       }
+      case 'throw':
+        this.grenades.order(c.ids.filter(owned), c.x, c.z, c.kind, !!c.up);
+        break;
       case 'useDevice':
         this.devices.send(c.ids.filter((id) => owned(id) && u.order[id] !== Order.Control), c.id);
         break;
@@ -962,7 +990,8 @@ export class Sim {
         if (c.plant) this.combat.startPlant(id);
         if (c.use) this.use(id);
         if (c.toss) this.hands.toss(id, c);
-        if (c.flash) this.rooms.aimed(id, c);
+        if (c.flash) this.grenades.aimed(id, c, 'flash');
+        if (c.frag) this.grenades.aimed(id, c, 'frag');
         if (c.fire) this.combat.controlledFire(id, c, len > 0.2);
         u.trigger[id] = c.fire ? 1 : 0;
         break;
@@ -1130,7 +1159,7 @@ export class Sim {
     const rz = fx;
 
     // Into a house: everybody inside it. Beside one: nobody the other side of its wall.
-    const home = map.indoors(cx, cz);
+    const home = this.placeOf(cx, cz);
     const taken = new Set<number>();
     const place = (id: number, offR: number, offF: number): void => {
       let sx = cx + rx * offR + fx * offF;
@@ -1168,11 +1197,16 @@ export class Sim {
     this.tactics.acknowledge(teams, kind, run);
   }
 
+  /** Which house (x, z) is in, or whose courtyard (less than 0); 0 = out in the street. */
+  private placeOf(x: number, z: number): number {
+    return this.map.indoors(x, z) || -this.map.plot(x, z);
+  }
+
   /** Can somebody of this group end up here: on their feet, in the same house (or the open) as the rest, not in a doorway? */
   private standsAt(x: number, z: number, team: number, home: number): boolean {
     const { map } = this;
     if (!map.walkableAt(x, z, 0, team)) return false;
-    return !map.houses.length || (map.indoors(x, z) === home && !map.doorway(map.idx(Math.floor(x), Math.floor(z))));
+    return !map.houses.length || (this.placeOf(x, z) === home && !map.doorway(map.idx(Math.floor(x), Math.floor(z))));
   }
 
   /** Nearest walkable half-tile spot (quarter-tile centres) not yet handed to another unit. */
@@ -1598,6 +1632,9 @@ export class Sim {
     this.quiet.hash(mix);
     this.hands.hash(mix);
     this.rooms.hash(mix);
+    this.search.hash(mix);
+    this.grenades.hash(mix);
+    this.ears.hash(mix);
     return h >>> 0;
   }
 }

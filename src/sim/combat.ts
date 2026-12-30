@@ -228,7 +228,7 @@ export class Combat {
           this.doAttackMove(i);
           break;
         default:
-          if (u.stance[i] !== STANCE_HOLD_FIRE && !sim.awareness.holding(i)) this.autoEngage(i, (u.order[i] === Order.Move && !sim.tactics.steady(i)) || u.order[i] === Order.Follow);
+          if (u.stance[i] !== STANCE_HOLD_FIRE && (!sim.awareness.holding(i) || sim.rooms.hunted(u.owner[i]))) this.autoEngage(i, (u.order[i] === Order.Move && !sim.tactics.steady(i)) || u.order[i] === Order.Follow);
       }
     }
     this.updateTurrets();
@@ -410,7 +410,7 @@ export class Combat {
     // Somebody who has no idea is an easy target.
     const sly = type.silenced && this.sim.awareness.unaware(t, i);
     const yaw = Math.atan2(u.x[t] - u.x[i], u.z[t] - u.z[i]) + (this.sim.rng.next() - 0.5) * 2 * spread * (sly ? 0.25 : 1);
-    const hit = this.fire(i, yaw, range + 2, type.autoDamage * (sly ? AMBUSH_AUTO : 1), false, 0, t);
+    const hit = this.fire(i, yaw, range + 2, type.autoDamage * (sly ? (this.sim.rooms.brains.get(u.owner[i]) ?? AMBUSH_AUTO) : 1), false, 0, t);
     // Suppressive fire pins the intended target even on a near miss.
     const suppress = type.suppress || (tactics.suppressing(i) ? 0.6 : 0);
     if (suppress > 0) {

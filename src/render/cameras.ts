@@ -208,16 +208,29 @@ export class OtsCameraRig {
       }
       return this.map.heightAt(x, z) + (top > 0 ? top + 0.12 : 0.25) > eyeY - 0.05;
     };
-    let k = 1;
-    for (let t = 0.1; t <= boom + 0.3; t += 0.1) {
-      const f = t / boom;
-      if (relief ? above(unitPos.x + ex * f, unitPos.z + ez * f) : elevated ? tall(unitPos.x + ex * f, unitPos.z + ez * f) : !this.map.isWalkable(unitPos.x + ex * f, unitPos.z + ez * f)) {
-        k = Math.max(0.12, (t - 0.35) / boom);
-        break;
-      }
-    }
     // Pitch also raises/lowers the camera a little so looking up/down feels natural.
-    eye.set(unitPos.x + ex * k, eyeY, unitPos.z + ez * k);
+    if (tight > 0) {
+      // In a room: out to the side first, then back as far as the wall. (Straight back along the slant, a wall close
+      // behind would leave nothing to see but your own helmet.)
+      const clear = (x: number, z: number, dx: number, dz: number, far: number, keep: number): number => {
+        for (let t = 0.1; t <= far + keep; t += 0.05) if (above(x + dx * t, z + dz * t)) return Math.max(0, t - keep);
+        return far;
+      };
+      const s = clear(unitPos.x, unitPos.z, rx, rz, side, 0.16);
+      const [sx, sz] = [unitPos.x + rx * s, unitPos.z + rz * s];
+      const b = clear(sx, sz, -fx, -fz, back, 0.22);
+      eye.set(sx - fx * b, eyeY, sz - fz * b);
+    } else {
+      let k = 1;
+      for (let t = 0.1; t <= boom + 0.3; t += 0.1) {
+        const f = t / boom;
+        if (relief ? above(unitPos.x + ex * f, unitPos.z + ez * f) : elevated ? tall(unitPos.x + ex * f, unitPos.z + ez * f) : !this.map.isWalkable(unitPos.x + ex * f, unitPos.z + ez * f)) {
+          k = Math.max(0.12, (t - 0.35) / boom);
+          break;
+        }
+      }
+      eye.set(unitPos.x + ex * k, eyeY, unitPos.z + ez * k);
+    }
     eye.x -= fx * this.shove;
     eye.z -= fz * this.shove;
     const ground = this.map.heightAt(eye.x, eye.z) + 0.35;

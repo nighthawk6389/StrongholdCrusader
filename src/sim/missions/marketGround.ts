@@ -67,10 +67,10 @@ export function layMarket(seed: number): GameMap {
   L.hall('Smithy', 23, 57, plan('WORKSHOP', 2), [0, 4]);
   L.hall('Grocer', 34, 57, plan('SHOP'), [0, 3]);
   L.hall('Tea house', 45, 57, plan('TEAHOUSE', 2), [0, 3]);
-  L.hall('Cobbler', 58, 57, plan('COTTAGE'), [0, 3]);
+  L.hall('Cobbler', 58, 57, plan('TOWNHOUSE'), [0, 3]);
   // Behind them.
   L.hall('Weaver', 30, 31, plan('SHOP'), [2, 3]);
-  L.hall('Potter', 37, 70, plan('COTTAGE'), [0, 3]);
+  L.hall('Potter', 37, 70, plan('TOWNHOUSE'), [0, 3]);
   L.hall('Carpenter', 51, 70, plan('WORKSHOP', 2), [0, 4]);
 
   // Houses that are locked up.

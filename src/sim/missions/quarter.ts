@@ -1,144 +1,44 @@
 import { phaseStartSec, TICK_RATE, TICK_SEC } from '../clock';
-import type { House } from '../map';
 import type { Sim } from '../sim';
 import { Order } from '../units';
 import { UnitKind } from '../unitTypes';
-import { ENEMY, PLAYER, Site, type MissionScript, type Point, type Spot } from './common';
+import { ENEMY, PLAYER, Site, type MissionScript, type Point } from './common';
 import type { Mission } from './mission';
 import { FORT, layQuarter, START, WAYS_IN } from './quarterGround';
+import { NERVE, Shadows, type Cell, type Stand } from './shadows';
 
 /**
- * House to House: their special forces are lying up in the old quarter, in pairs, and mean to be inside the fort by
- * dark. Ours go through the houses one by one. Every so often a pair of them slips across a street into the next
- * house, always eastwards and always where nobody seems to be looking; once it's dark, whoever is left runs for it.
+ * House to House: their special forces are loose in the old quarter, in pairs, and mean to be inside the fort by dark.
+ * They don't sit in a room waiting to be found. They lie in wait where somebody is about to come through, follow a team
+ * about and hit it from behind, are gone again before it has sorted itself out, and get on towards the fort whenever
+ * nobody is looking (see `Shadows`). Once it's dark, whoever is left runs for it.
  */
 
 const EAST = Math.PI / 2;
 const WEST = -Math.PI / 2;
 /** Seconds until it's dark, and from when to when the light goes. */
-const LIGHT_SEC = 300;
+const LIGHT_SEC = 390;
 const FROM = phaseStartSec('dusk') + 3;
 const TO = phaseStartSec('night') + 30;
-/** How many of them there are, how many flashbangs they and you carry, and how many of them the fort can stand. */
+/** How many of them there are, what yours carry, and how many of them the fort can stand. */
 const PAIRS = { easy: 3, normal: 4, hard: 5 };
-const THEIRS = { easy: 0, normal: 1, hard: 1 };
-const YOURS = { easy: 3, normal: 2, hard: 2 };
+const FLASHES = { easy: 3, normal: 2, hard: 2 };
+const FRAGS = { easy: 3, normal: 2, hard: 1 };
 const LIMIT = 3;
-/** Seconds a pair keeps still in a house before it moves on, at least and at most. */
-const LIE = { easy: [36, 66], normal: [28, 54], hard: [20, 40] } as const;
-/** How often somebody notices them cross a street and tells you. */
-const TOLD = { easy: 1, normal: 0.8, hard: 0.55 };
-/** Which houses they start in, and what each has to blow up in the fort. */
-const LAIRS = ['Tinsmith', 'School', 'Doctor', 'Tea house', 'Dyer'];
+/** Where they are at first: well apart, the nearest of them close to where yours come in. */
+const FIRST: readonly Point[] = [{ x: 74, z: 40 }, { x: 54, z: 58 }, { x: 72, z: 76 }, { x: 44, z: 78 }, { x: 42, z: 40 }];
 /** From here on east it's the fort's wall: they've done it. */
 const THERE = 2.4;
-
-/** Two of theirs, who go everywhere together. */
-export interface Pair {
-  /** Lying up in a house, on the way to one, or running for the fort. */
-  now: 'lie' | 'dash' | 'run';
-  /** The house they're in or making for, and which way into the fort they've picked. */
-  house: number;
-  way: number;
-  leg: number;
-  /** Tick this began, tick they mean to move on, and until when they have a fight on their hands. */
-  since: number;
-  until: number;
-  hot: number;
-  /** Strength at the last look (to know they've been hit). */
-  hp: number;
-}
+/** Which pair has the long rifle. */
+const RIFLE = 2;
+/** From so far off they get up and run for it. */
+const DASH = 9;
+/** East of this there's only open ground left to cross. */
+const EDGE = 80;
 
 const name = (k: number): string => `pair${k}`;
-const mid = (h: House): Point => ({ x: h.x0 + h.w / 2, z: h.z0 + h.h / 2 });
 const gap = (a: Point, b: Point): number => Math.hypot(a.x - b.x, a.z - b.z);
-
-/** Where your soldiers are. */
-function yours(sim: Sim): (Point & { i: number })[] {
-  const u = sim.units;
-  const out: (Point & { i: number })[] = [];
-  for (let i = 0; i < u.count; i++) if (u.alive[i] && u.owner[i] === PLAYER) out.push({ i, x: u.x[i], z: u.z[i] });
-  return out;
-}
-
-/** How many of your people are near the straight way from a to b (closer counts for more). */
-function danger(men: Point[], a: Point, b: Point): number {
-  const [dx, dz] = [b.x - a.x, b.z - a.z];
-  const l2 = dx * dx + dz * dz || 1;
-  let sum = 0;
-  for (const p of men) {
-    const t = Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.z - a.z) * dz) / l2));
-    const d = Math.hypot(p.x - a.x - dx * t, p.z - a.z - dz * t);
-    if (d < 13) sum += (13 - d) / 13;
-  }
-  return sum;
-}
-
-/** The next house: further east, with nobody in it or near the way there. (`late`: any will do.) */
-function nextHouse(m: Mission, sim: Sim, p: Pair, at: Point, late: boolean): House | null {
-  const { map, rooms } = sim;
-  const men = yours(sim);
-  let best: House | null = null;
-  let bestScore = late ? -Infinity : -0.9;
-  for (const h of map.houses) {
-    const c = mid(h);
-    const on = c.x - at.x;
-    if (h.id === p.house || on < 4 || gap(c, at) > 30) continue;
-    if (m.teams.some((q, k) => q !== p && q.house === h.id && q.now !== 'run' && m.group(name(k)).length)) continue;
-    if (men.some((q) => map.indoors(q.x, q.z) === h.id || gap(q, c) < 6)) continue;
-    // Behind the backs of those who have been through it already is best of all.
-    const score = 0.5 + (rooms.cleared(PLAYER, h.id) ? 0.35 : 0) + Math.min(on, 16) * 0.02 - gap(c, at) * 0.02 - danger(men, at, c) * 0.8 + sim.rng.next() * 0.35;
-    if (score > bestScore) [best, bestScore] = [h, score];
-  }
-  return best;
-}
-
-/** Somebody saw them: a rough idea of where, which goes stale. */
-function told(m: Mission, sim: Sim, h: House): void {
-  if (sim.rng.next() > TOLD[m.difficulty]) return;
-  const c = mid(h);
-  m.vars.seenX = c.x + sim.rng.range(-2.5, 2.5);
-  m.vars.seenZ = c.z + sim.rng.range(-2.5, 2.5);
-  m.vars.seenAt = sim.tick;
-  m.vars.seenHouse = h.id;
-  const place = /^(Dyer|Tinsmith|Doctor|Carpenter|Tailor|Weaver)$/.test(h.name) ? `the ${h.name.toLowerCase()}’s house` : `the ${h.name.toLowerCase()}`;
-  const lines = [`Somebody just slipped across the street near ${place}.`, `Movement by ${place}. Two of them.`, `The fort saw a shadow go past ${place}.`, `A door just opened at ${place}, or close by.`];
-  m.say(sim, lines[sim.rng.int(lines.length)]);
-}
-
-/** Everybody a place in the house from where they can see a door, and not from too close. */
-function settle(sim: Sim, ids: readonly number[], h: House): Point[] {
-  const { map } = sim;
-  const u = sim.units;
-  const taken: Point[] = [];
-  ids.forEach((i, n) => {
-    const door = h.doors[n % h.doors.length];
-    const inside = { x: door.x - door.dx, z: door.z - door.dz };
-    let best: Point = { x: u.x[i], z: u.z[i] };
-    let bestScore = -Infinity;
-    for (let z = h.z0; z < h.z0 + h.h; z++) {
-      for (let x = h.x0; x < h.x0 + h.w; x++) {
-        const p = { x: x + 0.5, z: z + 0.5 };
-        if (map.indoors(p.x, p.z) !== h.id || map.doorway(map.idx(x, z)) || !map.walkable(x, z, 0, ENEMY) || taken.some((t) => gap(t, p) < 1.5)) continue;
-        const y = map.heightAt(p.x, p.z) + 0.7;
-        const sees = map.clearLine(p.x, y, p.z, inside.x, y, inside.z);
-        // (To one side of the door, not straight in front of it.)
-        const off = Math.abs((p.x - door.x) * door.dz) + Math.abs((p.z - door.z) * door.dx);
-        const score = (sees ? 3 : 0) + Math.min(5, gap(p, inside)) * 0.4 + Math.min(1.5, off) * 0.6;
-        if (score > bestScore) [best, bestScore] = [p, score];
-      }
-    }
-    taken.push(best);
-    sim.awareness.post(i, { ...best, layer: 0, face: Math.atan2(door.x - best.x, door.z - best.z), scan: 0.35, strict: true });
-  });
-  return taken;
-}
-
-function go(sim: Sim, p: Pair, ids: readonly number[], now: Pair['now'], to: Point): void {
-  p.now = now;
-  p.since = sim.tick;
-  sim.enqueue({ type: 'move', owner: ENEMY, ids: [...ids], x: to.x, z: to.z });
-}
+const secs = (n: number): number => Math.round(n * TICK_RATE);
 
 /** One of them has got to the wall: something in the fort goes up. */
 function through(m: Mission, sim: Sim, i: number): void {
@@ -151,97 +51,40 @@ function through(m: Mission, sim: Sim, i: number): void {
   if (left > 0) m.say(sim, `One of them has got into the fort${what ? ` and blown up the ${what.kind === 'generator' ? 'generator' : what.kind === 'depot' ? 'stores' : 'kitchen'}` : ''}. ${left === 1 ? 'One more and we’ve lost it.' : 'We can take two more of those, no more.'}`);
 }
 
-function think(m: Mission, sim: Sim, p: Pair, k: number, dark: boolean): void {
-  const u = sim.units;
-  const { map, tick } = sim;
-  const ids = m.group(name(k));
-  if (!ids.length) return;
-  const at = { x: u.x[ids[0]], z: u.z[ids[0]] };
-  const hp = ids.reduce((n, i) => n + u.hp[i], 0);
-  const seen = sim.vision.seen[ENEMY];
-  const men = yours(sim);
-  // Anybody they can see and hit from here?
-  const near = men.filter((q) => seen[q.i] === 1 && gap(q, at) < 13);
-  if (hp < p.hp - 0.5 || ids.some((i) => u.target[i] >= 0)) p.hot = tick + 6 * TICK_RATE;
-  p.hp = hp;
-  if (p.now === 'run') {
-    const { by, ...wall } = WAYS_IN[p.way];
-    if (p.leg < by.length && ids.some((i) => gap({ x: u.x[i], z: u.z[i] }, by[p.leg]) < 3)) {
-      p.leg++;
-      go(sim, p, ids, 'run', by[p.leg] ?? wall);
-      return;
-    }
-    const to = by[p.leg] ?? wall;
-    for (const i of ids) {
-      if (gap({ x: u.x[i], z: u.z[i] }, wall) < THERE) through(m, sim, i);
-      else if (u.order[i] !== Order.Move) sim.enqueue({ type: 'move', owner: ENEMY, ids: [i], x: to.x, z: to.z });
-    }
-    return;
-  }
-  const h = map.houses[p.house - 1];
-  if (p.now === 'dash') {
-    const inside = ids.filter((i) => map.indoors(u.x[i], u.z[i]) === h.id);
-    const taken = men.some((q) => map.indoors(q.x, q.z) === h.id);
-    if (inside.length === ids.length && !taken) {
-      p.now = 'lie';
-      p.since = tick;
-      const [a, b] = LIE[m.difficulty];
-      p.until = tick + Math.round(sim.rng.range(a, b) * TICK_RATE);
-      settle(sim, ids, h);
-    } else if (tick - p.since > 22 * TICK_RATE || taken) {
-      // Somebody got there first, or they're stuck in a fight: another one.
-      const other = nextHouse(m, sim, p, at, true);
-      if (other) {
-        p.house = other.id;
-        go(sim, p, ids, 'dash', mid(other));
-      } else if (!taken) p.since = tick;
-      else run(m, sim, p, ids, at);
-    }
-    return;
-  }
-  // Lying up. Whoever comes in gets shot at; nobody else does, unless they shoot first.
-  const visitors = near.filter((q) => map.indoors(q.x, q.z) === h.id);
-  if (visitors.length) for (const i of ids) sim.awareness.loosen(ENEMY, u.x[i], u.z[i], 3);
-  if (dark) {
-    if (tick >= p.until || p.until > tick + 8 * TICK_RATE) p.until = Math.min(p.until, tick + Math.round((1 + 1.7 * k) * TICK_RATE));
-    if (tick >= p.until && !visitors.length) run(m, sim, p, ids, at);
-    return;
-  }
-  // People lining up at one door: out by the other, if there's time. (Some would rather wait for them.)
-  const coming = sim.rooms.entries.find((e) => e.owner === PLAYER && e.house === h.id);
-  if (coming && !visitors.length && m.vars[`stay${k}`] !== h.id) {
-    if (sim.rng.next() < 0.5) p.until = Math.min(p.until, tick);
-    m.vars[`stay${k}`] = h.id;
-  }
-  // In a fight they stand their ground for a while, then break off.
-  if (visitors.length || (tick < p.hot && tick - p.since < 12 * TICK_RATE)) return;
-  if (tick < p.until) return;
-  const c = mid(h);
-  if (c.x > 66) {
-    // The last row of houses: across the open ground, if nobody's watching it.
-    const way = wayIn(sim, at);
-    if (way.risk < 0.7) run(m, sim, p, ids, at);
-    else p.until = tick + 4 * TICK_RATE;
-    return;
-  }
-  const to = nextHouse(m, sim, p, at, tick < p.hot);
-  if (!to) {
-    p.until = tick + 3 * TICK_RATE;
-    return;
-  }
-  p.house = to.id;
-  go(sim, p, ids, 'dash', mid(to));
-  told(m, sim, to);
+/** Are most of yours standing about between the town and the fort, waiting for them to come? */
+function camped(m: Mission, sim: Sim): boolean {
+  return sim.tick < (m.vars.campedTill ?? 0);
 }
 
-function wayIn(sim: Sim, at: Point): { k: number; risk: number } {
-  const men = yours(sim);
+/** They've seen a few of yours out there, or been shot at from there: that's worth remembering, until yours turn up in the town. */
+function watch(m: Mission, sim: Sim): void {
+  let out = 0;
+  let town = 0;
+  for (const s of m.shadows!.intel) {
+    if (sim.tick - s.at > secs(15) || s.i < 0) continue;
+    if (s.x > EDGE + 3) out++;
+    else town++;
+  }
+  if (out >= 3) m.vars.campedTill = sim.tick + secs(110);
+  else if (town >= 4) m.vars.campedTill = 0;
+}
+
+/** The best way into the fort from here, going by who they know to be about, and how bad it is. */
+function wayIn(m: Mission, sim: Sim, at: Point): { k: number; risk: number } {
+  const groups = m.shadows!.groups(sim.tick, secs(100));
   let best = { k: 0, risk: Infinity };
   WAYS_IN.forEach((w, k) => {
-    let risk = 0;
+    let risk = m.teams.some((c) => c.now === 'run' && c.way === k) ? 0.6 : 0;
     let from = at;
     for (const to of [...w.by, w]) {
-      risk += danger(men, from, to) + gap(from, to) * 0.006;
+      const [dx, dz] = [to.x - from.x, to.z - from.z];
+      const l2 = dx * dx + dz * dz || 1;
+      for (const g of groups) {
+        const t = Math.min(1, Math.max(0, ((g.x - from.x) * dx + (g.z - from.z) * dz) / l2));
+        const d = Math.hypot(g.x - from.x - dx * t, g.z - from.z - dz * t);
+        if (d < 14) risk += (g.n * (14 - d)) / 14;
+      }
+      risk += gap(from, to) * 0.004;
       from = to;
     }
     if (risk < best.risk) best = { k, risk };
@@ -249,13 +92,231 @@ function wayIn(sim: Sim, at: Point): { k: number; risk: number } {
   return best;
 }
 
-function run(m: Mission, sim: Sim, p: Pair, ids: readonly number[], at: Point): void {
-  p.way = wayIn(sim, at).k;
-  p.leg = 0;
-  const to = WAYS_IN[p.way];
-  go(sim, p, ids, 'run', to.by[0]);
-  if (sim.tick - (m.vars.ranAt ?? -999) > 5 * TICK_RATE) m.say(sim, `They’re making for the fort, ${to.name}! Stop them!`);
-  m.vars.ranAt = sim.tick;
+function run(m: Mission, sim: Sim, c: Cell, ids: readonly number[], at: Point): void {
+  c.now = 'run';
+  c.since = sim.tick;
+  c.way = wayIn(m, sim, at).k;
+  c.leg = 0;
+  c.loud = false;
+  leg(sim, c, ids);
+}
+
+/** On to the next point of the way: crawling, unless they've been seen or there's only the last bit left. */
+function leg(sim: Sim, c: Cell, ids: readonly number[]): void {
+  const u = sim.units;
+  const { by, ...wall } = WAYS_IN[c.way];
+  const to = by[c.leg] ?? wall;
+  for (const i of ids) {
+    sim.awareness.posts.delete(i);
+    sim.tactics.hold[i] = 0;
+    if (!sim.setDestination(i, to.x, to.z, 0)) continue;
+    u.order[i] = Order.Move;
+    if (!c.loud && gap({ x: u.x[i], z: u.z[i] }, wall) > DASH) sim.quiet.go(i, to.x, to.z, 0);
+    else sim.quiet.ordered([i]);
+  }
+}
+
+/** Teams of yours worth following, nearest first. (Those who stand in the open and wait are for the rifle.) */
+function quarry(m: Mission, sim: Sim, c: Cell, at: Point): ReturnType<Shadows['groups']> {
+  const out = c.bent !== 'shoot' && camped(m, sim);
+  return m.shadows!.groups(sim.tick, secs(100)).filter((g) => gap(g, at) < 40 && !(out && g.x > EDGE - 2)).sort((a, b) => gap(a, at) - gap(b, at));
+}
+
+/** What next? */
+function decide(m: Mission, sim: Sim, c: Cell, ids: readonly number[], at: Point): void {
+  const s = m.shadows!;
+  const late = Math.min(1, (sim.tick * TICK_SEC) / LIGHT_SEC);
+  const others = m.teams.filter((q, n) => q !== c && m.group(name(n)).length > 0);
+  // Nearer the fort: when it's late, when they've done their bit or lost somebody, or when others are keeping yours busy.
+  const urge = late * 1.05 + c.hits * 0.14 + (ids.length < 2 ? 0.3 : 0) + (others.some((q) => q.now === 'fight') ? 0.2 : 0) + sim.rng.next() * 0.35;
+  c.since = sim.tick;
+  // (Not into the guns of people who are waiting for just that. It'll be dark soon enough.)
+  if (urge > 0.95 && !camped(m, sim)) {
+    if (at.x > EDGE) {
+      const way = wayIn(m, sim, at);
+      if (way.risk < 0.9 || urge > 1.6) return run(m, sim, c, ids, at);
+    }
+    const next = at.x > EDGE + 6 ? null : s.hide(sim, { x: Math.min(EDGE + 4, at.x + 11), z: at.z }, ids.length, 0, 10, { x: EDGE + 8, z: at.z }, at.x + 3);
+    if (next) {
+      c.now = 'slip';
+      c.stands = next.stands;
+      c.zone = next.zone;
+      c.until = sim.tick + secs(28);
+      s.send(sim, ids, next.stands);
+      return;
+    }
+  }
+  const out = camped(m, sim);
+  const near = quarry(m, sim, c, at);
+  if (c.bent !== 'lurk' && near.length) return stalk(m, sim, c, ids, near[0]);
+  // No idea where anybody is? Then somebody goes and has a look.
+  if (!near.length && !out && s.last && (c.bent !== 'lurk' || sim.rng.next() < 0.4)) {
+    const spot = s.hide(sim, s.last, ids.length, 9, 20);
+    if (spot) {
+      c.now = 'stalk';
+      c.stands = spot.stands;
+      c.zone = spot.zone;
+      c.until = sim.tick + secs(30);
+      s.send(sim, ids, spot.stands);
+      return;
+    }
+  }
+  const spot = (out ? s.hide(sim, { x: Math.min(at.x, EDGE - 18), z: at.z }, ids.length, 0, 14) : null) ?? s.lay(sim, at, ids.length, (p) => others.some((q) => q.now !== 'run' && gap(q.zone, p) < 9)) ?? s.hide(sim, at, ids.length, 0, 14);
+  if (!spot) {
+    c.until = sim.tick + secs(3);
+    return;
+  }
+  c.now = 'lurk';
+  c.stands = spot.stands;
+  c.zone = spot.zone;
+  c.until = sim.tick + secs(sim.rng.range(...s.nerve.wait));
+  s.send(sim, ids, spot.stands);
+}
+
+/** After them, out of sight. If they've stopped somewhere, or there are only one or two, round to where they can be had. */
+function stalk(m: Mission, sim: Sim, c: Cell, ids: readonly number[], g: Point & { n: number; vx: number; vz: number; at: number }): void {
+  const s = m.shadows!;
+  const halted = Math.hypot(g.vx, g.vz) < 0.5 && sim.tick - g.at < secs(4);
+  const ready = sim.tick >= c.rest - secs(4);
+  // (Nobody goes up to six of them to have a go. That's for whoever has the long rifle.)
+  const close = !ready ? null : c.bent === 'shoot' ? s.perch(sim, g, ids.length) : (halted && g.n <= 5) || g.n <= 2 ? s.flank(sim, g, ids.length) : null;
+  const ahead = { x: g.x + g.vx * 1.5, z: g.z + g.vz * 1.5 };
+  const spot = close ?? s.hide(sim, ahead, ids.length, g.n > 5 ? 13 : 9, g.n > 5 ? 20 : 15);
+  c.now = 'stalk';
+  c.since = sim.tick;
+  c.until = sim.tick + secs(close ? (c.bent === 'shoot' ? 20 : 9) : 6);
+  if (!spot) return;
+  c.stands = spot.stands;
+  c.zone = close ? { x: g.x, z: g.z } : spot.zone;
+  s.send(sim, ids, spot.stands);
+}
+
+/** Away from here, fast at first, and quiet again. */
+function fade(m: Mission, sim: Sim, c: Cell, ids: readonly number[], at: Point): void {
+  const s = m.shadows!;
+  const late = (sim.tick * TICK_SEC) / LIGHT_SEC > 0.55;
+  const spot = s.hide(sim, at, ids.length, 10, 22, late ? { x: EDGE, z: at.z } : undefined) ?? s.hide(sim, at, ids.length, 6, 26);
+  c.now = 'fade';
+  c.since = sim.tick;
+  c.until = sim.tick + secs(18);
+  c.rest = sim.tick + secs(s.nerve.rest * (0.8 + sim.rng.next() * 0.4));
+  if (!spot) return;
+  c.stands = spot.stands;
+  c.zone = spot.zone;
+  // Something to keep heads down with.
+  const marks = s.marks(sim, ids, 8);
+  if (marks.length) {
+    const u = sim.units;
+    const by = ids.find((i) => sim.grenades.flash[i] > 0 && sim.grenades.canThrow(i, u.x[marks[0]], u.z[marks[0]]));
+    if (by !== undefined) sim.grenades.throwAt(by, u.x[marks[0]], u.z[marks[0]]);
+  }
+  s.send(sim, ids, spot.stands);
+}
+
+function think(m: Mission, sim: Sim, c: Cell, k: number, dark: boolean): void {
+  const u = sim.units;
+  const { tick } = sim;
+  const s = m.shadows!;
+  const ids = m.group(name(k));
+  if (!ids.length) return;
+  const at = { x: u.x[ids[0]], z: u.z[ids[0]] };
+  const hp = ids.reduce((n, i) => n + u.hp[i], 0);
+  const hurt = hp < c.hp - 0.5;
+  if (hurt && at.x > EDGE - 5) m.vars.campedTill = tick + secs(110);
+  c.hp = hp;
+  if (ids.some((i) => sim.grenades.dodging(i))) return;
+  if (c.now === 'run') {
+    const { by, ...wall } = WAYS_IN[c.way];
+    if (c.leg < by.length && ids.some((i) => gap({ x: u.x[i], z: u.z[i] }, by[c.leg]) < 3)) {
+      c.leg++;
+      return leg(sim, c, ids);
+    }
+    // At dark they wait for each other before the last bit, so that all of them come at once.
+    if (dark && !c.loud && c.leg === by.length && tick < (m.vars.goAt ?? Infinity)) {
+      if (!m.vars.goAt) {
+        const late = tick - (m.vars.darkAt ?? tick) > secs(80);
+        const all = m.teams.every((q, n) => !m.group(name(n)).length || q === c || q.bent === 'shoot' || (q.now === 'run' && (q.loud || q.leg >= WAYS_IN[q.way].by.length)));
+        if (late || all) m.vars.goAt = tick + secs(2);
+      }
+      for (const i of ids) {
+        if (u.order[i] === Order.Move) u.order[i] = Order.Idle;
+        u.vx[i] = u.vz[i] = 0;
+        sim.quiet.ordered([i]);
+        sim.tactics.crouch(i, true);
+      }
+      if (!hurt && !ids.some((i) => sim.vision.isSeen(PLAYER, i))) return;
+    }
+    // Seen, or shot at: no more point in crawling.
+    const seen = hurt || ids.some((i) => sim.vision.isSeen(PLAYER, i));
+    if (seen && !c.loud) {
+      c.loud = true;
+      leg(sim, c, ids);
+    }
+    for (const i of ids) {
+      const d = gap({ x: u.x[i], z: u.z[i] }, wall);
+      if (d < THERE) through(m, sim, i);
+      else if (u.order[i] !== Order.Move && !sim.quiet.under(i)) leg(sim, c, [i]);
+      else if (d < DASH && sim.quiet.under(i)) leg(sim, c, [i]);
+    }
+    if (seen && !m.vars[`ran${k}`]) {
+      m.vars[`ran${k}`] = 1;
+      m.vars.ranAt = tick;
+      if (tick - (m.vars.saidAt ?? -999) > secs(5)) m.say(sim, `They’re making for the fort, ${WAYS_IN[c.way].name}! Stop them!`);
+      m.vars.saidAt = tick;
+    }
+    return;
+  }
+  const marks = s.marks(sim, ids, c.bent === 'shoot' ? 21 : 13);
+  if (c.now === 'fight') {
+    const cold = !marks.length && tick - c.since > secs(1.5);
+    // Beaten to it, or it isn't going their way: gone.
+    const bad = ids.length < 2 && c.stands.length > 1;
+    if (tick >= c.until || cold || bad || (hurt && hp < 0.45 * 110 * ids.length)) return fade(m, sim, c, ids, at);
+    for (const i of ids) {
+      sim.awareness.loosen(ENEMY, u.x[i], u.z[i], 1);
+      sim.tactics.hold[i] = 1;
+    }
+    return;
+  }
+  if (dark) {
+    // Everybody goes now, and not all the same way. Whoever has the rifle stays behind for a bit and keeps yours busy.
+    const wait = c.bent === 'shoot' && camped(m, sim) ? (m.vars.goAt ? 14 + (m.vars.goAt - (m.vars.darkAt ?? tick)) * TICK_SEC : 999) : 1 + 2.5 * k;
+    if (wait > 20 && (c.now === 'lurk' || c.now === 'stalk' || c.now === 'fade')) {
+      if (s.ripe(sim, c, ids, marks)) return s.open(sim, c, ids, marks);
+      if (hurt) return fade(m, sim, c, ids, at);
+      const there = s.settle(sim, ids, c.stands);
+      if (tick >= c.until || (there && c.now === 'fade' && tick - c.since > secs(5))) decide(m, sim, c, ids, at);
+    }
+    if (tick - (m.vars.darkAt ?? tick) > secs(wait) && !(marks.length && tick - c.since < secs(6))) run(m, sim, c, ids, at);
+    return;
+  }
+  if (s.ripe(sim, c, ids, marks) || (hurt && marks.length > 0)) {
+    for (const i of ids) {
+      if (u.order[i] !== Order.Move) continue;
+      u.order[i] = Order.Idle;
+      u.vx[i] = u.vz[i] = 0;
+      sim.quiet.ordered([i]);
+    }
+    return s.open(sim, c, ids, marks);
+  }
+  // Hit, and no telling where from: they don't stay to find out.
+  if (hurt) return fade(m, sim, c, ids, at);
+  const there = s.settle(sim, ids, c.stands);
+  if (c.now === 'stalk') {
+    if (tick < c.until && !(there && tick - c.since > secs(3)) && !(c.until - c.since > secs(20) && tick - c.since > secs(3) && s.groups(tick, secs(4)).some((g) => gap(g, at) < 34))) return;
+    const [g] = quarry(m, sim, c, at);
+    if (g) stalk(m, sim, c, ids, g);
+    else decide(m, sim, c, ids, at);
+    return;
+  }
+  if (c.now === 'lurk') {
+    // Nobody's coming. (If somebody is just outside, they stay as quiet as mice.)
+    const about = s.groups(tick, secs(5)).some((g) => gap(g, c.zone) < 12);
+    if (tick >= c.until && !about) decide(m, sim, c, ids, at);
+    return;
+  }
+  // Slipping on, or getting away: arrived, or not getting anywhere.
+  if (there ? tick - c.since > secs(c.now === 'fade' ? 6 : 2) : tick >= c.until) decide(m, sim, c, ids, at);
 }
 
 export const quarter: MissionScript = {
@@ -269,8 +330,8 @@ export const quarter: MissionScript = {
   },
   stages: [
     {
-      title: 'Clear the old quarter',
-      text: 'Send a team into a house and they’ll go through it by the book. The green light over a door means it’s clear. Keep an eye on the streets: they move from house to house, always towards the fort, and three of them in there are too many.',
+      title: 'Hunt them down',
+      text: 'They’re moving about in there in pairs, and they’ll be waiting for you where you least want them. Keep your teams close enough to help each other, stop and listen, and never line up at a door with nobody watching the street. Three of them inside the fort are too many.',
     },
     {
       title: 'It’s dark: stop them',
@@ -297,29 +358,53 @@ export const quarter: MissionScript = {
     const red = m.muster(sim, 'red', PLAYER, { x: START.x, z: START.z - 4 }, WEST, [[UnitKind.Operator, 4]]);
     const blue = m.muster(sim, 'blue', PLAYER, { x: START.x, z: START.z + 4 }, WEST, [[UnitKind.Operator, 4]]);
     m.muster(sim, 'eyes', PLAYER, { x: START.x + 2, z: START.z }, WEST, [[UnitKind.Marksman, 2]]);
-    for (const i of [...red, ...blue]) sim.rooms.flash[i] = YOURS[m.difficulty];
-    const kinds = LAIRS.slice(0, PAIRS[m.difficulty]);
-    // They wait for nobody's orders and run after nobody: they have somewhere to be.
+    for (const i of [...red, ...blue]) {
+      sim.grenades.flash[i] = FLASHES[m.difficulty];
+      sim.grenades.frag[i] = FRAGS[m.difficulty];
+    }
+    // They wait for nobody's orders and run after nobody: they have a plan of their own.
+    const nerve = NERVE[m.difficulty];
+    const s = (m.shadows = new Shadows(nerve, EDGE + 6));
     sim.awareness.minds.delete(ENEMY);
-    kinds.forEach((lair, k) => {
-      const h = sim.map.houses.find((q) => q.name === lair)!;
-      const ids = m.muster(sim, name(k), ENEMY, h.rooms[0], EAST, [[UnitKind.Operator, 2]]);
-      for (const i of ids) sim.rooms.flash[i] = THEIRS[m.difficulty];
-      settle(sim, ids, h).forEach((p, n) => {
-        u.x[ids[n]] = u.px[ids[n]] = p.x;
-        u.z[ids[n]] = u.pz[ids[n]] = p.z;
+    sim.rooms.brains.set(ENEMY, nerve.sting);
+    // (They've watched yours get out over there.)
+    for (const i of [...red, ...blue, ...m.group('eyes')]) s.intel.push({ i, x: u.x[i], z: u.z[i], vx: 0, vz: 0, at: 0 });
+    s.last = { x: START.x, z: START.z };
+    m.vars.campedTill = secs(45);
+    FIRST.slice(0, PAIRS[m.difficulty]).forEach((p, k) => {
+      const shoot = k === RIFLE;
+      const ids = m.muster(sim, name(k), ENEMY, p, EAST, shoot ? [[UnitKind.Marksman, 1], [UnitKind.Operator, 1]] : [[UnitKind.Operator, 2]]);
+      for (const i of ids) {
+        sim.grenades.frag[i] = nerve.frags;
+        sim.grenades.flash[i] = nerve.flashes;
+        // (The one with the rifle keeps as quiet as the rest.)
+        sim.vision.quiet.add(i);
+      }
+      // (Not where yours would see them as they get out.)
+      let spot: { stands: Stand[]; zone: Point } | null = null;
+      for (let t = 0; t < 6 && !spot; t++) {
+        spot = s.lay(sim, p, ids.length, (q) => gap(q, p) > 24 || m.teams.some((c) => gap(c.zone, q) < 12));
+        if (spot?.stands.some((a) => a.x > 80 || (gap(a, START) < 34 && s.line(sim, START, a)))) spot = null;
+      }
+      spot ??= s.hide(sim, p, ids.length, 0, 14) ?? { stands: ids.map((i) => ({ x: u.x[i], z: u.z[i], layer: 0, face: EAST })), zone: p };
+      ids.forEach((i, n) => {
+        const at = spot.stands[n];
+        u.x[i] = u.px[i] = at.x;
+        u.z[i] = u.pz[i] = at.z;
+        u.layer[i] = at.layer;
+        u.elev[i] = u.pelev[i] = at.layer ? sim.map.deckH[sim.map.idx(Math.floor(at.x), Math.floor(at.z))] : 0;
+        u.heading[i] = at.face;
       });
-      const hp = ids.reduce((n, i) => n + u.hp[i], 0);
-      m.teams.push({ now: 'lie', house: h.id, way: 0, leg: 0, since: 0, until: Math.round((24 + 14 * k + sim.rng.range(0, 8)) * TICK_RATE), hot: 0, hp });
+      m.teams.push({ now: 'lurk', bent: shoot ? 'shoot' : k % 2 ? 'stalk' : 'lurk', ...spot, since: 0, until: secs(nerve.wait[0] + 12 * k), rest: 0, hp: ids.reduce((n, i) => n + u.hp[i], 0), hits: 0, way: 0, leg: 0, loud: false });
     });
-    m.vars.all = kinds.length * 2;
+    m.vars.all = m.teams.length * 2;
     sim.holdClock = FROM;
   },
 
   update(m, sim) {
     if (m.stage < 0) {
       m.begin(sim, 0, 'command', [], START, [m.group('red'), m.group('blue'), m.group('eyes')]);
-      m.say(sim, `${m.vars.all === 6 ? 'Six' : m.vars.all === 8 ? 'Eight' : 'Ten'} of them went in there this afternoon, and none has come out. Two teams, two marksmen: start with the near houses and work west.`);
+      m.say(sim, `${m.vars.all === 6 ? 'Six' : m.vars.all === 8 ? 'Eight' : 'Ten'} of them went in there this afternoon, and nobody has seen one since. They won’t be sitting still. Two teams, two marksmen: keep together, and keep listening.`);
     }
     const sec = sim.tick * TICK_SEC;
     const dark = m.stage === 1;
@@ -328,6 +413,7 @@ export const quarter: MissionScript = {
       sim.holdClock = FROM + (TO - FROM) * Math.min(1, sec / LIGHT_SEC) ** 1.6;
       if (m.timer <= 0) {
         m.settle(0, false);
+        m.vars.darkAt = sim.tick;
         m.begin(sim, 1, 'command', [], START);
         m.say(sim, 'That’s the last of the light. They’ll all go now. Between them and the wall, quick!');
       } else if (m.timer < 45 && !m.vars.warned) {
@@ -335,17 +421,16 @@ export const quarter: MissionScript = {
         m.say(sim, 'Less than a minute of light left. Think about who’s going to be standing in front of the fort.');
       }
     }
-    if (sim.tick % 5 === 0) m.teams.forEach((p, k) => think(m, sim, p, k, dark));
+    if (sim.tick % 5 === 0) {
+      m.shadows!.look(sim);
+      watch(m, sim);
+      m.teams.forEach((c, k) => think(m, sim, c, k, dark));
+    }
     if (sim.result) return;
     const left = m.teams.reduce((n, _, k) => n + m.group(name(k)).length, 0);
     const got = m.vars.through ?? 0;
-    const clear = sim.map.houses.filter((h) => sim.rooms.cleared(PLAYER, h.id)).length;
-    m.note = { text: `${left} of them left${got ? `, ${got} got through` : ''}. Houses clear: ${clear} of ${sim.map.houses.length}`, good: got === 0 };
+    m.note = { text: `${left} of them left${got ? `, ${got} got through` : ''}`, good: got === 0 };
     m.spots = [];
-    if (m.vars.seenAt !== undefined && sim.tick - m.vars.seenAt < 22 * TICK_RATE) {
-      const s: Spot = { x: m.vars.seenX, z: m.vars.seenZ, r: 6, label: 'Movement', inside: [], need: 0, done: false, hint: 'Seen here' };
-      m.spots = [s];
-    }
     if (m.losses > 2) m.settle(2, false);
     if (got >= LIMIT) sim.finish('defeat', 'Three of them got into the fort. There’s nothing left to defend.');
     else if (left === 0) {

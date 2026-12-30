@@ -1,4 +1,4 @@
-import { Block, Door, GameMap, Tile, TOP_STEP, type House, type TileType } from './map';
+import { Block, COURT, Door, GameMap, OUTSIDE, Tile, TOP_STEP, type House, type TileType } from './map';
 import { fbm, hash2, Rng } from './rng';
 
 /**
@@ -61,13 +61,42 @@ export const BUNKER_H = 0.95;
 
 /** Houses with rooms in them: how high a door and a window go, the sill, and how thick the roof is. */
 export const ROOM = { door: 1.1, sill: 0.5, window: 1.15, roof: 0.1, parapet: 0.35 };
-/** What the letters on the plan of a house stand for, besides `#` (wall), `w` (window), `D` (door out), `+` (door between rooms), `_` (way through without one) and `.` (floor). */
-const FURNITURE: Record<string, string> = { t: 'table', b: 'bed', s: 'shelf', c: 'crates', o: 'barrels', k: 'stack' };
+/** Furniture on the plan of a house, and how high it reaches. (Its walls and floors: see `missions/townHouses`.) */
+export const FURNITURE: Record<string, number> = { t: 0.4, b: 0.3, s: 1, r: 1.05, u: 0.35, n: 0.5, x: 0.45, d: 0.4, g: 0.55, m: 0.5, l: 1, p: 0.45, f: 0.4 };
+/** Things that stand about out of doors as well. */
+const STACKED: Record<string, string> = { c: 'crates', o: 'barrels', k: 'stack' };
+/** Steps up to the roof: which way they climb. */
+const CLIMB: Record<string, [number, number]> = { '^': [0, -1], v: [0, 1], '<': [-1, 0], '>': [1, 0] };
+const TURNED: Record<string, string> = { '^': '>', '>': 'v', v: '<', '<': '^' };
+/** Walls and what's in them. */
+const WALLS = '#wD+_';
+/** Floor you can walk on. */
+const FLOOR = '.:';
+/** Beside a doorway: wall. */
+const NOWHERE = -9;
+/** Out of doors: beyond the walls, or in the courtyard. */
+const OPEN = ' ,pf^v<>';
+
+/** What people call a room, by what stands in it. */
+export function roomName(letters: string): string {
+  const has = (c: string): boolean => letters.includes(c);
+  if (has('n')) return 'kitchen';
+  if (has('g')) return has('u') ? 'lobby' : 'shop floor';
+  if (has('m')) return 'workshop';
+  if (has('b')) return 'bedroom';
+  if (has('l')) return 'archive';
+  if (has('d')) return letters.replace(/[^d]/g, '').length > 2 ? 'classroom' : 'office';
+  if (has(':') || has('u')) return 'living room';
+  if (has('x')) return 'washroom';
+  if (has('t')) return 'dining room';
+  if (has('c') || has('s') || has('k') || has('o')) return 'store';
+  return 'hall';
+}
 
 /** A plan turned a quarter to the right, `turn` times. */
 export function turned(plan: readonly string[], turn: number): string[] {
   let p = [...plan];
-  for (let k = 0; k < (turn & 3); k++) p = [...p[0]].map((_, x) => p.map((row) => row[x]).reverse().join(''));
+  for (let k = 0; k < (turn & 3); k++) p = [...p[0]].map((_, x) => p.map((row) => TURNED[row[x]] ?? row[x]).reverse().join(''));
   return p;
 }
 
@@ -635,8 +664,8 @@ export class Land {
   }
 
   /**
-   * A house to go into, from a plan (see `FURNITURE`), one letter a tile; its near corner at (tx, tz). `up`: steps to
-   * the roof, from the wall on this side (0 = +z, 1 = +x, 2 = -z, 3 = -x), so many tiles along it.
+   * A house to go into, from a plan (see `missions/townHouses`), one letter a tile; its near corner at (tx, tz). `up`:
+   * steps to the roof outside, from the wall on this side (0 = +z, 1 = +x, 2 = -z, 3 = -x), so many tiles along it.
    */
   hall(name: string, tx: number, tz: number, plan: readonly string[], up: [number, number] | null = null): House {
     const { map, w: W } = this;
@@ -645,31 +674,39 @@ export class Land {
     const run = 2;
     const level = this.flat(tx, tz, w, h, 1.9);
     const id = map.houses.length + 1;
-    const house: House = { id, name, x0: tx, z0: tz, w, h, rooms: [], doors: [], windows: [], steps: null };
+    const house: House = { id, name, x0: tx, z0: tz, w, h, plan: [...plan], rooms: [], floor: [], ways: [], doors: [], windows: [], steps: null };
     const at = (x: number, z: number): string => plan[z - tz]?.[x - tx] ?? ' ';
     const step = (v: number): number => Math.round(v / TOP_STEP);
-    const open = (c: string): boolean => c !== '#' && c !== 'w' && c !== 'D' && c !== '+' && c !== '_' && c !== ' ';
-    this.box(tx, tz, w, h, (x, z, edge) => {
+    const open = (c: string): boolean => !WALLS.includes(c) && !OPEN.includes(c);
+    this.box(tx, tz, w, h, (x, z) => {
       const c = at(x, z);
       if (c === ' ') return;
       const i = z * W + x;
       map.tiles[i] = Tile.Yard;
       this.use[i] = Use.Built;
       map.house[i] = id;
+      if (OPEN.includes(c)) {
+        // Under the open sky.
+        map.blocked[i] = FURNITURE[c] ? Block.Terrain : Block.Free;
+        map.top[i] = step(FURNITURE[c] ?? 0);
+        return;
+      }
       map.deck[i] = 1;
       map.deckH[i] = high;
+      let edge = false;
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) edge ||= OPEN.includes(at(x + dx, z + dz));
       const cap = step(high + (edge ? ROOM.parapet : 0));
       if (c === '#') {
         map.blocked[i] = Block.Terrain;
         map.top[i] = cap;
         return;
       }
-      map.blocked[i] = c === 'w' ? Block.Terrain : Block.Free;
-      map.top[i] = c === 'w' ? step(ROOM.sill) : c === 'D' || c === '+' ? step(ROOM.door) : 0;
+      map.blocked[i] = c === 'w' || FURNITURE[c] || STACKED[c] ? Block.Terrain : Block.Free;
+      map.top[i] = step(c === 'w' ? ROOM.sill : c === 'D' || c === '+' ? ROOM.door : STACKED[c] ? PIECES[STACKED[c]].top : (FURNITURE[c] ?? 0));
       map.lid[i] = step(c === 'w' ? ROOM.window : c === 'D' || c === '+' || c === '_' ? ROOM.door : high - ROOM.roof);
       map.cap[i] = cap;
       if (c === 'D' || c === '+') map.door[i] = Door.Shut;
-      if (!edge) return;
+      if (STACKED[c]) map.props.push({ kind: STACKED[c], x: x + 0.5, z: z + 0.5, turn: this.rng.int(4), v: this.rng.next() });
       for (const [dx, dz] of SIDE) {
         if (at(x + dx, z + dz) !== ' ') continue;
         if (c === 'D' || c === '_') house.doors.push({ x: x + 0.5, z: z + 0.5, dx, dz });
@@ -677,16 +714,17 @@ export class Land {
       }
     });
     // Rooms: floor that hangs together without going through a door.
-    const seen = new Set<number>();
+    const roomAt = new Map<number, number>();
     this.box(tx, tz, w, h, (x, z) => {
-      if (!open(at(x, z)) || seen.has(z * W + x)) return;
+      if (!open(at(x, z)) || roomAt.has(z * W + x)) return;
       const room = [[x, z]];
-      seen.add(z * W + x);
+      const n = house.rooms.length;
+      roomAt.set(z * W + x, n);
       for (const [a, b] of room) {
         for (const [dx, dz] of SIDE) {
           const i = (b + dz) * W + a + dx;
-          if (seen.has(i) || !open(at(a + dx, b + dz))) continue;
-          seen.add(i);
+          if (roomAt.has(i) || !open(at(a + dx, b + dz))) continue;
+          roomAt.set(i, n);
           room.push([a + dx, b + dz]);
         }
       }
@@ -694,27 +732,36 @@ export class Land {
       const zs = room.map((r) => r[1]);
       const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
       const [cx, cz] = [(x0 + x1) / 2, (z0 + z1) / 2];
-      const mid = room.filter(([a, b]) => at(a, b) === '.').sort((p, q) => Math.hypot(p[0] - cx, p[1] - cz) - Math.hypot(q[0] - cx, q[1] - cz) || p[0] - q[0] || p[1] - q[1])[0];
-      house.rooms.push({ x: mid[0] + 0.5, z: mid[1] + 0.5, w: x1 - x0 + 1, h: z1 - z0 + 1 });
+      const floor = room.filter(([a, b]) => FLOOR.includes(at(a, b)));
+      for (const [a, b] of floor) house.floor.push({ x: a + 0.5, z: b + 0.5, room: n });
+      const mid = [...floor].sort((p, q) => Math.hypot(p[0] - cx, p[1] - cz) - Math.hypot(q[0] - cx, q[1] - cz) || p[0] - q[0] || p[1] - q[1])[0];
+      house.rooms.push({ x: mid[0] + 0.5, z: mid[1] + 0.5, w: x1 - x0 + 1, h: z1 - z0 + 1, name: roomName(room.map(([a, b]) => at(a, b)).join('')) });
     });
-    // Things standing against the walls face into the room.
+    // What each door leads from and to.
     this.box(tx, tz, w, h, (x, z) => {
-      const kind = FURNITURE[at(x, z)];
-      if (!kind) return;
-      const i = z * W + x;
-      map.blocked[i] = Block.Terrain;
-      map.top[i] = step(PIECES[kind].top);
-      const wall = SIDE.findIndex(([dx, dz]) => !open(at(x + dx, z + dz)));
-      map.props.push({ kind, x: x + 0.5, z: z + 0.5, turn: wall < 0 ? this.rng.int(4) : (wall + 2) & 3, v: this.rng.next() });
+      if (!'D+_'.includes(at(x, z))) return;
+      const side = (dx: number, dz: number): number => roomAt.get((z + dz) * W + x + dx) ?? (at(x + dx, z + dz) === ' ' ? OUTSIDE : WALLS.includes(at(x + dx, z + dz)) ? NOWHERE : COURT);
+      for (const [dx, dz] of [[1, 0], [0, 1]]) {
+        const [a, b] = [side(-dx, -dz), side(dx, dz)];
+        if (a !== NOWHERE && b !== NOWHERE) house.ways.push({ x: x + 0.5, z: z + 0.5, dx, dz, a, b });
+      }
+    });
+    // Steps up to the roof inside, in a well of their own.
+    this.box(tx, tz, w, h, (x, z) => {
+      const way = CLIMB[at(x, z)];
+      if (!way || at(x + way[0], z + way[1]) === at(x, z)) return;
+      this.steps(x + way[0], z + way[1], -way[0], -way[1], high, run);
+      house.steps = { x: x - way[0] * (run - 1) + 0.5, z: z - way[1] * (run - 1) + 0.5 };
     });
     map.houses.push(house);
-    if (!up) return house;
-    const [dx, dz] = SIDE[up[0]];
-    const [ux, uz] = [dx ? (dx > 0 ? tx + w - 1 : tx) : tx + up[1], dz ? (dz > 0 ? tz + h - 1 : tz) : tz + up[1]];
-    this.flat(ux + Math.min(dx, dx * run), uz + Math.min(dz, dz * run), Math.max(1, Math.abs(dx) * run), Math.max(1, Math.abs(dz) * run), 1.2, level);
-    this.steps(ux, uz, dx, dz, high, run);
-    house.steps = { x: ux + dx * run + 0.5, z: uz + dz * run + 0.5 };
-    map.lookouts.push({ x: tx + w / 2, z: tz + h / 2, layer: 1 });
+    if (up) {
+      const [dx, dz] = SIDE[up[0]];
+      const [ux, uz] = [dx ? (dx > 0 ? tx + w - 1 : tx) : tx + up[1], dz ? (dz > 0 ? tz + h - 1 : tz) : tz + up[1]];
+      this.flat(ux + Math.min(dx, dx * run), uz + Math.min(dz, dz * run), Math.max(1, Math.abs(dx) * run), Math.max(1, Math.abs(dz) * run), 1.2, level);
+      this.steps(ux, uz, dx, dz, high, run);
+      house.steps ??= { x: ux + dx * run + 0.5, z: uz + dz * run + 0.5 };
+    }
+    if (house.steps) map.lookouts.push({ x: tx + w / 2, z: tz + h / 2, layer: 1 });
     return house;
   }
 

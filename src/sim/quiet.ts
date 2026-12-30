@@ -53,6 +53,8 @@ const STRIDE = 3;
 /** Give up looking for a better way after this many places. From the first number on, any way that gets there will do more and more. */
 const KEEN_LOOKED = 5_000;
 const MAX_LOOKED = 22_000;
+/** How far off somebody who was last seen somewhere is still reckoned with (tiles). */
+const VIEW = 18;
 const SQRT2 = Math.SQRT2;
 
 // Scratch paper, shared and wiped before each use.
@@ -105,6 +107,10 @@ export class Quiet {
   private readonly trips = new Map<number, Trip>();
   /** For each side with somebody out: how closely each tile is watched (with a tile to spare all round), and when that was. */
   private readonly pictures = new Map<number, { at: number; danger: Float32Array }>();
+  /** Places a side means to keep out of sight of: somebody was about there a moment ago (`n`: how much that matters). */
+  readonly wary = new Map<number, { x: number; z: number; n: number }[]>();
+  /** What can be seen from a place: tiles, and how close they are (1 = right there, 0 = as far as it goes). */
+  private readonly views = new Map<number, [number, number][]>();
   /** Only one way is worked out per tick; whoever comes second waits a moment. */
   private busy = -1;
 
@@ -133,7 +139,7 @@ export class Quiet {
     const { sim } = this;
     const u = sim.units;
     this.trips.delete(i);
-    if (sim.scripted || !sim.vision.sneaks(i) || !UNIT_TYPES[u.kind[i]].climber || u.order[i] !== Order.Move) return false;
+    if ((sim.scripted && !sim.rooms.brains.has(u.owner[i])) || !sim.vision.sneaks(i) || (!UNIT_TYPES[u.kind[i]].climber && !sim.rooms.brains.has(u.owner[i])) || u.order[i] !== Order.Move) return false;
     const trip: Trip = { x, z, layer, path: [], at: 0, to: -1, planned: 0, since: 0, waited: 0, low: false };
     // (Several sent at once: the others set off, and are told the way in a moment.)
     if (this.busy !== sim.tick && !this.plan(i, trip)) return false;
@@ -181,6 +187,7 @@ export class Quiet {
         }
       }
     }
+    for (const p of this.wary.get(team) ?? []) for (const [t, near] of this.view(p.x, p.z)) risk[t] += p.n * near;
     // (With a tile to spare: nobody walks exactly along a line.)
     const danger = risk.slice();
     for (let t = 0; t < risk.length; t++) {
@@ -195,6 +202,30 @@ export class Quiet {
     return danger;
   }
 
+  /** Everything somebody at (x, z) might see, near or not so near. */
+  private view(x: number, z: number): [number, number][] {
+    const { map } = this.sim;
+    const [cx, cz] = [Math.floor(x / 2) * 2 + 1, Math.floor(z / 2) * 2 + 1];
+    const key = cz * map.width + cx;
+    let out = this.views.get(key);
+    if (out) return out;
+    out = [];
+    const y = map.heightAt(cx, cz) + 0.85;
+    for (let tz = Math.max(0, cz - VIEW); tz <= Math.min(map.height - 1, cz + VIEW); tz++) {
+      for (let tx = Math.max(0, cx - VIEW); tx <= Math.min(map.width - 1, cx + VIEW); tx++) {
+        const t = tz * map.width + tx;
+        const d = Math.hypot(tx + 0.5 - cx, tz + 0.5 - cz);
+        if (d > VIEW || (map.blocked[t] !== 0 && !map.deck[t])) continue;
+        // (Right next to them it makes no odds what's in between.)
+        if (d < 4 || map.clearLine(cx, y, cz, tx + 0.5, map.heightAt(tx + 0.5, tz + 0.5) + 0.6, tz + 0.5, 0.5)) out.push([t, 1 - d / (VIEW + 4)]);
+      }
+    }
+    // (Doors get opened: not for ever.)
+    if (this.views.size > 40) this.views.clear();
+    this.views.set(key, out);
+    return out;
+  }
+
   /** Work out the way from where they are now. False if there's no telling a better one. */
   private plan(i: number, trip: Trip): boolean {
     const { sim } = this;
@@ -203,6 +234,7 @@ export class Quiet {
     const { width: w, height: h } = map;
     const n = w * h;
     const team = u.owner[i];
+    const climbs = UNIT_TYPES[u.kind[i]].climber;
     if (cost.length < 2 * n) {
       cost = new Float32Array(2 * n);
       from = new Int32Array(2 * n);
@@ -264,7 +296,7 @@ export class Quiet {
           if (!(d & 1) || (map.walkable(nx, z, layer, team) && map.walkable(x, nz, layer, team))) step(layer * n + nz * w + nx, d & 1 ? SQRT2 : 1);
         }
         // Up a wall or down it again.
-        if (!(d & 1) && map.walkable(nx, nz, 1 - layer, team) && !(layer ? map.deck[nz * w + nx] : map.stairs[nz * w + nx])) step((1 - layer) * n + nz * w + nx, layer ? CLIMB_DOWN_COST : CLIMB_UP_COST);
+        if (climbs && !(d & 1) && map.walkable(nx, nz, 1 - layer, team) && !(layer ? map.deck[nz * w + nx] : map.stairs[nz * w + nx])) step((1 - layer) * n + nz * w + nx, layer ? CLIMB_DOWN_COST : CLIMB_UP_COST);
       }
       if (map.stairs[t]) step((1 - layer) * n + t, 1);
     }

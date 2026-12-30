@@ -367,7 +367,7 @@ export const market: MissionScript = {
     m.muster(sim, 'eyes', PLAYER, { x: START.x + 4, z: START.z + 4 }, NORTH, [[Marksman, 2]]);
     const u = sim.units;
     for (const i of yours(sim)) u.stance[i] = STANCE_HOLD_FIRE;
-    for (const i of m.group('ops')) sim.rooms.flash[i] = 2;
+    for (const i of m.group('ops')) sim.grenades.flash[i] = 2;
     // They're driving through, not standing guard.
     sim.awareness.minds.delete(ENEMY);
     m.places = ['Hotel', 'Bakery', 'Tea house', 'Cobbler'].flatMap((n) => sim.map.houses.filter((h) => h.name === n).map(mid));

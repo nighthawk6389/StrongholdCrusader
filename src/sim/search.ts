@@ -1,0 +1,309 @@
+import { TICK_RATE, TICK_SEC } from './clock';
+import { COURT, OUTSIDE, type House } from './map';
+import { turnToward, type Sim } from './sim';
+import { Order } from './units';
+import { UNIT_TYPES } from './unitTypes';
+
+/** So many go through a house together; the rest split off and take other rooms. */
+const TEAM = 4;
+/** How long they wait at a door for each other, listen, and give a room (ticks). */
+const LINE_UP = 5 * TICK_RATE;
+const LISTEN = Math.round(0.5 * TICK_RATE);
+const IN_ROOM = 5 * TICK_RATE;
+/** They leave a room with less than this much of its floor unseen, unless it's the last one. */
+const ENOUGH = 0.12;
+const THERE = 0.75;
+
+type Way = House['ways'][number];
+
+/** Some of them working their way through a house. */
+export interface Sweep {
+  owner: number;
+  house: number;
+  ids: number[];
+  /** The room they're in or going into (-1 = still to be decided), the doorway into it (-1 = in there already), and where it leads from. */
+  room: number;
+  way: number;
+  phase: 'think' | 'line' | 'listen' | 'bang' | 'in';
+  since: number;
+  /** Where each of them is to stand, and look. */
+  to: { x: number; z: number; face: number }[];
+}
+
+/**
+ * Going through a house by the book: line up at the door, listen, go in, a corner each, and on to the next room.
+ * It takes time, it can be heard, and it only finds what somebody actually lays eyes on.
+ */
+export class Search {
+  readonly sweeps: Sweep[] = [];
+
+  constructor(private readonly sim: Sim) {}
+
+  /** Given an order: they leave off what they were doing in there. */
+  ordered(ids: readonly number[]): void {
+    for (const s of this.sweeps) if (s.ids.some((i) => ids.includes(i))) s.ids = s.ids.filter((i) => !ids.includes(i));
+  }
+
+  of(i: number): Sweep | undefined {
+    return this.sweeps.find((s) => s.ids.includes(i));
+  }
+
+  /** Can soldier i do this now? (Nobody who has been told to stay put, or has somebody to shoot at.) */
+  private free(i: number): boolean {
+    const { sim } = this;
+    const u = sim.units;
+    return u.alive[i] === 1 && u.order[i] === Order.Idle && u.layer[i] === 0 && u.target[i] < 0 && !sim.rooms.dazed[i] && !sim.tactics.hold[i] && !sim.awareness.posts.has(i) && !sim.tied(i) && UNIT_TYPES[u.kind[i]].stealth < 1 && !sim.grenades.dodging(i);
+  }
+
+  /** The room of house h that (x, z) is in, or whichever is nearest. */
+  private roomAt(h: House, x: number, z: number): number {
+    let best = 0;
+    let d = Infinity;
+    for (const f of h.floor) {
+      const r = Math.abs(f.x - x) + Math.abs(f.z - z);
+      if (r < d) [best, d] = [f.room, r];
+    }
+    return best;
+  }
+
+  /** The way to the nearest room that wants looking at: which one, and the doorway into it. */
+  private next(h: House, from: number, wanted: (room: number) => boolean): { room: number; way: number } | null {
+    if (wanted(from)) return { room: from, way: -1 };
+    const seen = new Set([from]);
+    const queue: number[] = [from];
+    for (const r of queue) {
+      for (let k = 0; k < h.ways.length; k++) {
+        const w = h.ways[k];
+        const to = w.a === r ? w.b : w.b === r ? w.a : null;
+        if (to === null || to === OUTSIDE || seen.has(to)) continue;
+        seen.add(to);
+        if (to !== COURT && wanted(to)) return { room: to, way: k };
+        queue.push(to);
+      }
+    }
+    return null;
+  }
+
+  private send(i: number, x: number, z: number): void {
+    const u = this.sim.units;
+    if (Math.hypot(u.x[i] - x, u.z[i] - z) < 0.35) return;
+    if (this.sim.setDestination(i, x, z, 0)) u.order[i] = Order.Move;
+  }
+
+  /** Beside the door, not in front of it. */
+  private lineUp(s: Sweep, h: House, w: Way): void {
+    const { map, units: u } = this.sim;
+    // (Pointing into the room.)
+    const k = w.b === s.room ? 1 : -1;
+    const [dx, dz] = [w.dx * k, w.dz * k];
+    const from = w.b === s.room ? w.a : w.b;
+    const spots: { x: number; z: number; score: number }[] = [];
+    for (let a = -3; a <= 3; a++) {
+      for (let b = 1; b <= 4; b++) {
+        const [x, z] = [w.x - dx * b + dz * a, w.z - dz * b + dx * a];
+        if (!map.walkableAt(x, z, 0, s.owner) || map.doorway(map.idx(Math.floor(x), Math.floor(z)))) continue;
+        if (from >= 0 ? this.roomOf(h, x, z) !== from : map.plot(x, z) !== h.id || map.indoors(x, z)) continue;
+        spots.push({ x, z, score: b + Math.abs(a) * 0.6 + (a === 0 ? 2.5 : 0) });
+      }
+    }
+    spots.sort((p, q) => p.score - q.score || p.x - q.x || p.z - q.z);
+    s.ids.sort((p, q) => Math.hypot(u.x[p] - w.x, u.z[p] - w.z) - Math.hypot(u.x[q] - w.x, u.z[q] - w.z) || p - q);
+    s.to = s.ids.map((i, n) => {
+      const p = spots[Math.min(n, spots.length - 1)] ?? { x: u.x[i], z: u.z[i] };
+      // The last one looks the other way.
+      return { x: p.x, z: p.z, face: n === 3 ? Math.atan2(-dx, -dz) : Math.atan2(w.x - p.x, w.z - p.z) };
+    });
+    s.ids.forEach((i, n) => this.send(i, s.to[n].x, s.to[n].z));
+  }
+
+  private roomOf(h: House, x: number, z: number): number {
+    return h.floor.find((f) => Math.abs(f.x - x) < 0.5 && Math.abs(f.z - z) < 0.5)?.room ?? -3;
+  }
+
+  /** In: a corner each, the first two along the wall to either side of the door. */
+  private goIn(s: Sweep, h: House, w: Way): void {
+    const k = w.b === s.room ? 1 : -1;
+    const [dx, dz] = [w.dx * k, w.dz * k];
+    const floor = h.floor.filter((f) => f.room === s.room);
+    const mid = h.rooms[s.room];
+    const taken: { x: number; z: number }[] = [];
+    s.to = s.ids.map((_, n) => {
+      let best = floor[0];
+      let top = -Infinity;
+      for (const f of floor) {
+        const deep = (f.x - w.x) * dx + (f.z - w.z) * dz;
+        const side = (f.x - w.x) * dz - (f.z - w.z) * dx;
+        const near = Math.min(3, ...taken.map((t) => Math.hypot(t.x - f.x, t.z - f.z)));
+        // First left, second right, third further in, the last just inside the door.
+        const score = n < 2 ? (n ? side : -side) * 1 - Math.abs(deep - 1.5) * 0.7 - Math.max(0, Math.abs(side) - 4) * 1.6 : n === 2 ? -Math.abs(deep - 3) - Math.abs(side) * 0.3 : -Math.abs(deep - 1) - Math.abs(Math.abs(side) - 1) * 0.6;
+        if (near < 0.9) continue;
+        if (score + near * 0.25 > top) [best, top] = [f, score + near * 0.25];
+      }
+      taken.push(best);
+      return { x: best.x, z: best.z, face: Math.atan2(mid.x - best.x || dx, mid.z - best.z || dz) };
+    });
+    s.ids.forEach((i, n) => this.send(i, s.to[n].x, s.to[n].z));
+  }
+
+  /** The bits of floor in here nobody has looked at yet. */
+  private lookInto(s: Sweep, h: House, seen: readonly number[]): void {
+    const { units: u } = this.sim;
+    const left = h.floor.filter((f, k) => f.room === s.room && !seen[k]);
+    const { map } = this.sim;
+    const taken: { x: number; z: number }[] = [];
+    s.to = s.ids.map((i, n) => {
+      const mark = left.length ? left[(n * Math.max(1, Math.floor(left.length / 2))) % left.length] : h.rooms[s.room];
+      if (n > 1) return { x: u.x[i], z: u.z[i], face: Math.atan2(mark.x - u.x[i], mark.z - u.z[i]) };
+      // Somewhere from where it can be seen, not too close.
+      let best = { x: u.x[i], z: u.z[i] };
+      let top = Infinity;
+      for (const f of h.floor) {
+        if (f.room !== s.room || taken.some((t) => Math.hypot(t.x - f.x, t.z - f.z) < 0.9)) continue;
+        const d = Math.hypot(f.x - mark.x, f.z - mark.z);
+        if (d > 6 || !map.clearLine(f.x, map.heightAt(f.x, f.z) + 0.8, f.z, mark.x, map.heightAt(mark.x, mark.z) + 0.45, mark.z)) continue;
+        const score = Math.hypot(f.x - u.x[i], f.z - u.z[i]) + Math.abs(d - 2.5) * 0.4;
+        if (score < top) [best, top] = [f, score];
+      }
+      taken.push(best);
+      return { x: best.x, z: best.z, face: Math.atan2(mark.x - best.x, mark.z - best.z) };
+    });
+    s.ids.forEach((i, n) => this.send(i, s.to[n].x, s.to[n].z));
+  }
+
+  private there(s: Sweep, n: number): boolean {
+    const u = this.sim.units;
+    return s.ids.slice(0, n).every((i, k) => Math.hypot(u.x[i] - s.to[k].x, u.z[i] - s.to[k].z) < THERE || u.order[i] === Order.Idle);
+  }
+
+  private step(s: Sweep): void {
+    const { sim } = this;
+    const { map, tick, units: u } = sim;
+    const h = map.houses[s.house - 1];
+    const known = sim.rooms.knows(s.owner, s.house);
+    if (!known) return;
+    const unseen = (r: number): number => {
+      let [n, all] = [0, 0];
+      h.floor.forEach((f, k) => {
+        if (f.room !== r) return;
+        all++;
+        if (!known.seen[k]) n++;
+      });
+      return n / Math.max(1, all);
+    };
+    const go = (phase: Sweep['phase']): void => {
+      s.phase = phase;
+      s.since = tick;
+    };
+    const w = s.way >= 0 ? h.ways[s.way] : null;
+    switch (s.phase) {
+      case 'think': {
+        const at = this.roomAt(h, u.x[s.ids[0]], u.z[s.ids[0]]);
+        const others = this.sweeps.filter((o) => o !== s && o.owner === s.owner && o.house === s.house).map((o) => o.room);
+        const to = this.next(h, at, (r) => unseen(r) > ENOUGH && !others.includes(r)) ?? this.next(h, at, (r) => unseen(r) > 0 && !others.includes(r));
+        if (!to) {
+          s.ids = [];
+          return;
+        }
+        s.room = to.room;
+        s.way = to.way;
+        if (to.way < 0) {
+          this.lookInto(s, h, known.seen);
+          go('in');
+        } else {
+          this.lineUp(s, h, h.ways[to.way]);
+          go('line');
+        }
+        return;
+      }
+      case 'line':
+        if (this.there(s, Math.min(2, s.ids.length)) || tick - s.since > LINE_UP) go('listen');
+        return;
+      case 'listen': {
+        if (tick - s.since < LISTEN) return;
+        // Somebody in there? Heard, or seen a moment ago: then a flashbang goes first.
+        const mid = h.rooms[s.room];
+        const about = sim.ears.inside(s.owner, s.house, mid.x, mid.z, Math.max(mid.w, mid.h) / 2 + 1) || this.seenIn(s.owner, h, s.room);
+        const by = s.ids.find((i) => sim.grenades.flash[i] > 0);
+        if (about && by !== undefined && w) {
+          const tile = map.idx(Math.floor(w.x), Math.floor(w.z));
+          map.openDoor(tile);
+          sim.emit({ type: 'door', x: w.x, z: w.z });
+          const k = w.b === s.room ? 1 : -1;
+          if (sim.grenades.throwAt(by, w.x + w.dx * k * 2, w.z + w.dz * k * 2)) return go('bang');
+        }
+        if (w) this.goIn(s, h, w);
+        return go('in');
+      }
+      case 'bang':
+        if (tick - s.since < 1.4 * TICK_RATE) return;
+        if (w) this.goIn(s, h, w);
+        return go('in');
+      case 'in': {
+        const gone = unseen(s.room) <= ENOUGH;
+        if (gone && (s.way < 0 || this.there(s, Math.min(2, s.ids.length)))) return go('think');
+        if (this.there(s, s.ids.length) && tick - s.since > 0.9 * TICK_RATE) {
+          if (tick - s.since > IN_ROOM * 2) {
+            // (Something in there can't be looked at: behind a cupboard, say. Good enough.)
+            h.floor.forEach((f, k) => {
+              if (f.room === s.room) known.seen[k] = 1;
+            });
+            return go('think');
+          }
+          this.lookInto(s, h, known.seen);
+          s.way = -1;
+        } else if (tick - s.since > IN_ROOM) go('think');
+      }
+    }
+  }
+
+  private seenIn(owner: number, h: House, room: number): boolean {
+    const { units: u, vision, map } = this.sim;
+    for (let j = 0; j < u.count; j++) if (u.alive[j] && u.owner[j] !== owner && vision.isSeen(owner, j) && map.indoors(u.x[j], u.z[j], u.layer[j]) === h.id && this.roomOf(h, Math.floor(u.x[j]) + 0.5, Math.floor(u.z[j]) + 0.5) === room) return true;
+    return false;
+  }
+
+  update(): void {
+    const { sim } = this;
+    const { map, tick, units: u } = sim;
+    if (!map.houses.length) return;
+    // Looking where they're meant to, slowly from side to side.
+    for (const s of this.sweeps) {
+      s.ids.forEach((i, n) => {
+        if (u.order[i] !== Order.Idle || u.target[i] >= 0 || !s.to[n]) return;
+        const swing = s.phase === 'in' ? Math.sin(((tick + i * 9) * TICK_SEC * Math.PI) / 1.5) * 1.1 : 0;
+        u.heading[i] = turnToward(u.heading[i], s.to[n].face + swing, 6 * TICK_SEC);
+      });
+    }
+    if (tick % 5 !== 1) return;
+    for (let i = 0; i < u.count; i++) {
+      if (!u.alive[i] || sim.rooms.brains.has(u.owner[i]) || !this.free(i) || this.of(i)) continue;
+      const id = map.indoors(u.x[i], u.z[i]);
+      if (!id || sim.rooms.cleared(u.owner[i], id) || !sim.rooms.knows(u.owner[i], id)) continue;
+      const near = this.sweeps.find((s) => s.owner === u.owner[i] && s.house === id && s.ids.length > 0 && s.ids.length < TEAM && s.phase !== 'in');
+      if (near) {
+        near.ids.push(i);
+        near.to.push({ x: u.x[i], z: u.z[i], face: u.heading[i] });
+      } else this.sweeps.push({ owner: u.owner[i], house: id, ids: [i], room: -1, way: -1, phase: 'think', since: tick, to: [{ x: u.x[i], z: u.z[i], face: u.heading[i] }] });
+    }
+    for (let k = this.sweeps.length - 1; k >= 0; k--) {
+      const s = this.sweeps[k];
+      // Whoever is down, called away, or has a fight on their hands is out of it.
+      const keep = s.ids.map((i) => u.alive[i] === 1 && (u.order[i] === Order.Idle || u.order[i] === Order.Move) && map.plot(u.x[i], u.z[i]) === s.house && !sim.grenades.dodging(i));
+      if (keep.includes(false)) {
+        s.to = s.to.filter((_, n) => keep[n]);
+        s.ids = s.ids.filter((_, n) => keep[n]);
+      }
+      if (!s.ids.length || sim.rooms.cleared(s.owner, s.house)) {
+        this.sweeps.splice(k, 1);
+        continue;
+      }
+      // (A fight comes first.)
+      if (s.ids.some((i) => u.target[i] >= 0)) continue;
+      this.step(s);
+    }
+  }
+
+  hash(mix: (v: number) => void): void {
+    for (const s of this.sweeps) mix(s.house * 256 + s.room * 16 + s.ids.length);
+  }
+}
