@@ -29,7 +29,7 @@ import { LodView } from './detail/lod';
 import { HouseRenderer } from './houses';
 import { PropRenderer } from './props';
 import { SightMap } from './sight';
-import { SKY } from '../sim/map';
+import { Layer, SKY, STOREY } from '../sim/map';
 import { CloseUp } from './detail/closeup';
 import { RICH } from './rich/look';
 import { setAir } from './rich/air';
@@ -461,7 +461,8 @@ export class GameRenderer {
     // Aiming a tower's gun yourself: the crew up there would be in your face, so hide them.
     const crewed = (i: number): boolean =>
       !!cs && u.layer[i] === 1 && u.x[i] >= cs.tx && u.x[i] < cs.tx + cs.w && u.z[i] >= cs.tz && u.z[i] < cs.tz + cs.h;
-    const visible = (i: number): boolean => (owner[i] === team || seen[i] === 1) && !crewed(i) && !this.sim.devices.hidden(i);
+    const there = (i: number): boolean => (owner[i] === team || seen[i] === 1) && !crewed(i) && !this.sim.devices.hidden(i);
+    const visible = (i: number): boolean => there(i) && !this.houses.hides(i);
     this.closeUp?.update(onGround, { day: 1 - this.dayNight.night, lamps: this.dayNight.lightsOn, sunDir: this.dayNight.sunDir }, Math.min(1300, this.canvas.height * (this.post?.scale ?? 1)), {
       alpha: f.alpha,
       dt: f.dt,
@@ -476,7 +477,7 @@ export class GameRenderer {
       this.plainView.update(this.camera, this.canvas.height, fog.far);
       for (const o of [this.trees, this.scatter, this.props, this.brush]) o.lod(this.plainView);
     }
-    this.houses.update(f.dt, this.closeUp?.dressed ? this.closeUp.view : this.plainView, team, f.controlled >= 0 || !!cs, visible);
+    this.houses.update(f.dt, this.closeUp?.dressed ? this.closeUp.view : this.plainView, team, f.controlled >= 0 || !!cs, f.selected, there);
     this.aimBlur += ((onGround && this.ots.aiming ? 1 : 0) - this.aimBlur) * (1 - Math.exp(-10 * f.dt));
     const motor = this.closeUp?.vehicles ?? null;
     motor?.begin({ view: this.closeUp!.view, dt: f.dt, gameDt: gdt, alpha: f.alpha, controlled: f.controlled, aimYaw: this.ots.yaw });
@@ -731,7 +732,7 @@ export class GameRenderer {
 
   /**
    * Point under a client pixel, aware of wall tops: returns layer 1 when the ray hits a walkable
-   * deck (wall, tower, gatehouse, stairs), otherwise the ground (layer 0).
+   * deck (wall, tower, gatehouse, stairs), the layer of the floor you're looking at in a house, otherwise the ground.
    */
   pickPoint(clientX: number, clientY: number): { x: number; y: number; z: number; layer: number } | null {
     const rect = this.canvas.getBoundingClientRect();
@@ -752,10 +753,27 @@ export class GameRenderer {
       if (!map.inBounds(tx, tz)) continue;
       const ground = map.heightAt(x, z);
       const ti = map.idx(tx, tz);
-      if (map.house[ti] && !this.floorWanted(map.house[ti])) {
+      const house = map.house[ti];
+      if (house && map.houses[house - 1].plans.length > 1) {
+        // Several floors: whatever you're looking at.
+        const roof = map.houses[house - 1].plans.length;
+        const cut = this.houses.floor(house);
+        const layer = cut === roof ? 1 : cut ? Layer.Upper + cut - 1 : 0;
+        const high = Math.min(cut, map.tall[ti]) * STOREY;
+        if (y > ground + high) continue;
+        // (The top of a lower part of it, or the roof seen from outside: into the house, unless it's the roof that's wanted.)
+        if (cut === roof && !this.houses.known(house) && !this.floorWanted(house)) {
+          const p = map.floorNear(house, x, z);
+          return { x: p.x, y: map.heightAt(p.x, p.z), z: p.z, layer: 0 };
+        }
+        if (cut === roof) return { x, y: ground + map.deckH[ti], z, layer: 1 };
+        const p = map.floorNear(house, x, z, layer);
+        return { x: p.x, y: ground + cut * STOREY, z: p.z, layer };
+      }
+      if (house && !this.floorWanted(house)) {
         // Into the house: through its roof if that's on, down to the floor if it's off.
-        if (y > ground + (this.houses.roofed(map.house[ti]) ? map.deckH[ti] : map.lid[ti] ? 0 : 0.95)) continue;
-        const p = map.floorNear(map.house[ti], x, z);
+        if (y > ground + (this.houses.roofed(house) ? map.deckH[ti] : map.lid[ti] ? 0 : 0.95)) continue;
+        const p = map.floorNear(house, x, z);
         return { x: p.x, y: map.heightAt(p.x, p.z), z: p.z, layer: 0 };
       }
       if (map.deck[ti] && y <= ground + map.deckH[ti]) return { x, y, z, layer: 1 };

@@ -99,6 +99,25 @@ function TimeJump({ game }: { game: GameActions }) {
   );
 }
 
+/** A house with several floors, from above: which one to look at, and who's where. */
+function Floors({ game }: { game: GameActions }) {
+  const f = useHud((s) => s.floors);
+  if (!f) return null;
+  const top = f.on.length - 1;
+  return (
+    <div className="panel floors">
+      <div className="floors-name">{f.name}</div>
+      {f.on.map((who, n) => ({ who, n })).reverse().map(({ who, n }) => (
+        <button key={n} type="button" className={`floor-btn ${n === f.at ? 'active' : ''}`} onClick={() => game.showFloor(n)} title={`${n === top ? 'Look at the roof' : `Look at floor ${n + 1}`} (Page Up / Page Down)`}>
+          <span>{n === top ? 'Roof' : `Floor ${n + 1}`}</span>
+          {who.theirs > 0 && <b className="floor-foes">{who.theirs}</b>}
+          {who.mine > 0 && <b className="floor-mine">{who.mine}</b>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function TopBar({ game }: { game: GameActions }) {
   const s = useHud();
   const night = s.phase === 'night' || s.phase === 'dusk';
@@ -1501,6 +1520,7 @@ export function Hud({ game }: { game: GameActions }) {
           )}
           <RtsPanel game={game} />
           <Minimap game={game} />
+          <Floors game={game} />
           {isTouch && !buildOpen && !placing && <GroupButtons game={game} />}
         </>
       ) : (

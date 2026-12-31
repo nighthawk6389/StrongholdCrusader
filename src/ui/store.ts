@@ -290,6 +290,8 @@ export interface HudState {
   sneaking: boolean;
   /** The house they're in: how many of its rooms somebody has looked at. */
   searching: { name: string; rooms: number; of: number; clear: boolean } | null;
+  /** The house with several floors you're looking at from above: which one is shown, and who's on each (the roof last). */
+  floors: { name: string; at: number; on: { mine: number; theirs: number }[] } | null;
   /** All selected soldiers are holding fire. */
   holdFire: boolean;
   /** All selected soldiers are holding their position. */
@@ -375,6 +377,7 @@ export const useHud = create<HudState>(() => ({
   flashes: 0,
   sneaking: false,
   searching: null,
+  floors: null,
   canRun: false,
   running: false,
   groups: [0, 0, 0, 0],

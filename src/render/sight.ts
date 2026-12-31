@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { SKY, TOP_STEP, type GameMap } from '../sim/map';
+import { SKY, STOREY, TOP_STEP, type GameMap } from '../sim/map';
 import type { Vision } from '../sim/vision';
 
 /** Lookouts worked through per frame, and how long a finished picture is good for (seconds). */
@@ -32,7 +32,7 @@ export class SightMap {
     private map: GameMap,
     private vision: Vision,
     /** Houses with their roofs on hide what's inside them; what you see is the roof. */
-    private houses: { version: number; roofed(house: number): boolean },
+    private houses: { version: number; roofed(house: number): boolean; floor(house: number): number },
   ) {
     const n = map.width * map.height;
     this.data = new Uint8Array(n);
@@ -94,7 +94,11 @@ export class SightMap {
     const w1 = map.width + 1;
     for (let i = 0; i < n; i++) {
       const v = i + Math.floor(i / map.width);
-      this.solid[i] = (H[v] + H[v + 1] + H[v + w1] + H[v + w1 + 1]) / 4 + (map.lid[i] && this.houses.roofed(map.house[i]) ? map.deckH[i] : map.top[i] * TOP_STEP);
+      // (In a house with several floors, whatever is on the one you're looking at.)
+      const cut = map.tall[i] ? Math.min(map.tall[i], this.houses.floor(map.house[i])) : 0;
+      const up = cut < map.tall[i] ? map.upper[cut - 1] : undefined;
+      const high = map.tall[i] ? (cut === map.tall[i] ? map.deckH[i] : up ? up.floor[i] + up.top[i] * TOP_STEP : Math.min(STOREY, map.top[i] * TOP_STEP)) : map.lid[i] && this.houses.roofed(map.house[i]) ? map.deckH[i] : map.top[i] * TOP_STEP;
+      this.solid[i] = (H[v] + H[v + 1] + H[v + w1] + H[v + w1 + 1]) / 4 + high;
     }
   }
 

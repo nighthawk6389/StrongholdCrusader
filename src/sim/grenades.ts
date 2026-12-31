@@ -153,9 +153,7 @@ export class Grenades {
 
   /** The height of whatever somebody means by (x, z): the floor of the room or the street, the roof (layer 1), or a floor further up. */
   height(x: number, z: number, layer = 0): number {
-    const { map } = this.sim;
-    const tile = map.idx(Math.floor(x), Math.floor(z));
-    return map.heightAt(x, z) + (layer > 1 ? map.floorAt(layer, tile) : layer && map.deck[tile] ? map.deckH[tile] : 0) + 0.06;
+    return this.sim.map.footing(x, z, layer) + 0.06;
   }
 
   private ready(i: number, kind: Thrown): boolean {

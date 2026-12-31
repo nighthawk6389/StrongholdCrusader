@@ -233,6 +233,64 @@ const pieces: Record<string, Build> = {
     k.sack(-0.4, 0, -0.25, 1.4);
   },
 
+  /** A builder's skip, full of what came off the houses. */
+  skip(k) {
+    const [L, H, D] = [1.72, 0.56, 0.84];
+    const c = 0xc9c6ba;
+    k.box(S.Paint, c, L - 0.34, 0.05, D - 0.08, 0, 0.09, 0, { wear: 0.8 });
+    // Long sides, slanting ends, a rim, ribs, and lugs to lift it by.
+    for (const s of [-1, 1]) {
+      k.box(S.Paint, c, L - 0.2, H - 0.08, 0.04, 0, 0.09 + (H - 0.08) / 2, s * (D / 2 - 0.02), { wear: 0.8 });
+      k.box(S.Paint, c, 0.05, H + 0.02, D - 0.06, s * (L / 2 - 0.14), 0.09 + (H - 0.08) / 2, 0, { rz: -s * 0.36, wear: 0.8 });
+      k.box(S.Paint, c, L, 0.06, 0.07, 0, H + 0.03, s * (D / 2 - 0.01), { r: 0.012, wear: 0.7 });
+      k.box(S.Paint, c, 0.07, 0.06, D, s * (L / 2 - 0.03), H + 0.03, 0, { r: 0.012, wear: 0.7 });
+      if (k.lod) continue;
+      for (const x of [-0.45, 0, 0.45]) k.box(S.Paint, c, 0.05, H - 0.1, 0.045, x, 0.09 + (H - 0.08) / 2, s * (D / 2 + 0.012), { wear: 0.8 });
+      for (const x of [-0.62, 0.62]) k.cyl(S.Rust, P.rust, 0.035, 0.035, 0.09, x, H - 0.06, s * (D / 2 + 0.04), { rx: PI / 2, seg: 10 });
+    }
+    k.grid(S.Dirt, 0x8d7a60, 9, 5, (u, v, o) => {
+      o[0] = (u - 0.5) * (L - 0.16);
+      o[1] = H - 0.1 + Math.sin(u * PI) * Math.sin(v * PI) * 0.2 + Math.sin(u * 17 + v * 9) * 0.02;
+      o[2] = (v - 0.5) * (D - 0.1);
+    });
+    if (k.lod) return;
+    for (let i = 0; i < 15; i++) k.box(i % 3 ? S.Block : S.Plaster, [0xa9825f, 0xb09c7c, 0xc4b79c][i % 3], k.vary(0.09, 0.2), k.vary(0.05, 0.1), k.vary(0.07, 0.13), k.vary(-0.62, 0.62), H + k.vary(-0.02, 0.09), k.vary(-0.25, 0.25), { rx: k.vary(-0.6, 0.6), ry: k.vary(0, 3), rz: k.vary(-0.5, 0.5), wear: 0.5 });
+    k.beam(S.Wood, P.wood, [-0.3, H - 0.05, 0.1], [0.72, H + 0.3, -0.24], 0.06, { wear: 0.6 });
+    k.beam(S.Wood, P.woodDark, [-0.1, H - 0.02, -0.18], [-0.86, H + 0.24, 0.2], 0.05, { wear: 0.6 });
+    k.sack(0.3, H + 0.02, 0.12, 0.6);
+  },
+
+  /** A concrete tub with something green in it. */
+  planter(k) {
+    k.box(S.Concrete, 0xb7ab94, 0.86, 0.4, 0.86, 0, 0.2, 0, { r: 0.04, wear: 0.5 });
+    k.box(S.Concrete, 0xc3b8a2, 0.92, 0.07, 0.92, 0, 0.42, 0, { r: 0.02, wear: 0.5 });
+    k.box(S.Dirt, 0x5f4c36, 0.74, 0.03, 0.74, 0, 0.45, 0);
+    k.leaves(0, 0.66, 0, 0.42, 0.24, 0.42, k.lod ? 60 : 200, 0.12, 0x66783f);
+    k.leaves(0.12, 0.82, -0.08, 0.24, 0.16, 0.24, k.lod ? 16 : 60, 0.1, 0x74874a);
+    if (k.lod) return;
+    for (let i = 0; i < 9; i++) k.ball(S.Cloth, i & 1 ? 0xb5523c : 0xd8b34a, 0.03, k.vary(-0.32, 0.32), k.vary(0.74, 0.9), k.vary(-0.32, 0.32), { seg: 6 });
+  },
+
+  /** What came down off a house: blocks, plaster, a bit of a beam. */
+  rubble(k) {
+    k.grid(S.Dirt, 0x9a876a, 9, 9, (u, v, o) => {
+      const [x, z] = [u - 0.5, v - 0.5];
+      const d = Math.min(1, Math.hypot(x, z) * 2);
+      o[0] = x * 1.04;
+      o[1] = 0.4 * (1 - d * d) + Math.sin(u * 11 + v * 7) * 0.02 * (1 - d) - 0.02;
+      o[2] = z * 1.04;
+    });
+    for (let i = 0; i < (k.lod ? 8 : 30); i++) {
+      const a = i * 2.4;
+      const r = 0.1 + 0.36 * Math.sqrt((i % 11) / 11);
+      const y = 0.42 * (1 - (r * 2) ** 2) + 0.02;
+      const big = i < 8;
+      k.box(i % 4 === 1 ? S.Plaster : i % 4 === 3 ? S.Concrete : S.Block, [0xb09c7c, 0xc9b894, 0xa9825f, 0xa89f8e][i % 4], big ? k.vary(0.2, 0.32) : k.vary(0.07, 0.15), big ? k.vary(0.1, 0.17) : k.vary(0.05, 0.08), big ? k.vary(0.15, 0.24) : k.vary(0.06, 0.1), Math.sin(a) * r, Math.max(0.04, y), Math.cos(a) * r, { rx: k.vary(-0.5, 0.5), ry: k.vary(0, 3), rz: k.vary(-0.5, 0.5), wear: 0.5 });
+    }
+    k.beam(S.Wood, P.woodDark, [-0.42, 0.06, 0.24], [0.34, 0.52, -0.14], 0.07, { wear: 0.7 });
+    if (!k.lod) for (const [x, z] of [[0.1, 0.1], [0.18, 0.02]]) k.bar(S.Rust, P.rust, [x, 0.2, z], [x + 0.1, 0.62, z + 0.05], 0.008);
+  },
+
   silo(k) {
     k.cyl(S.Sheet, 0xb9b5a8, 0.88, 0.88, 3.5, 0, 1.95, 0, { seg: 26, wear: 0.4 });
     for (let i = 0; i < 6; i++) k.ring(S.Sheet, 0x9d998d, 0.885, 0.02, 0, 0.45 + i * 0.6, 0, { rx: PI / 2, seg: 26 });

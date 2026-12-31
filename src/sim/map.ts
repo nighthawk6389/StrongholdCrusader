@@ -306,10 +306,16 @@ export class GameMap {
     return this.house[Math.floor(z) * this.width + Math.floor(x)];
   }
 
+  /** How high whoever stands on this layer here has their feet. */
+  footing(x: number, z: number, layer = 0): number {
+    const tile = this.idx(Math.floor(x), Math.floor(z));
+    return this.heightAt(x, z) + (layer > 1 ? this.floorAt(layer, tile) : layer && this.deck[tile] ? this.deckH[tile] : 0);
+  }
+
   /** The point itself if it's on the floor of this house, or the nearest place in it that is. */
   floorNear(house: number, x: number, z: number, layer = 0): { x: number; z: number } {
     const { lid } = this.on(layer);
-    const ok = (i: number): boolean => this.house[i] === house && lid[i] > 0 && (layer ? this.upper[layer - Layer.Upper].pass[i] === 1 && this.floorAt(layer, i) > (layer - 1) * STOREY - 0.1 : this.blocked[i] === Block.Free) && !this.doorway(i, layer);
+    const ok = (i: number): boolean => this.house[i] === house && (lid[i] > 0 || (layer > 1 && this.tall[i] === layer - 1)) && (layer ? this.upper[layer - Layer.Upper].pass[i] === 1 && this.floorAt(layer, i) > (layer - 1) * STOREY - 0.1 : this.blocked[i] === Block.Free) && !this.doorway(i, layer);
     if (this.inBounds(Math.floor(x), Math.floor(z)) && ok(this.idx(Math.floor(x), Math.floor(z)))) return { x, z };
     const h = this.houses[house - 1];
     const room = h.rooms.find((r) => r.layer === layer) ?? h.rooms[0];

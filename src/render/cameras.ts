@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { TOP_STEP, type GameMap } from '../sim/map';
+import { STOREY, TOP_STEP, type GameMap } from '../sim/map';
 
 const damp = (rate: number, dt: number): number => 1 - Math.exp(-rate * dt);
 
@@ -156,7 +156,11 @@ export class OtsCameraRig {
     const turret = this.mode === 'turret';
     const vehicle = this.mode === 'vehicle';
     // In a house, or about to go into one: closer, and low enough for the doorways.
-    const tight = this.mode === 'soldier' && this.map.houses.length && unitPos.y - this.map.heightAt(unitPos.x, unitPos.z) < 0.8 ? this.map.closeness(unitPos.x, unitPos.z) : 0;
+    const own = this.map.inBounds(Math.floor(unitPos.x), Math.floor(unitPos.z)) ? this.map.idx(Math.floor(unitPos.x), Math.floor(unitPos.z)) : 0;
+    const over = unitPos.y - this.map.heightAt(unitPos.x, unitPos.z);
+    /** In a house with several floors, on whichever of them (or on the stairs); not on its roof or a terrace. */
+    const upstairs = over < this.map.tall[own] * STOREY - 0.15;
+    const tight = this.mode === 'soldier' && this.map.houses.length && (upstairs || over < 0.8) ? this.map.closeness(unitPos.x, unitPos.z) : 0;
     const back0 = vehicle
       ? this.aiming
         ? 2.2
@@ -191,15 +195,17 @@ export class OtsCameraRig {
     };
     // Real ground: whatever reaches up as far as the camera is in its way, on a roof as much as under one.
     const { relief } = this.map;
-    const own = this.map.inBounds(Math.floor(unitPos.x), Math.floor(unitPos.z)) ? this.map.idx(Math.floor(unitPos.x), Math.floor(unitPos.z)) : 0;
-    const under = this.map.lid[own] > 0 && unitPos.y - this.map.heightAt(unitPos.x, unitPos.z) < 0.8;
-    const ceiling = under ? this.map.heightAt(unitPos.x, unitPos.z) + 1.32 : Infinity;
+    const under = this.map.tall[own] ? upstairs : this.map.lid[own] > 0 && over < 0.8;
+    // (On the stairs there's none until the one of the floor above.)
+    const storey = this.map.tall[own] ? Math.floor((over + 0.05) / STOREY) : 0;
+    const ceiling = under && (!this.map.tall[own] || over - storey * STOREY < 0.2) ? this.map.heightAt(unitPos.x, unitPos.z) + storey * STOREY + 1.32 : Infinity;
     const eyeY = Math.min(ceiling, unitPos.y + up - this.pitch * 0.9 * (1 - 0.6 * tight));
     const above = (x: number, z: number): boolean => {
       const [tx, tz] = [Math.floor(x), Math.floor(z)];
       if (!this.map.inBounds(tx, tz)) return false;
       const i = this.map.idx(tx, tz);
       const top = this.map.top[i] * TOP_STEP;
+      if (this.map.tall[i]) return this.map.solidAt(i, x, eyeY - 0.12, z) || this.map.storey(i, x, eyeY + 0.06, z) === 3 || this.map.storey(i, x, eyeY - 0.06, z) === 3;
       // A house's walls, windows and lintels, and its roof from below.
       if (this.map.house[i] && !elevated) {
         if (this.map.blocked[i] && !(this.map.lid[i] && top < 1 && this.map.lid[i] * TOP_STEP > 1.3)) return true;

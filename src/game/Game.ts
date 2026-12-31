@@ -43,9 +43,11 @@ import { Order, STANCE_HOLD_FIRE } from '../sim/units';
 import { RALLY_KINDS } from '../sim/sim';
 import { MinimapShade, minimapTerrain } from '../render/minimap';
 import { GameRenderer, detectQuality, type FrameState } from '../render/GameRenderer';
+import { floorIn } from '../render/houses';
+import type { House } from '../sim/map';
 import { lastLoadHung, loadDone, loadStarted, setWeak } from '../render/device';
 import { InputController } from '../input/InputController';
-import { setHud, type BuildingInfo, type ControlInfo as HudControl, type MissionHud, type PlacingInfo, type RollCall, type RollEntry, type SoldierInfo } from '../ui/store';
+import { setHud, type BuildingInfo, type ControlInfo as HudControl, type HudState, type MissionHud, type PlacingInfo, type RollCall, type RollEntry, type SoldierInfo } from '../ui/store';
 
 const MAX_STEPS_PER_FRAME = 8;
 /** A frame at full quality taking this long (ms) means even the lightest version of the detailed look would crawl. */
@@ -144,6 +146,8 @@ export interface GameActions {
   /** From above: pick where one of those selected throws it. */
   startThrow(kind: Thrown): void;
   toggleSneak(): void;
+  /** From above: look at this floor of the house (0 = ground; one more than it has: the roof). */
+  showFloor(n: number): void;
   toggleFireMode(): void;
   toggleNvg(): void;
   toggleSlowMo(): void;
@@ -807,6 +811,7 @@ export class Game implements GameActions {
       aiming: this.renderer.ots.aiming,
       holdFire: this.selected.size > 0 && [...this.selected].every((id) => u.stance[id] === STANCE_HOLD_FIRE),
       searching: this.searching(),
+      floors: this.floors(),
       sneaking: this.selected.size > 0 && [...this.selected].every((id) => this.sim.tactics.sneak[id] === 1),
       frags: [...this.selected].reduce((n, id) => n + this.sim.grenades.frag[id], 0),
       flashes: [...this.selected].reduce((n, id) => n + this.sim.grenades.flash[id], 0),
@@ -815,6 +820,57 @@ export class Game implements GameActions {
       groups: [1, 2, 3, 4].map((n) => (this.groups.get(n) ?? []).filter((id) => u.isAlive(id) && u.owner[id] === this.player).length),
       simTime: this.sim.timeSec,
     });
+  }
+
+  /** The house with several floors that you're looking at: where your people are, or the nearest one you've been into. */
+  private tallHouse(): House | null {
+    const { map, units: u } = this.sim;
+    if (!map.upper.length || this.controlled >= 0) return null;
+    const { houses } = this.renderer;
+    for (const i of this.selected) {
+      const h = map.houses[map.house[map.idx(Math.floor(u.x[i]), Math.floor(u.z[i]))] - 1];
+      if (h && h.plans.length > 1 && houses.known(h.id)) return h;
+    }
+    const { x, z } = this.renderer.rts.target;
+    let best: House | null = null;
+    let bestD = 5;
+    for (const h of map.houses) {
+      if (h.plans.length < 2 || !houses.known(h.id)) continue;
+      const d = Math.hypot(Math.max(0, h.x0 - x, x - h.x0 - h.w), Math.max(0, h.z0 - z, z - h.z0 - h.h));
+      if (d < bestD) [best, bestD] = [h, d];
+    }
+    return best;
+  }
+
+  /** Its floors, the ground floor first and the roof last: who's on each, as far as you know. */
+  private floors(): HudState['floors'] {
+    const h = this.tallHouse();
+    if (!h) {
+      this.renderer.houses.pick = null;
+      return null;
+    }
+    const { map, units: u, vision } = this.sim;
+    const n = h.plans.length;
+    const on = Array.from({ length: n + 1 }, () => ({ mine: 0, theirs: 0 }));
+    for (let i = 0; i < u.count; i++) {
+      if (!u.alive[i] || map.house[map.idx(Math.floor(u.x[i]), Math.floor(u.z[i]))] !== h.id) continue;
+      const f = on[floorIn(h, u.layer[i])];
+      if (u.owner[i] === this.player) f.mine++;
+      else if (vision.isSeen(this.player, i)) f.theirs++;
+    }
+    return { name: h.name, at: this.renderer.houses.floor(h.id), on };
+  }
+
+  /** Look at this floor of the house (0 = ground, one more than it has = its roof). */
+  showFloor(n: number): void {
+    this.renderer.houses.pick = n;
+    this.pushHud();
+  }
+
+  /** One floor up or down. */
+  stepFloor(by: number): void {
+    const h = this.tallHouse();
+    if (h) this.showFloor(Math.max(0, Math.min(h.plans.length, this.renderer.houses.floor(h.id) + by)));
   }
 
   /** The house the selected soldiers are going through, and how many of its rooms they've looked at. */
@@ -1897,7 +1953,7 @@ export class Game implements GameActions {
     const run = m.ids === key && now - m.at < REPEAT_MS && Math.hypot(point.x - m.x, point.z - m.z) < (isTouchDevice() ? 2.4 : 1.6);
     this.lastMove = { x: point.x, z: point.z, at: now, ids: key };
     this.sim.enqueue({ type: 'move', owner: this.player, ids, x: point.x, z: point.z, layer: point.layer, run });
-    this.renderer.fx.moveMarker(point.x, point.z);
+    this.renderer.fx.moveMarker(point.x, point.z, point.layer);
   }
 
   private lastUse = { id: -1, at: -1e9 };
@@ -1907,6 +1963,8 @@ export class Game implements GameActions {
   }
 
   select(ids: number[], additive: boolean): void {
+    // (Other people: back to whichever floor they're on.)
+    this.renderer.houses.pick = null;
     if (!additive) this.selected.clear();
     if (ids.length && this.selectedStructure >= 0) {
       this.selectedStructure = -1;
@@ -2185,7 +2243,7 @@ export class Game implements GameActions {
       this.targeting = null;
       this.throwAim = null;
       this.sim.enqueue({ type: 'throw', owner: this.player, ids: [...this.selected], x, z, kind: t, layer });
-      this.renderer.fx.moveMarker(x, z);
+      this.renderer.fx.moveMarker(x, z, layer);
       this.pushHud();
       return;
     }

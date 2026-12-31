@@ -34,7 +34,7 @@ const SHADES: [number, number, number][] = [
   [0.5, 0.5, 0.5],
   [0.9, 0.86, 0.78],
 ];
-const PAINTED = new Set(['car', 'pickup', 'truck', 'bus', 'container', 'stall']);
+const PAINTED = new Set(['car', 'pickup', 'truck', 'bus', 'container', 'stall', 'skip']);
 
 /** Houses, ruins, wrecks and walls that stand on the map from the start. */
 export class PropRenderer {

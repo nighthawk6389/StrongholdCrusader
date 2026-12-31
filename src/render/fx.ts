@@ -322,9 +322,9 @@ export class Fx {
     if (this.bodies.instanceColor) this.bodies.instanceColor.needsUpdate = true;
   }
 
-  moveMarker(x: number, z: number): void {
+  moveMarker(x: number, z: number, layer = 0): void {
     const m = this.markers[this.nextMarker++ % this.markers.length];
-    m.mesh.position.set(x, this.map.heightAt(x, z) + 0.08, z);
+    m.mesh.position.set(x, this.map.footing(x, z, layer) + 0.08, z);
     m.mesh.visible = true;
     m.life = m.max;
   }

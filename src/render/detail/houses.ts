@@ -1,12 +1,14 @@
 import type * as THREE from 'three';
 import { FLOOR_H, ROOM, roomName } from '../../sim/land';
+import { STOREY } from '../../sim/map';
 import { Kit, PAINT as P } from './kit';
 import { Surface as S } from './surfaces';
 
 /**
  * Houses with rooms in them, built from their plan (see `Land.hall`): the lower part of the walls with the floor, and
  * the rest (upper walls, lintels, roof) as a model of its own, so that it can be taken off to look in from above.
- * One tile is one unit; models are centred on their footprint with the floor at 0.
+ * One tile is one unit; models are centred on their footprint with the floor at 0. A house with several floors is a
+ * pile of these, one pair for each floor (see `Land.tower`), with its stairs indoors.
  */
 
 /** Where the walls are cut when the top is off. */
@@ -36,12 +38,21 @@ const LOOKS: readonly Look[] = [
 ];
 export const HOUSE_LOOKS = LOOKS.length;
 
-/** Name a house's model goes by: all that's needed to build it. (A colon would end the name.) */
-export const houseModel = (part: 'base' | 'top', look: number, plan: readonly string[]): string => `${part}|${look}|${plan.join('/').replaceAll(':', '*')}`;
+/** Name the model of one floor of a house goes by: all that's needed to build it. (A colon would end the name.) */
+export function houseModel(part: 'base' | 'top', look: number, plans: readonly (readonly string[])[], n: number): string {
+  const text = (k: number): string => (plans[k] ?? []).join('/').replaceAll(':', '*');
+  return `${part}|${look}|${text(n)}${plans.length > 1 ? `|${n}|${text(n + 1)}|${text(n - 1)}` : ''}`;
+}
 
 const WALLS = '#wD+_';
 /** Beyond the walls, in the courtyard, or in the well of the steps. */
 const OPEN = ' ,pf^v<>';
+/** The same where the stairs are indoors: these are out in the open, or on a terrace. */
+const SKYWARD = ' ,pf=-';
+const FLIGHT: Record<string, readonly [number, number]> = { '^': [0, -1], v: [0, 1], '<': [-1, 0], '>': [1, 0] };
+/** How high the wall round a terrace is, and a banister. */
+const TERRACE = 0.45;
+const RAIL = 0.46;
 const SIDE = [[0, 1], [1, 0], [0, -1], [-1, 0]] as const;
 
 interface Room {
@@ -56,6 +67,14 @@ interface Plan {
   at: (x: number, z: number) => string;
   rooms: Room[];
   room: (x: number, z: number) => Room | undefined;
+  /** Which floor this is (0 = ground), whether there are any more, and what's over and under each tile of it. */
+  n: number;
+  tall: boolean;
+  over: (x: number, z: number) => string;
+  under: (x: number, z: number) => string;
+  open: (letter: string) => boolean;
+  /** The house ends above this tile: there's nothing but its roof. */
+  last: (x: number, z: number) => boolean;
 }
 
 /** A stretch of wall in a straight line, drawn along +x from the middle of its first tile. */
@@ -67,13 +86,22 @@ interface Run {
   outer: boolean;
   /** Whether a flight of steps inside comes up to its nth tile. */
   lands: (n: number) => boolean;
+  /** Is this letter out of doors? */
+  open: (letter: string) => boolean;
+  /** Does the house end above its nth tile? */
+  last: (n: number) => boolean;
 }
 
-function plan(text: string): Plan {
-  const rows = text.replaceAll('*', ':').split('/');
+function plan(text: string, n = '', above = '', below = ''): Plan {
+  const grid = (t: string): string[] => t.replaceAll('*', ':').split('/');
+  const [rows, next, prev] = [grid(text), grid(above), grid(below)];
   const [w, h] = [rows[0].length, rows.length];
+  const tall = n !== '';
   const at = (x: number, z: number): string => rows[z]?.[x] ?? ' ';
-  const inside = (c: string): boolean => !WALLS.includes(c) && !OPEN.includes(c);
+  const over = (x: number, z: number): string => next[z]?.[x] ?? ' ';
+  const under = (x: number, z: number): string => prev[z]?.[x] ?? ' ';
+  const open = (c: string): boolean => (tall ? SKYWARD : OPEN).includes(c);
+  const inside = (c: string): boolean => !WALLS.includes(c) && !OPEN.includes(c) && !'=-~'.includes(c);
   const rooms: Room[] = [];
   const of = new Map<number, Room>();
   for (let z = 0; z < h; z++) {
@@ -92,7 +120,7 @@ function plan(text: string): Plan {
       rooms.push(room);
     }
   }
-  return { rows, w, h, at, rooms, room: (x, z) => of.get(z * w + x) };
+  return { rows, w, h, at, rooms, room: (x, z) => of.get(z * w + x), n: Number(n), tall, over, under, open, last: (x, z) => !tall || over(x, z) === ' ' };
 }
 
 /** Every stretch of wall, placed so that it runs along +x from its first tile's middle at the origin. */
@@ -114,9 +142,9 @@ function walls(k: Kit, p: Plan, draw: (r: Run) => void): void {
             return { letter: p.at(bx, bz), room: p.room(bx, bz) };
           };
           let outer = false;
-          for (let i = 0; i < n; i++) for (const s of [1, -1] as const) outer ||= OPEN.includes(beside(i, s).letter);
-          const lands = (i: number): boolean => SIDE.some(([a1, b1]) => p.at(x + dx * i - a1, z + dz * i - b1) === (a1 ? (a1 > 0 ? '>' : '<') : b1 > 0 ? 'v' : '^'));
-          k.at(ox + x, 0, oz + z, ry, () => draw({ letters, beside, outer, lands }));
+          for (let i = 0; i < n; i++) for (const s of [1, -1] as const) outer ||= p.open(beside(i, s).letter);
+          const lands = (i: number): boolean => !p.tall && SIDE.some(([a1, b1]) => p.at(x + dx * i - a1, z + dz * i - b1) === (a1 ? (a1 > 0 ? '>' : '<') : b1 > 0 ? 'v' : '^'));
+          k.at(ox + x, 0, oz + z, ry, () => draw({ letters, beside, outer, lands, open: p.open, last: (i) => p.last(x + dx * i, z + dz * i) }));
         }
         a += Math.max(1, n);
       }
@@ -165,7 +193,7 @@ function faces(r: Run, a: number, b: number, s: 1 | -1): { a: number; b: number;
     if (WALLS.includes(letter)) continue;
     const [x0, x1] = [Math.max(a, i - 0.5), Math.min(b, i + 0.5)];
     if (x1 - x0 < 0.01) continue;
-    const open = OPEN.includes(letter);
+    const open = r.open(letter);
     const last = out[out.length - 1];
     if (last && last.open === open && last.room === room && Math.abs(last.b - x0) < 0.01) last.b = x1;
     else out.push({ a: x0, b: x1, open, room });
@@ -177,7 +205,7 @@ function faces(r: Run, a: number, b: number, s: 1 | -1): { a: number; b: number;
 function cover(p: Plan, on: (x: number, z: number) => boolean): [number, number, number, number][] {
   const spans: [number, number, number, number][] = [];
   const e = 0.5 - T / 2;
-  const free = (x: number, z: number): boolean => WALLS.includes(p.at(x, z)) === false && OPEN.includes(p.at(x, z));
+  const free = (x: number, z: number): boolean => p.open(p.at(x, z));
   for (let z = 0; z < p.h; z++) {
     let row: [number, number, number, number] | null = null;
     for (let x = 0; x < p.w; x++) {
@@ -204,18 +232,18 @@ const TILED = new Set(['kitchen', 'washroom', 'shop floor', 'lobby', 'archive', 
 const WASHED = new Set(['washroom', 'kitchen']);
 
 function floors(k: Kit, p: Plan, L: Look): void {
-  const covered = (x: number, z: number): boolean => p.at(x, z) !== ' ' && !OPEN.includes(p.at(x, z));
+  const covered = (x: number, z: number): boolean => !p.open(p.at(x, z)) && p.at(x, z) !== '~';
   for (const [a, b, c, d] of cover(p, covered)) k.box(S.Block, L.floor, c - a, 0.06, d - b, (a + c) / 2, -0.012, (b + d) / 2, { r: 0.004, wear: 0.5 });
   const ox = -p.w / 2 + 0.5;
   const oz = -p.h / 2 + 0.5;
-  // The courtyard: paving, a kerb of darker stone, a few tufts in the joints.
+  // The courtyard, or a terrace: paving, a few tufts in the joints.
   for (let z = 0; z < p.h; z++) {
     for (let x = 0; x < p.w; x++) {
-      if (!OPEN.includes(p.at(x, z)) || p.at(x, z) === ' ') continue;
+      if (!p.open(p.at(x, z)) || ' -'.includes(p.at(x, z))) continue;
       // (Up to the face of the wall.)
-      const [l, r, t, b] = [[-1, 0], [1, 0], [0, -1], [0, 1]].map(([dx, dz]) => (WALLS.includes(p.at(x + dx, z + dz)) ? 0.5 - T / 2 : 0));
+      const [l, r, t, b] = [[-1, 0], [1, 0], [0, -1], [0, 1]].map(([dx, dz]) => (`${WALLS}-`.includes(p.at(x + dx, z + dz)) ? 0.5 - T / 2 : 0));
       k.box(S.Block, (x + z) % 2 ? 0xb39f7d : 0xa8946f, 1 + l + r, 0.05, 1 + t + b, ox + x + (r - l) / 2, -0.016, oz + z + (b - t) / 2, { r: 0.012, wear: 0.6 });
-      if (!k.lod && k.rnd() < 0.3) k.leaves(ox + x + k.vary(-0.4, 0.4), 0.02, oz + z + k.vary(-0.4, 0.4), 0.05, 0.03, 0.05, 5, 0.04, 0x7a7d4a);
+      if (!k.lod && k.rnd() < 0.3 && !p.n) k.leaves(ox + x + k.vary(-0.4, 0.4), 0.02, oz + z + k.vary(-0.4, 0.4), 0.05, 0.03, 0.05, 5, 0.04, 0x7a7d4a);
     }
   }
   for (const r of p.rooms) {
@@ -264,11 +292,61 @@ function rug(k: Kit, L: Look, cx: number, cz: number, rw: number, rh: number, co
   }
 }
 
+/** A flight of stairs up to the next floor, over two tiles (as `Land.tower` has it: a third, then two thirds of the way). */
+function flight(k: Kit): void {
+  const count = 10;
+  const at = (t: number): number => STOREY * (t < 0.5 ? 0.06 + t * 0.547 : t < 1.5 ? 1 / 3 + (t - 0.5) / 3 : 2 / 3 + (t - 1.5) * 0.667);
+  for (let i = 0; i < count; i++) {
+    const y = at(((i + 1) * 2) / count);
+    k.box(S.Block, 0xb09c7c, 0.94, y + 0.04, 2 / count + 0.006, 0, y / 2 - 0.02, 1 - (2 * (i + 0.5)) / count, { r: 0.008, wear: 0.4 });
+  }
+}
+
+/** A banister along one side of a tile (from its middle out to where dx, dz points). */
+function banister(k: Kit, x: number, y: number, z: number, dx: number, dz: number, color: number): void {
+  k.at(x + dx * 0.5, y, z + dz * 0.5, dx ? Math.PI / 2 : 0, () => {
+    k.box(S.Wood, color, 1.04, 0.045, 0.06, 0, RAIL, 0, { r: 0.008, wear: 0.6 });
+    for (const e of [-0.5, 0.5]) k.box(S.Wood, color, 0.07, RAIL + 0.05, 0.07, e, (RAIL + 0.05) / 2, 0, { wear: 0.5 });
+    if (!k.lod) for (const e of [-0.33, -0.165, 0, 0.165, 0.33]) k.box(S.Wood, color, 0.022, RAIL, 0.022, e, RAIL / 2, 0, { wear: 0.5 });
+  });
+}
+
+/** The stairs of a tall house, what keeps people from falling down them, and the low walls round its terraces. */
+function stairwells(k: Kit, p: Plan, L: Look): void {
+  const ox = -p.w / 2 + 0.5;
+  const oz = -p.h / 2 + 0.5;
+  for (let z = 0; z < p.h; z++) {
+    for (let x = 0; x < p.w; x++) {
+      const c = p.at(x, z);
+      const way = FLIGHT[c];
+      if (way && p.at(x - way[0], z - way[1]) !== c) k.at(ox + x + way[0] / 2, 0, oz + z + way[1] / 2, way[0] ? -way[0] * (Math.PI / 2) : way[1] > 0 ? Math.PI : 0, () => flight(k));
+      if (c === '~') {
+        const up = FLIGHT[p.under(x, z)];
+        for (const [dx, dz] of SIDE) {
+          const to = p.at(x + dx, z + dz);
+          if (to !== '~' && !WALLS.includes(to) && !(up && up[0] === dx && up[1] === dz)) banister(k, ox + x, 0, oz + z, dx, dz, L.wood);
+        }
+      } else if (c === '-') {
+        k.box(S.Plaster, L.plaster, 0.26, TERRACE, 0.26, ox + x, TERRACE / 2, oz + z, { r: 0.006, wear: 0.4 });
+        for (const [dx, dz] of SIDE) {
+          if (!`${WALLS}-`.includes(p.at(x + dx, z + dz))) continue;
+          const [w, d] = dx ? [0.5, 0.24] : [0.24, 0.5];
+          k.box(S.Plaster, L.plaster, w, TERRACE, d, ox + x + dx * 0.25, TERRACE / 2, oz + z + dz * 0.25, { r: 0.004, wear: 0.4 });
+          k.box(S.Plaster, L.warm, w + (dx ? 0 : 0.06), 0.045, d + (dx ? 0.06 : 0), ox + x + dx * 0.25, TERRACE + 0.01, oz + z + dz * 0.25, { r: 0.01, wear: 0.5 });
+        }
+      }
+    }
+  }
+}
+
 function base(k: Kit, p: Plan, look: number): void {
   const L = LOOKS[look];
   const ox = -p.w / 2 + 0.5;
   const oz = -p.h / 2 + 0.5;
+  const foot = p.n ? -0.1 : -0.25;
+  const sill = p.n ? ROOM.low : ROOM.sill;
   floors(k, p, L);
+  if (p.tall) stairwells(k, p, L);
   for (const r of p.rooms) {
     const soft = r.tiles.some(([x, z]) => p.at(x, z) === ':');
     if (!soft && (TILED.has(r.name) || r.name === 'workshop' || r.name === 'store')) continue;
@@ -288,6 +366,11 @@ function base(k: Kit, p: Plan, look: number): void {
       for (const s of [1, -1] as const) {
         for (const f of faces(r, a, b, s)) {
           const wet = f.room && WASHED.has(f.room.name);
+          if (f.open && p.n) {
+            // Upstairs: a line round the house where the floor is.
+            k.box(S.Plaster, L.warm, f.b - f.a + 0.02, 0.08, 0.03, (f.a + f.b) / 2, -0.03, s * (t / 2 + 0.008), { r: 0.006, wear: 0.5 });
+            continue;
+          }
           const [high, surf, color] = f.open ? [Math.min(y1, 0.2), S.Block, 0xa08f74] : [Math.min(y1, wet ? 0.72 : 0.55), S.Paint, wet ? 0xb9c8c2 : f.room && f.room.name === 'bedroom' ? L.soft : L.band];
           k.box(surf, color, f.b - f.a, high, 0.02, (f.a + f.b) / 2, high / 2, s * (t / 2 + 0.003), { r: 0.003, wear: f.open ? 0.4 : 0.5 });
           if (!f.open && !k.lod && !wet) k.box(S.Wood, L.wood, f.b - f.a, 0.05, 0.03, (f.a + f.b) / 2, 0.04, s * (t / 2 + 0.006), { r: 0.003, wear: 0.5 });
@@ -295,14 +378,14 @@ function base(k: Kit, p: Plan, look: number): void {
       }
     };
     for (const [a, b] of piers(r)) {
-      block(a, b, -0.25, CUT);
+      block(a, b, foot, CUT);
       if (b - a > 0.01) k.box(S.Dirt, 0x75624b, b - a, 0.012, t + 0.012, (a + b) / 2, CUT, 0, { r: 0.002 });
     }
     for (const o of openings(r)) {
       if (o.kind === 'window') {
-        block(o.x - o.w / 2, o.x + o.w / 2, -0.25, ROOM.sill - 0.03);
-        k.box(S.Wood, L.wood, o.w + 0.02, 0.045, t + 0.1, o.x, ROOM.sill - 0.02, 0, { wear: 0.6 });
-        for (const s of [-1, 1]) k.box(S.Wood, L.wood, 0.045, CUT - ROOM.sill, 0.1, o.x + s * (o.w / 2 - 0.02), (CUT + ROOM.sill) / 2, 0, { wear: 0.6 });
+        block(o.x - o.w / 2, o.x + o.w / 2, foot, sill - 0.03);
+        k.box(S.Wood, L.wood, o.w + 0.02, 0.045, t + 0.1, o.x, sill - 0.02, 0, { wear: 0.6 });
+        for (const s of [-1, 1]) k.box(S.Wood, L.wood, 0.045, CUT - sill, 0.1, o.x + s * (o.w / 2 - 0.02), (CUT + sill) / 2, 0, { wear: 0.6 });
         if (k.lod) continue;
         // Curtains, drawn back, on the side that's indoors.
         for (const s of [1, -1] as const) {
@@ -311,16 +394,22 @@ function base(k: Kit, p: Plan, look: number): void {
           for (const e of [-1, 1]) k.box(S.Cloth, L.rug, 0.13, CUT - 0.3, 0.05, o.x + e * (o.w / 2 + 0.05), (CUT + 0.3) / 2, s * (t / 2 + 0.05), { r: 0.02, wear: 0.3 });
         }
         if (!r.outer) continue;
+        if (p.n) {
+          // Upstairs they go nearly down to the floor: railings.
+          const z = (p.open(r.beside(o.x, 1).letter) ? 1 : -1) * (t / 2 + 0.03);
+          for (const y of [sill + 0.02, 0.52]) k.bar(S.Steel, 0x37352f, [o.x - o.w / 2 - 0.04, y, z], [o.x + o.w / 2 + 0.04, y, z], 0.012);
+          for (let e = -0.3; e < 0.31; e += 0.1) k.bar(S.Steel, 0x37352f, [o.x + e, sill + 0.02, z], [o.x + e, 0.52, z], 0.007);
+        }
         // A pot on the sill now and then.
-        if (k.rnd() < 0.3) {
-          const s = OPEN.includes(r.beside(o.x, 1).letter) ? 1 : -1;
-          k.cyl(S.Paint, 0x9a5a3c, 0.05, 0.035, 0.08, o.x + 0.18, ROOM.sill + 0.04, s * 0.1, { seg: 10 });
-          k.leaves(o.x + 0.18, ROOM.sill + 0.13, s * 0.1, 0.06, 0.05, 0.06, 10, 0.05, 0x6f8a45);
+        else if (k.rnd() < 0.3) {
+          const s = p.open(r.beside(o.x, 1).letter) ? 1 : -1;
+          k.cyl(S.Paint, 0x9a5a3c, 0.05, 0.035, 0.08, o.x + 0.18, sill + 0.04, s * 0.1, { seg: 10 });
+          k.leaves(o.x + 0.18, sill + 0.13, s * 0.1, 0.06, 0.05, 0.06, 10, 0.05, 0x6f8a45);
         }
       } else {
         k.box(S.Block, 0x9c8a6c, o.w, 0.03, t + 0.04, o.x, 0.012, 0, { wear: 0.6 });
         for (const s of [-1, 1]) if (o.w < 1) k.box(S.Wood, L.wood, 0.06, CUT, t * 0.8, o.x + s * (o.w / 2 - 0.025), CUT / 2, 0, { wear: 0.6 });
-        for (const s of [1, -1] as const) if (r.beside(o.x, s).letter === ' ') k.box(S.Block, 0xa08f74, 1, 0.07, 0.3, o.x, 0.02, s * (t / 2 + 0.16), { wear: 0.4 });
+        for (const s of [1, -1] as const) if (r.beside(o.x, s).letter === ' ' && !p.n) k.box(S.Block, 0xa08f74, 1, 0.07, 0.3, o.x, 0.02, s * (t / 2 + 0.16), { wear: 0.4 });
       }
     }
     if (!k.lod) hangings(k, r, L);
@@ -713,10 +802,26 @@ function top(k: Kit, p: Plan, look: number): void {
   const L = LOOKS[look];
   const ox = -p.w / 2 + 0.5;
   const oz = -p.h / 2 + 0.5;
-  const roofed = (x: number, z: number): boolean => !OPEN.includes(p.at(x, z));
+  const sill = p.n ? ROOM.low : ROOM.sill;
+  // (No ceiling over the stairs.)
+  const roofed = (x: number, z: number): boolean => !p.open(p.at(x, z)) && !(p.tall && (FLIGHT[p.at(x, z)] || p.over(x, z) === '~'));
   for (const [a, b, c, d] of cover(p, roofed)) {
     k.box(S.Plaster, L.plaster, c - a, ROOM.roof - 0.02, d - b, (a + c) / 2, HIGH - ROOM.roof / 2 - 0.004, (b + d) / 2, { r: 0.004, wear: 0.3 });
-    k.box(S.Dirt, 0xb49a70, c - a - 0.02, 0.02, d - b - 0.02, (a + c) / 2, HIGH - 0.004, (b + d) / 2);
+    if (!p.tall) k.box(S.Dirt, 0xb49a70, c - a - 0.02, 0.02, d - b - 0.02, (a + c) / 2, HIGH - 0.004, (b + d) / 2);
+  }
+  if (p.tall) {
+    for (const [a, b, c, d] of cover(p, (x, z) => roofed(x, z) && p.last(x, z))) k.box(S.Dirt, 0xb49a70, c - a - 0.02, 0.02, d - b - 0.02, (a + c) / 2, HIGH - 0.004, (b + d) / 2);
+    // Where the stairs come out on the roof.
+    for (let z = 0; z < p.h; z++) {
+      for (let x = 0; x < p.w; x++) {
+        const way = FLIGHT[p.at(x, z)];
+        if (!way || !p.last(x, z)) continue;
+        for (const [dx, dz] of SIDE) {
+          const to = p.at(x + dx, z + dz);
+          if (to !== p.at(x, z) && !(dx === way[0] && dz === way[1]) && !p.open(to)) banister(k, ox + x, HIGH, oz + z, dx, dz, L.wood);
+        }
+      }
+    }
   }
   for (const [x, z] of pillars(p)) k.cyl(S.Plaster, L.plaster, 0.2, 0.17, HIGH - ROOM.roof - CUT, x, (HIGH - ROOM.roof + CUT) / 2, z, { seg: 18, wear: 0.4 });
   // Beams under it, the short way across each room.
@@ -735,7 +840,7 @@ function top(k: Kit, p: Plan, look: number): void {
     /** Where the parapet runs along this wall: beside the open air, but not across the top of the steps. */
     const up = (a: number, b: number): number => {
       const i = Math.min(r.letters.length - 1, Math.max(0, Math.round((a + b) / 2)));
-      return r.outer && ([1, -1] as const).some((s) => OPEN.includes(r.beside(i, s).letter)) ? HIGH + ROOM.parapet : ceiling;
+      return r.outer && r.last(i) && ([1, -1] as const).some((s) => r.open(r.beside(i, s).letter)) ? HIGH + ROOM.parapet : ceiling;
     };
     for (const [a, b] of piers(r)) {
       if (b - a < 0.01) continue;
@@ -750,11 +855,11 @@ function top(k: Kit, p: Plan, look: number): void {
       for (const s of [1, -1] as const) {
         const { letter, room } = r.beside(o.x, s);
         if (o.kind === 'window' && room && !WASHED.has(room.name)) k.bar(S.Wood, L.wood, [o.x - o.w / 2 - 0.14, ROOM.window + 0.06, s * (t / 2 + 0.05)], [o.x + o.w / 2 + 0.14, ROOM.window + 0.06, s * (t / 2 + 0.05)], 0.012);
-        if (letter !== ' ' && letter !== ',') continue;
+        if (letter !== ' ' && letter !== ',' && letter !== '=') continue;
         const z = s * (t / 2 + 0.02);
         if (o.kind === 'window' && k.rnd() < 0.6) {
           // Shutters, folded back.
-          for (const e of [-1, 1]) k.box(S.Wood, L.wood, o.w / 2 - 0.02, ROOM.window - ROOM.sill, 0.03, o.x + e * o.w * 0.78, (ROOM.window + ROOM.sill) / 2, z, { wear: 0.7, ry: e * s * k.vary(0, 0.25) });
+          for (const e of [-1, 1]) k.box(S.Wood, L.wood, o.w / 2 - 0.02, ROOM.window - sill, 0.03, o.x + e * o.w * 0.78, (ROOM.window + sill) / 2, z, { wear: 0.7, ry: e * s * k.vary(0, 0.25) });
         } else if (o.kind === 'door' && letter === ' ') {
           // A bit of shade over the door.
           k.at(o.x, lintel + 0.16, z, s > 0 ? 0 : Math.PI, () => {
@@ -801,8 +906,31 @@ function top(k: Kit, p: Plan, look: number): void {
       k.ball(S.Lamp, 0xffd9a0, 0.045, x, HIGH - 0.37, z, { seg: 8 });
     }
   }
-  // What people keep on their roofs, in the corners, out of the way.
-  const [ex, ez] = [p.w / 2 - 0.5 + T / 2 - 0.62, p.h / 2 - 0.5 + T / 2 - 0.62];
+  const roof = flat(p, roofed);
+  if (roof) k.at((roof[0] + roof[2] + 1 - p.w) / 2, 0, (roof[1] + roof[3] + 1 - p.h) / 2, 0, () => clutter(k, L, roof[2] - roof[0] + 1, roof[3] - roof[1] + 1));
+}
+
+/** The biggest rectangle of roof with nothing on top of it, walls and all, as [x0, z0, x1, z1]; the whole house if that will do. */
+function flat(p: Plan, roofed: (x: number, z: number) => boolean): [number, number, number, number] | null {
+  if (!p.tall && [[0, 0], [p.w - 1, 0], [0, p.h - 1], [p.w - 1, p.h - 1]].every(([x, z]) => p.at(x, z) !== ' ')) return [0, 0, p.w - 1, p.h - 1];
+  let best: [number, number, number, number] | null = null;
+  let most = 24;
+  for (let z = 0; z < p.h; z++) {
+    for (let x = 0; x < p.w; x++) {
+      for (let w = 0, h = 99; x + w < p.w && roofed(x + w, z) && p.last(x + w, z); w++) {
+        let n = 0;
+        while (n < h && z + n < p.h && roofed(x + w, z + n) && p.last(x + w, z + n)) n++;
+        h = Math.min(h, n);
+        if (w > 3 && h > 4 && (w + 1) * h > most) [best, most] = [[x, z, x + w, z + h - 1], (w + 1) * h];
+      }
+    }
+  }
+  return best;
+}
+
+/** What people keep on their roofs, in the corners, out of the way. */
+function clutter(k: Kit, L: Look, w: number, h: number): void {
+  const [ex, ez] = [w / 2 - 0.5 + T / 2 - 0.62, h / 2 - 0.5 + T / 2 - 0.62];
   k.at(-ex, HIGH, -ez, 0, () => k.waterTank(0, 0, 0, 0.24, 0.42, k.rnd() < 0.5 ? 0x3a3c3b : 0x8a3f2c));
   if (k.rnd() < 0.7) k.dish(ex, HIGH, -ez, 0.24, k.vary(-0.5, 0.9));
   if (k.rnd() < 0.6) k.antenna(ex - 0.3, HIGH, ez, 0.8);
@@ -812,14 +940,14 @@ function top(k: Kit, p: Plan, look: number): void {
     for (const x of [a, b]) k.bar(S.Wood, P.woodDark, [x, HIGH, -ez + 0.1], [x, y, -ez + 0.1], 0.025);
     k.bar(S.Cloth, 0xb8a888, [a, y - 0.03, -ez + 0.1], [b, y - 0.03, -ez + 0.1], 0.008);
     for (let x = a + 0.3; x < b - 0.3; x += k.vary(0.5, 0.8)) {
-      const [w, h] = [k.vary(0.3, 0.5), k.vary(0.3, 0.55)];
-      k.box(S.Cloth, [0xd8d0bc, 0x8f4a3c, 0x4c6b82, 0xc9b26a, 0x7d8f7a][(k.rnd() * 5) | 0], w, h, 0.015, x + w / 2, y - 0.04 - h / 2, -ez + 0.1, { r: 0.004, rx: k.vary(-0.08, 0.08) });
+      const [cw, ch] = [k.vary(0.3, 0.5), k.vary(0.3, 0.55)];
+      k.box(S.Cloth, [0xd8d0bc, 0x8f4a3c, 0x4c6b82, 0xc9b26a, 0x7d8f7a][(k.rnd() * 5) | 0], cw, ch, 0.015, x + cw / 2, y - 0.04 - ch / 2, -ez + 0.1, { r: 0.004, rx: k.vary(-0.08, 0.08) });
     }
   }
   // Rugs airing over the edge, and odds and ends.
   k.box(S.Wood, P.wood, 0.8, 0.09, 0.6, ex - 0.1, HIGH + 0.045, ez - 0.9, { wear: 0.6, ry: k.vary(-0.2, 0.2) });
   if (k.rnd() < 0.6) k.crate(ex - 0.1, HIGH + 0.09, ez - 0.9, 0.36, 0.3, 0.36);
-  if (k.rnd() < 0.7) k.box(S.Cloth, L.rug, 0.7, 0.4, 0.02, k.vary(-ex * 0.4, ex * 0.4), HIGH + ROOM.parapet - 0.16, p.h / 2 - 0.5 + T / 2 + 0.03, { r: 0.004, wear: 0.4 });
+  if (k.rnd() < 0.7) k.box(S.Cloth, L.rug, 0.7, 0.4, 0.02, k.vary(-ex * 0.4, ex * 0.4), HIGH + ROOM.parapet - 0.16, h / 2 - 0.5 + T / 2 + 0.03, { r: 0.004, wear: 0.4 });
 }
 
 /** Is the nth tile of this wall where the steps up to the roof come out? */
@@ -844,8 +972,8 @@ export function buildLeaf(lod: 0 | 1): THREE.BufferGeometry {
 }
 
 export function buildHouse(name: string, lod: 0 | 1): THREE.BufferGeometry {
-  const [part, look, text] = name.split('|');
-  const k = new Kit(lod, 3 + text.length * 7 + Number(look) * 13, 0.2);
-  (part === 'top' ? top : base)(k, plan(text), Number(look));
+  const [part, look, text, n, above, below] = name.split('|');
+  const k = new Kit(lod, 3 + text.length * 7 + Number(look) * 13 + Number(n ?? 0) * 31, 0.2);
+  (part === 'top' ? top : base)(k, plan(text, n, above, below), Number(look));
   return k.done();
 }
