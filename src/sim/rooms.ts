@@ -191,8 +191,8 @@ export class Rooms {
     return true;
   }
 
-  private tellDoor(x: number, z: number): void {
-    this.sim.emit({ type: 'door', x, z, layer: 0 });
+  private tellDoor(x: number, z: number, layer = 0): void {
+    this.sim.emit({ type: 'door', x, z, layer });
   }
 
   // ------------------------------------------------------------------ every tick
@@ -213,7 +213,7 @@ export class Rooms {
         if (gap > 0.5 || vx * dx + vz * dz < 0.02) continue;
       }
       map.openDoor(n, layer);
-      this.tellDoor(tx + dx + 0.5, tz + dz + 0.5);
+      this.tellDoor(tx + dx + 0.5, tz + dz + 0.5, layer);
       this.sim.ears.door(i, tx + dx + 0.5, tz + dz + 0.5);
     }
   }
