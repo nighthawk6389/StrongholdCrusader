@@ -270,7 +270,7 @@ export const BRIEFINGS: Record<MissionKey, BriefingText> = {
       'Fifteen minutes of light on Easy, thirteen on Normal, eleven on Hard',
     ],
     watch: [
-      'There are eight of them on Easy, eleven on Normal and fourteen on Hard, in teams of two to four. They’re as hard to see as your own people',
+      'There are eight of them on Easy, eleven on Normal and twelve on Hard, in teams of two or three. They’re as hard to see as your own people',
       'They hold the houses: in the part of a room you can’t see from the door, at the top of the stairs, behind walls and crates outside. They shoot when two of yours are where they want them, and throw a grenade if your people stand close together',
       'They don’t run. When it goes badly they fall back one room or one floor, turn round and wait for you again',
       'If a fight goes on for long, another team comes round the side to help. On Normal one of them is a marksman up on a roof, on Hard there are two: get into cover when somebody falls and you didn’t see why',

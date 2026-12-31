@@ -804,6 +804,26 @@ docs/
     *Operators* have bodies of their own (`render/detail/operatorModel.ts`): slim plate carriers, headsets, raised night
     vision that comes down at dusk, short suppressed carbines, three looks a side by soldier; green and tan for ours,
     charcoal and deep red for theirs. Fewer triangles than before.
+33. **House to House: a town to fight for.** Asked for: an enemy that stands and fights or takes cover instead of running,
+    more time, houses that aren't all alike, some of them tall, marksmen on overwatch, and cover in the streets.
+    *Floors*: tall houses have layers of their own (`Layer.Upper` and up; 0 is the ground, 1 any roof), with stairs, sight,
+    shots, grenades, doors, hearing and searching on each; nothing changes on maps without them. *Houses*
+    (`missions/design.ts`): fifteen recipes for small ones and three for tall ones, drawn at random (outline, passage,
+    courtyard, rooms by use, stairs, furniture) and thrown away unless every room can be reached. *Town*
+    (`missions/quarterGround.ts`): nine houses, one with three or four floors, about half the rest with two; streets, market
+    square, locked homes, ruins, and cars, stalls, skips, planters and barricades so that cover is never more than about
+    three tiles off. `MissionScript.anew`: another town for every game and every "from the beginning"; checkpoints and
+    saves keep theirs. *Seen from above*: a floor at a time, by buttons or Page Up/Down; clicks and orders go to that floor.
+    *The enemy* (`missions/shadows.ts`, `quarter.ts`): teams of two or three, 8/11/12 of them. In a fight they stay: one
+    shoots while the other looks for a better place within a few steps, behind something solid, with a line to one or two of
+    yours and not to all. Badly hurt or overrun, they give ground one after the other, to the next room, rather up than down,
+    and turn round there (once, twice, three times). One or two other teams come round the side without being seen. Their
+    marksman (none on Easy, two on Hard) shoots from roofs and upstairs windows and goes indoors when somebody shoots back.
+    *Dark* comes after 15/13/11 minutes: for every team still in the town two (Easy) or three more come through, and all
+    of them run for the fort. The same happens at once when both of your teams are down. *Your marksmen* start on a roof at
+    the near end, each watching another side, call out whoever they see and where, and now and then something that moved.
+    By script (8 battles each, Easy/Normal/Hard): each team going house by house wins 8/1/1, a careful player who covers
+    8/4/2, a line outside the town 3/2/1 (it was 8/5/4).
 
 ---
 

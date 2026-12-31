@@ -68,7 +68,7 @@ export class Ears {
     const [hx, hz] = [x + sim.rng.range(-off, off), z + sim.rng.range(-off, off)];
     const t: Trace = { owner, what, x: hx, z: hz, at: sim.tick, house: sim.map.indoors(x, z, layer), layer };
     this.traces.push(t);
-    sim.emit({ type: 'heard', owner, what, x: hx, z: hz });
+    sim.emit({ type: 'heard', owner, what, x: hx, z: hz, layer });
   }
 
   door(i: number, x: number, z: number): void {

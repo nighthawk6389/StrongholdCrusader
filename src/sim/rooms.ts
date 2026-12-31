@@ -192,7 +192,7 @@ export class Rooms {
   }
 
   private tellDoor(x: number, z: number): void {
-    this.sim.emit({ type: 'door', x, z });
+    this.sim.emit({ type: 'door', x, z, layer: 0 });
   }
 
   // ------------------------------------------------------------------ every tick

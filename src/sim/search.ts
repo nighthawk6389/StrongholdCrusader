@@ -256,7 +256,7 @@ export class Search {
           const g = gate(w, s.room);
           if (!w.up) {
             map.openDoor(map.idx(Math.floor(w.x), Math.floor(w.z)), w.layer);
-            sim.emit({ type: 'door', x: w.x, z: w.z });
+            sim.emit({ type: 'door', x: w.x, z: w.z, layer: w.layer });
           }
           const far = w.up ? 1 : 2;
           if (sim.grenades.throwAt(by, g.out.x + g.dx * far, g.out.z + g.dz * far, 'flash', g.out.layer)) return go('bang');

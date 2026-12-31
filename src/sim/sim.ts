@@ -200,15 +200,15 @@ export type SimEvent =
   | { type: 'stone'; unit: number; owner: number; fromX: number; fromY: number; fromZ: number; toX: number; toY: number; toZ: number; flight: number }
   /** A flashbang or a grenade leaves somebody's hand, and hits the ground. */
   | { type: 'thrown'; unit: number; owner: number; kind: Thrown; x: number; z: number }
-  | { type: 'clink'; kind: Thrown; x: number; z: number }
+  | { type: 'clink'; kind: Thrown; x: number; y: number; z: number }
   /** A grenade goes off. */
   | { type: 'frag'; owner: number; x: number; y: number; z: number }
   /** One side has heard something, about there. */
-  | { type: 'heard'; owner: number; what: Sound; x: number; z: number }
+  | { type: 'heard'; owner: number; what: Sound; x: number; z: number; layer: number }
   /** A flashbang goes off. */
   | { type: 'flashbang'; owner: number; x: number; y: number; z: number }
   /** A door in one of the houses is opened. */
-  | { type: 'door'; x: number; z: number }
+  | { type: 'door'; x: number; z: number; layer: number }
   /** Every room of a house has been looked into, and nobody's there. */
   | { type: 'cleared'; owner: number; house: number; x: number; z: number }
   /** They change shifts: a whistle at (x, z). */

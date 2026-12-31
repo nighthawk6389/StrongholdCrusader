@@ -183,7 +183,7 @@ export class Fx {
           for (let k = 0; k < 5; k++) this.particles.greySmoke(e.x + (Math.random() - 0.5) * 0.6, e.y + 0.15, e.z + (Math.random() - 0.5) * 0.6, 0.55, 2.2);
           break;
         case 'door':
-          this.particles.dust(e.x, this.map.heightAt(e.x, e.z) + 0.1, e.z, 0.25, 0.2, 0.6);
+          this.particles.dust(e.x, this.map.footing(e.x, e.z, e.layer) + 0.1, e.z, 0.25, 0.2, 0.6);
           break;
         case 'frag': {
           // Dust and splinters more than fire.
@@ -200,7 +200,7 @@ export class Fx {
           break;
         }
         case 'clink':
-          this.particles.impact(e.x, this.map.heightAt(e.x, e.z), e.z);
+          this.particles.impact(e.x, e.y, e.z);
           break;
         case 'stone':
           this.lob(e, 0.75, 0.42);

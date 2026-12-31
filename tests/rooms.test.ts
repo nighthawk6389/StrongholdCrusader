@@ -376,7 +376,7 @@ describe('House to House', () => {
   const theirs = (sim: Sim): number[] => sim.mission!.teams.flatMap((_, k) => sim.mission!.group(`pair${k}`));
 
   it('puts their teams out of sight, not on top of yours, and every room on every floor can be reached', () => {
-    for (const [d, sizes] of [['easy', [2, 2, 2, 2]], ['normal', [2, 3, 3, 3]], ['hard', [2, 2, 3, 3, 4]]] as const) {
+    for (const [d, sizes] of [['easy', [2, 2, 2, 2]], ['normal', [2, 3, 3, 3]], ['hard', [2, 2, 2, 3, 3]]] as const) {
       const sim = start(d);
       const m = sim.mission!;
       const u = sim.units;
@@ -467,12 +467,12 @@ describe('House to House', () => {
     sim.step();
     for (const k of [0, 1, 2]) for (const i of [...m.group(`pair${k}`)]) sim.combat.damageUnit(i, 1e6, m.group('red')[0]);
     run(sim, 0.2);
-    expect(theirs(sim)).toHaveLength(7);
+    expect(theirs(sim)).toHaveLength(6);
     sim.tick = 659 * TICK_RATE;
     run(sim, 3);
     expect(m.stage).toBe(1);
-    // (Two of their teams were left: four more for each.)
-    expect(theirs(sim)).toHaveLength(7 + 8);
+    // (Two of their teams were left: three more for each.)
+    expect(theirs(sim)).toHaveLength(6 + 6);
     expect(m.teams.slice(5).every((c) => c.now === 'run')).toBe(true);
   });
 

@@ -309,7 +309,7 @@ export class Grenades {
       if (y <= rest) {
         if (!b.down) {
           b.down = Math.max(1, this.sim.tick);
-          if (!trial) this.sim.emit({ type: 'clink', x: b.x, z: b.z, kind: b.kind });
+          if (!trial) this.sim.emit({ type: 'clink', x: b.x, y: b.y, z: b.z, kind: b.kind });
         }
         b.y = rest;
         b.vy = Math.abs(b.vy) > 0.8 ? -b.vy * GROUND : 0;

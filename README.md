@@ -74,8 +74,9 @@ world (high quality only). `?scale=1` turns off the adaptive resolution. `?seed=
     walks the lane inside, blind the cameras, put a slow charge on the radar and be gone before it blows.
   - **Dead Man's Road**: a convoy that stops for nobody, and two passes. Bring the rock down on one, mine the other, and
     shoot the trucks to a standstill before they're past you.
-  - **House to House**: your special forces against theirs in the old quarter. They go about in pairs, lie in wait, follow
-    your teams, hit and are gone, and work their way east to the fort behind you. Hunt them down before the light is gone.
+  - **House to House**: your special forces against theirs in the old quarter, a different town every time. They hold the
+    houses, floor by floor, and stand and fight; whoever holds out until dark lets more of them through to the fort. You
+    have two teams, and two marksmen on a roof who tell you what they see.
   - **Long Street**: an ambush. Hide twenty people in the houses of a market town, let the column drive in, shut the street
     at both ends and finish it before the tank clears the way. Then get everybody out, with the whole district after you.
 - **Skirmish:** a 1v1 against an AI commander of your choice, on a map of your choice. Every commander runs a
@@ -116,7 +117,9 @@ world (high quality only). `?scale=1` turns off the adaptive resolution. `?seed=
   - **Houses you can go into** (so far in House to House and Long Street): rooms, doors, windows and roofs. Click a house and
     soldiers line up at the door, throw in a flashbang if they've heard or seen somebody inside, and go through it room by
     room; then they take the windows. From a roof, rockets hit vehicles where the armor is thinnest. Homes, a school, a
-    guest house, a doctor's, flats and more, each with its own rooms, furniture and back door.
+    guest house, a doctor's, flats and more, each with its own rooms, furniture and back door. In the old quarter they are
+    drawn anew for every game and have up to four floors: Page Up and Page Down (or the floor buttons) choose the one you
+    look at, and orders go to that floor.
   - **Listening**: near houses, soldiers who stand still hear steps and doors behind the walls. A pale blue ring shows about
     where. Running carries furthest; people who keep low are hardly heard.
   - **Grenades and flashbangs**: thrown in an arc, through doors and windows, over walls and onto roofs. They bounce, people

@@ -21,11 +21,11 @@ const LIGHT = { easy: 900, normal: 780, hard: 660 };
 const FROM = phaseStartSec('dusk') + 3;
 const TO = phaseStartSec('night') + 30;
 /** How many there are in each of their teams, how many of those teams have a long rifle, what yours carry, and how many the fort can stand. */
-const TEAMS = { easy: [2, 2, 2, 2], normal: [2, 3, 3, 3], hard: [2, 2, 3, 3, 4] };
+const TEAMS = { easy: [2, 2, 2, 2], normal: [2, 3, 3, 3], hard: [2, 2, 2, 3, 3] };
 const RIFLES = { easy: 0, normal: 1, hard: 2 };
 /** For every team still holding out at dark so many more come through, and never more than this altogether. */
-const FRESH = { easy: 2, normal: 3, hard: 4 };
-const MOST = 14;
+const FRESH = { easy: 2, normal: 3, hard: 3 };
+const MOST = 12;
 const FLASHES = { easy: 4, normal: 3, hard: 3 };
 const FRAGS = { easy: 4, normal: 3, hard: 2 };
 const LIMIT = 3;
@@ -555,10 +555,10 @@ export const quarter: MissionScript = {
   stages: [
     {
       title: 'Clear the old quarter',
-      text: 'They’re in teams of two to four, dug in where you least want them, and they’ll fight for every room. Your marksmen watch from the roof and tell you what they see. Keep your two teams close, and go in from more than one side. Every team still there at dark lets more of them through.',
+      text: 'They’re in teams of two or three, dug in where you least want them, and they’ll fight for every room. Your marksmen watch from the roof and tell you what they see. Keep your two teams close, and go in from more than one side. Every team still there at dark lets more of them through.',
     },
     {
-      title: 'It’s dark: stop them',
+      title: 'Stop them',
       text: 'They’re all running for the fort now. Get between them and the wall. Three of them inside are too many.',
     },
   ],
@@ -641,7 +641,7 @@ export const quarter: MissionScript = {
   update(m, sim) {
     if (m.stage < 0) {
       m.begin(sim, 0, 'command', [], START, [m.group('red'), m.group('blue'), m.group('eyes')]);
-      m.say(sim, `${{ 8: 'Eight', 11: 'Eleven', 14: 'Fourteen' }[m.vars.all] ?? 'A lot'} of them are holding the old quarter, and when it’s dark the rest of them come through. Our two marksmen are on ${m.vars.post ? `the roof of the ${sim.map.houses[m.vars.post - 1].name.toLowerCase()}` : 'their way'}.`);
+      m.say(sim, `${{ 8: 'Eight', 11: 'Eleven', 12: 'Twelve' }[m.vars.all] ?? 'A lot'} of them are holding the old quarter, and when it’s dark the rest of them come through. Our two marksmen are on ${m.vars.post ? `the roof of the ${sim.map.houses[m.vars.post - 1].name.toLowerCase()}` : 'their way'}.`);
     }
     const sec = sim.tick * TICK_SEC;
     const dark = m.stage === 1;
@@ -654,6 +654,14 @@ export const quarter: MissionScript = {
         m.begin(sim, 1, 'command', [], START);
         const more = fresh(m, sim);
         m.say(sim, more ? `That’s the last of the light, and here come the others: ${more} more, from the west. Between them and the wall, quick!` : 'That’s the last of the light. They’ll all go now. Between them and the wall, quick!');
+      } else if (sec > 20 && !m.group('red').length && !m.group('blue').length) {
+        // Nobody left down there: they needn't wait for the dark, and call the others in straight away.
+        m.settle(0, false);
+        m.vars.darkAt = sim.tick;
+        m.timer = null;
+        m.begin(sim, 1, 'command', [], START);
+        const more = fresh(m, sim);
+        m.say(sim, `Both teams are down, and they know it. They’re not waiting for the dark any more${more ? `, and ${more} more are coming from the west` : ''}!`);
       } else if (m.timer < 45 && !m.vars.warned) {
         m.vars.warned = 1;
         m.say(sim, 'Less than a minute of light left. Think about who’s going to be standing in front of the fort.');

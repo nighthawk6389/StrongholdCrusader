@@ -65,7 +65,7 @@ export class ThrownView {
       if (e.type !== 'heard' || e.owner !== player) continue;
       const r = this.ripples[this.nextRipple++ % RIPPLES];
       r.life = RIPPLE_SEC;
-      r.mesh.position.set(e.x, this.sim.map.heightAt(e.x, e.z) + 0.12, e.z);
+      r.mesh.position.set(e.x, this.sim.map.footing(e.x, e.z, e.layer) + 0.12, e.z);
     }
   }
 
