@@ -30,6 +30,8 @@ interface Trip {
 
 /** A second of being looked at is as bad as walking this many tiles further. */
 const FEAR = 26;
+/** Indoors, up from the street, they're seen this much less than in it. */
+const UPSTAIRS = 0.35;
 /** Allow for people turning their heads a bit. */
 const GLANCE = 0.35;
 /** How much of the danger next door counts as well. */
@@ -235,11 +237,13 @@ export class Quiet {
     const n = w * h;
     const team = u.owner[i];
     const climbs = UNIT_TYPES[u.kind[i]].climber;
-    if (cost.length < 2 * n) {
-      cost = new Float32Array(2 * n);
-      from = new Int32Array(2 * n);
-      mark = new Int32Array(2 * n);
-      shut = new Int32Array(2 * n);
+    const nodes = map.layers * n;
+    const floors = map.upper.length > 0;
+    if (cost.length < nodes) {
+      cost = new Float32Array(nodes);
+      from = new Int32Array(nodes);
+      mark = new Int32Array(nodes);
+      shut = new Int32Array(nodes);
       stamp = 0;
     }
     stamp++;
@@ -249,7 +253,7 @@ export class Quiet {
     const [gx, gz] = [Math.floor(trip.x), Math.floor(trip.z)];
     const goal = trip.layer * n + map.idx(gx, gz);
     const guess = (node: number): number => {
-      const t = node >= n ? node - n : node;
+      const t = node % n;
       const x = t % w;
       const dx = Math.abs(x - gx);
       const dz = Math.abs((t - x) / w - gz);
@@ -274,14 +278,14 @@ export class Quiet {
       if (++looked > MAX_LOOKED) break;
       // (A place well watched from all sides: without this they'd look everywhere else first, and find nothing.)
       if (looked > KEEN_LOOKED) thrift = Math.max(0.01, 1 - (looked - KEEN_LOOKED) / 4000);
-      const layer = cur >= n ? 1 : 0;
+      const layer = Math.floor(cur / n);
       const t = cur - layer * n;
       const x = t % w;
       const z = (t - x) / w;
       const c0 = cost[cur];
       const step = (node: number, c: number): void => {
         if (shut[node] === stamp) return;
-        const nc = c0 + c * (1 + FEAR * danger[node >= n ? node - n : node]);
+        const nc = c0 + c * (1 + FEAR * danger[node % n] * (node >= 2 * n ? UPSTAIRS : 1));
         if (mark[node] === stamp && cost[node] <= nc) return;
         mark[node] = stamp;
         cost[node] = nc;
@@ -292,13 +296,14 @@ export class Quiet {
         const nx = x + DIR_X[d];
         const nz = z + DIR_Z[d];
         if (nx < 0 || nz < 0 || nx >= w || nz >= h) continue;
-        if (map.walkable(nx, nz, layer, team)) {
+        if (map.walkable(nx, nz, layer, team) && !(floors && layer && !map.level(layer, t, nz * w + nx))) {
           if (!(d & 1) || (map.walkable(nx, z, layer, team) && map.walkable(x, nz, layer, team))) step(layer * n + nz * w + nx, d & 1 ? SQRT2 : 1);
         }
         // Up a wall or down it again.
-        if (climbs && !(d & 1) && map.walkable(nx, nz, 1 - layer, team) && !(layer ? map.deck[nz * w + nx] : map.stairs[nz * w + nx])) step((1 - layer) * n + nz * w + nx, layer ? CLIMB_DOWN_COST : CLIMB_UP_COST);
+        if (climbs && layer < 2 && !(d & 1) && !(floors && (map.tall[layer ? nz * w + nx : t] > 0 || map.tall[layer ? t : nz * w + nx] > 2)) && map.walkable(nx, nz, 1 - layer, team) && !(layer ? map.deck[nz * w + nx] : map.stairs[nz * w + nx])) step((1 - layer) * n + nz * w + nx, layer ? CLIMB_DOWN_COST : CLIMB_UP_COST);
       }
-      if (map.stairs[t]) step((1 - layer) * n + t, 1);
+      const over = map.across(layer, t);
+      if (over >= 0) step(over * n + t, 1);
     }
     if (!found) return false;
     const path: number[] = [];
@@ -315,6 +320,7 @@ export class Quiet {
     const { map, vision } = this.sim;
     const t = node % (map.width * map.height);
     const [x, z] = [(t % map.width) + 0.5, Math.floor(t / map.width) + 0.5];
+    if (node >= 2 * map.width * map.height) return 0;
     let r = 0;
     for (const o of eyes) if (Math.abs(o.x - x) < 14 && Math.abs(o.z - z) < 14) r += vision.creeping(o, i, x, z);
     return r;
@@ -367,14 +373,14 @@ export class Quiet {
       if (!sim.awareness.loose[i] && about && this.pause(i, trip, near)) continue;
       // The next few steps, or the next wall.
       let to = trip.at;
-      const level = trip.path[trip.at] >= n;
-      while (to < trip.path.length - 1 && to < trip.at + STRIDE && trip.path[to + 1] >= n === level) to++;
+      const level = Math.floor(trip.path[trip.at] / n);
+      while (to < trip.path.length - 1 && to < trip.at + STRIDE && Math.floor(trip.path[to + 1] / n) === level) to++;
       if (to === trip.at && to < trip.path.length - 1) to++;
       if (trip.to === trip.path[to] && u.order[i] === Order.Move) continue;
       trip.to = trip.path[to];
       const t = trip.to % n;
       if (to === trip.path.length - 1) this.walk(i, trip.x, trip.z, trip.layer);
-      else this.walk(i, (t % map.width) + 0.5, Math.floor(t / map.width) + 0.5, trip.to >= n ? 1 : 0);
+      else this.walk(i, (t % map.width) + 0.5, Math.floor(t / map.width) + 0.5, Math.floor(trip.to / n));
     }
   }
 

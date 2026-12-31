@@ -27,6 +27,8 @@ export class Cover {
   readonly solid: Uint8Array;
   /** Bit `owner` set: within BASE_REACH tiles of that side's buildings. */
   readonly base: Uint16Array;
+  /** The same as `solid` for the floors of tall houses, by layer. */
+  readonly upper: Uint8Array[] = [];
   private version = -1;
 
   constructor(private readonly map: GameMap) {
@@ -88,6 +90,19 @@ export class Cover {
         solid[i] = s;
       }
     }
+    map.upper.forEach((f, k) => {
+      const out = (this.upper[k + 2] ??= new Uint8Array(w * h));
+      out.fill(0);
+      for (let i = 0; i < out.length; i++) {
+        if (!f.pass[i]) continue;
+        for (let d = 0; d < 8; d++) if (f.top[i + DIR_Z[d] * w + DIR_X[d]] * TOP_STEP >= BREAST_HIGH) out[i] |= 1 << d;
+      }
+    });
+  }
+
+  /** Which of its neighbours stop bullets, for somebody standing on a tile on this layer. */
+  at(tile: number, layer = 0): number {
+    return layer > 1 ? (this.upper[layer]?.[tile] ?? 0) : this.solid[tile];
   }
 
   private rebuildBase(sim: Sim): void {
@@ -114,17 +129,18 @@ export class Cover {
   }
 
   /** Cover (0..1) at a point against fire from the direction (dx, dz). */
-  against(x: number, z: number, dx: number, dz: number): number {
+  against(x: number, z: number, dx: number, dz: number, layer = 0): number {
     const tx = Math.floor(x);
     const tz = Math.floor(z);
     if (!this.map.inBounds(tx, tz)) return 0;
     const i = tz * this.map.width + tx;
     const o = octant(dx, dz);
-    const s = this.solid[i];
+    const s = this.at(i, layer);
     if (s !== 0) {
       if (s & (1 << o)) return DEAD_AHEAD;
       if (s & ((1 << ((o + 1) & 7)) | (1 << ((o + 7) & 7)))) return CORNER;
     }
+    if (layer > 1) return 0;
     const trees = this.map.treeAt;
     if (trees[i] >= 0) return TREE;
     const nx = tx + DIR_X[o];
@@ -133,13 +149,13 @@ export class Cover {
   }
 
   /** Cover (0..1) from fire coming from `from`. */
-  from(x: number, z: number, fromX: number, fromZ: number): number {
-    return this.against(x, z, fromX - x, fromZ - z);
+  from(x: number, z: number, fromX: number, fromZ: number, layer = 0): number {
+    return this.against(x, z, fromX - x, fromZ - z, layer);
   }
 
-  /** Can a shot fired along the ground from one point reach the other? (Same rules as soldiers' line of sight.) */
-  clearShot(x0: number, z0: number, x1: number, z1: number): boolean {
-    if (this.map.relief) return this.map.clearLine(x0, this.map.heightAt(x0, z0) + 0.74, z0, x1, this.map.heightAt(x1, z1) + 0.6, z1);
+  /** Can a shot fired along the ground (or that far above it) from one point reach the other? (Same rules as soldiers' line of sight.) */
+  clearShot(x0: number, z0: number, x1: number, z1: number, up0 = 0, up1 = 0): boolean {
+    if (this.map.relief) return this.map.clearLine(x0, this.map.heightAt(x0, z0) + up0 + 0.74, z0, x1, this.map.heightAt(x1, z1) + up1 + 0.6, z1);
     const { blocked, width: w } = this.map;
     const dx = x1 - x0;
     const dz = z1 - z0;

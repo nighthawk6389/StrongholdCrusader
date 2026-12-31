@@ -1,4 +1,4 @@
-import { Block, COURT, Door, GameMap, OUTSIDE, Tile, TOP_STEP, type House, type TileType } from './map';
+import { Block, COURT, Door, GameMap, Layer, OUTSIDE, STOREY, Tile, TOP_STEP, type House, type TileType } from './map';
 import { fbm, hash2, Rng } from './rng';
 
 /**
@@ -60,7 +60,7 @@ export const POST_H = 2.75;
 export const BUNKER_H = 0.95;
 
 /** Houses with rooms in them: how high a door and a window go, the sill, and how thick the roof is. */
-export const ROOM = { door: 1.1, sill: 0.5, window: 1.15, roof: 0.1, parapet: 0.35 };
+export const ROOM = { door: 1.1, sill: 0.5, window: 1.15, roof: 0.1, parapet: 0.35, /** Upstairs the windows go nearly down to the floor: there's a street to look down into. */ low: 0.25 };
 /** Furniture on the plan of a house, and how high it reaches. (Its walls and floors: see `missions/townHouses`.) */
 export const FURNITURE: Record<string, number> = { t: 0.4, b: 0.3, s: 1, r: 1.05, u: 0.35, n: 0.5, x: 0.45, d: 0.4, g: 0.55, m: 0.5, l: 1, p: 0.45, f: 0.4 };
 /** Things that stand about out of doors as well. */
@@ -76,6 +76,10 @@ const FLOOR = '.:';
 const NOWHERE = -9;
 /** Out of doors: beyond the walls, or in the courtyard. */
 const OPEN = ' ,pf^v<>';
+/** The same in a house with several floors, where the stairs are indoors; and a terrace with a low wall round it. */
+const SKYWARD = ' ,pf=-';
+/** How high the wall round a terrace is. */
+const TERRACE = 0.45;
 
 /** What people call a room, by what stands in it. */
 export function roomName(letters: string): string {
@@ -669,12 +673,13 @@ export class Land {
    */
   hall(name: string, tx: number, tz: number, plan: readonly string[], up: [number, number] | null = null): House {
     const { map, w: W } = this;
+    const layer = 0;
     const [w, h] = [plan[0].length, plan.length];
     const high = FLOOR_H[1];
     const run = 2;
     const level = this.flat(tx, tz, w, h, 1.9);
     const id = map.houses.length + 1;
-    const house: House = { id, name, x0: tx, z0: tz, w, h, plan: [...plan], rooms: [], floor: [], ways: [], doors: [], windows: [], steps: null };
+    const house: House = { id, name, x0: tx, z0: tz, w, h, plan: [...plan], plans: [[...plan]], rooms: [], floor: [], ways: [], doors: [], windows: [], steps: null };
     const at = (x: number, z: number): string => plan[z - tz]?.[x - tx] ?? ' ';
     const step = (v: number): number => Math.round(v / TOP_STEP);
     const open = (c: string): boolean => !WALLS.includes(c) && !OPEN.includes(c);
@@ -710,7 +715,7 @@ export class Land {
       for (const [dx, dz] of SIDE) {
         if (at(x + dx, z + dz) !== ' ') continue;
         if (c === 'D' || c === '_') house.doors.push({ x: x + 0.5, z: z + 0.5, dx, dz });
-        else if (c === 'w' && open(at(x - dx, z - dz))) house.windows.push({ x: x - dx + 0.5, z: z - dz + 0.5, dx, dz });
+        else if (c === 'w' && open(at(x - dx, z - dz))) house.windows.push({ x: x - dx + 0.5, z: z - dz + 0.5, dx, dz, layer });
       }
     });
     // Rooms: floor that hangs together without going through a door.
@@ -733,9 +738,9 @@ export class Land {
       const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
       const [cx, cz] = [(x0 + x1) / 2, (z0 + z1) / 2];
       const floor = room.filter(([a, b]) => FLOOR.includes(at(a, b)));
-      for (const [a, b] of floor) house.floor.push({ x: a + 0.5, z: b + 0.5, room: n });
+      for (const [a, b] of floor) house.floor.push({ x: a + 0.5, z: b + 0.5, room: n, layer });
       const mid = [...floor].sort((p, q) => Math.hypot(p[0] - cx, p[1] - cz) - Math.hypot(q[0] - cx, q[1] - cz) || p[0] - q[0] || p[1] - q[1])[0];
-      house.rooms.push({ x: mid[0] + 0.5, z: mid[1] + 0.5, w: x1 - x0 + 1, h: z1 - z0 + 1, name: roomName(room.map(([a, b]) => at(a, b)).join('')) });
+      house.rooms.push({ x: mid[0] + 0.5, z: mid[1] + 0.5, w: x1 - x0 + 1, h: z1 - z0 + 1, name: roomName(room.map(([a, b]) => at(a, b)).join('')), layer });
     });
     // What each door leads from and to.
     this.box(tx, tz, w, h, (x, z) => {
@@ -743,7 +748,7 @@ export class Land {
       const side = (dx: number, dz: number): number => roomAt.get((z + dz) * W + x + dx) ?? (at(x + dx, z + dz) === ' ' ? OUTSIDE : WALLS.includes(at(x + dx, z + dz)) ? NOWHERE : COURT);
       for (const [dx, dz] of [[1, 0], [0, 1]]) {
         const [a, b] = [side(-dx, -dz), side(dx, dz)];
-        if (a !== NOWHERE && b !== NOWHERE) house.ways.push({ x: x + 0.5, z: z + 0.5, dx, dz, a, b });
+        if (a !== NOWHERE && b !== NOWHERE) house.ways.push({ x: x + 0.5, z: z + 0.5, dx, dz, a, b, layer });
       }
     });
     // Steps up to the roof inside, in a well of their own.
@@ -751,7 +756,7 @@ export class Land {
       const way = CLIMB[at(x, z)];
       if (!way || at(x + way[0], z + way[1]) === at(x, z)) return;
       this.steps(x + way[0], z + way[1], -way[0], -way[1], high, run);
-      house.steps = { x: x - way[0] * (run - 1) + 0.5, z: z - way[1] * (run - 1) + 0.5 };
+      house.steps = { x: x - way[0] * (run - 1) + 0.5, z: z - way[1] * (run - 1) + 0.5, layer };
     });
     map.houses.push(house);
     if (up) {
@@ -759,9 +764,179 @@ export class Land {
       const [ux, uz] = [dx ? (dx > 0 ? tx + w - 1 : tx) : tx + up[1], dz ? (dz > 0 ? tz + h - 1 : tz) : tz + up[1]];
       this.flat(ux + Math.min(dx, dx * run), uz + Math.min(dz, dz * run), Math.max(1, Math.abs(dx) * run), Math.max(1, Math.abs(dz) * run), 1.2, level);
       this.steps(ux, uz, dx, dz, high, run);
-      house.steps ??= { x: ux + dx * run + 0.5, z: uz + dz * run + 0.5 };
+      house.steps ??= { x: ux + dx * run + 0.5, z: uz + dz * run + 0.5, layer };
     }
     if (house.steps) map.lookouts.push({ x: tx + w / 2, z: tz + h / 2, layer: 1 });
+    return house;
+  }
+
+  /**
+   * A house with several floors, a plan for each from the ground up, all of the same size; its near corner at (tx, tz).
+   * On top of what's in the plan of a `hall`: two tiles of `^ v < >` lead up to the next floor (or to the roof), and are
+   * `~` on the plan of that floor; ` ` is where the house isn't that high; `=` is a terrace, and `-` the low wall round it.
+   */
+  tower(name: string, tx: number, tz: number, plans: readonly (readonly string[])[]): House {
+    if (plans.length === 1) return this.hall(name, tx, tz, plans[0]);
+    const { map, w: W } = this;
+    const N = map.width * map.height;
+    const [w, h] = [plans[0][0].length, plans[0].length];
+    this.flat(tx, tz, w, h, 1.9);
+    const id = map.houses.length + 1;
+    const house: House = { id, name, x0: tx, z0: tz, w, h, plan: [...plans[0]], plans: plans.map((p) => [...p]), rooms: [], floor: [], ways: [], doors: [], windows: [], steps: null };
+    const at = (k: number, x: number, z: number): string => plans[k]?.[z - tz]?.[x - tx] ?? ' ';
+    const step = (v: number): number => Math.round(v / TOP_STEP);
+    const layerOf = (k: number): number => (k ? Layer.Upper + k - 1 : Layer.Ground);
+    /** How many floors there are here. */
+    const high = (x: number, z: number): number => {
+      let n = 0;
+      while (n < plans.length && !SKYWARD.includes(at(n, x, z))) n++;
+      return n;
+    };
+    /** Is this the foot of a flight of stairs? */
+    const foot = (k: number, x: number, z: number): boolean => {
+      const c = at(k, x, z);
+      const way = CLIMB[c];
+      return !!way && at(k, x - way[0], z - way[1]) !== c;
+    };
+    this.box(tx, tz, w, h, (x, z) => {
+      const c0 = at(0, x, z);
+      if (c0 === ' ') return;
+      const i = z * W + x;
+      map.tiles[i] = Tile.Yard;
+      this.use[i] = Use.Built;
+      map.house[i] = id;
+      const n = high(x, z);
+      if (!n) {
+        map.blocked[i] = FURNITURE[c0] ? Block.Terrain : Block.Free;
+        map.top[i] = step(FURNITURE[c0] ?? 0);
+        return;
+      }
+      let edge = false;
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) edge ||= high(x + dx, z + dz) < n;
+      const open = at(n, x, z);
+      map.tall[i] = n;
+      map.deckH[i] = n * STOREY;
+      map.cap[i] = step(n * STOREY + (edge && !'=-'.includes(open) ? ROOM.parapet : 0));
+      if ('=-'.includes(open)) {
+        const up = map.storeyOf(layerOf(n));
+        up.floor[i] = n * STOREY;
+        up.pass[i] = open === '=' ? 1 : 0;
+        up.top[i] = open === '=' ? 0 : step(TERRACE);
+      }
+      for (let k = 0; k < n; k++) {
+        const c = at(k, x, z);
+        const ceiling = at(k + 1, x, z) === '~' || CLIMB[c] ? 0 : step(STOREY - ROOM.roof);
+        const top = c === '#' ? STOREY : c === 'w' ? (k ? ROOM.low : ROOM.sill) : c === 'D' || c === '+' ? ROOM.door : CLIMB[c] ? (foot(k, x, z) ? 0 : (STOREY * 2) / 3) : STACKED[c] ? PIECES[STACKED[c]].top : (FURNITURE[c] ?? 0);
+        const lid = c === '#' ? 0 : c === 'w' ? step(ROOM.window) : 'D+_'.includes(c) ? step(ROOM.door) : ceiling;
+        const pass = !(c === '#' || c === 'w' || (CLIMB[c] && top > 0) || STACKED[c] || FURNITURE[c]);
+        const door = c === 'D' || c === '+' ? Door.Shut : Door.None;
+        if (k === 0) {
+          map.blocked[i] = pass ? Block.Free : Block.Terrain;
+          map.top[i] = step(top);
+          map.lid[i] = lid;
+          map.door[i] = door;
+          if (STACKED[c]) map.props.push({ kind: STACKED[c], x: x + 0.5, z: z + 0.5, turn: this.rng.int(4), v: this.rng.next() });
+        } else {
+          const up = map.storeyOf(layerOf(k));
+          up.pass[i] = pass ? 1 : 0;
+          // (On the stairs coming up from below, so far short of this floor.)
+          up.floor[i] = c === '~' ? (k - 1) * STOREY + (foot(k - 1, x, z) ? 1 : 2) * (STOREY / 3) : k * STOREY;
+          up.top[i] = step(top);
+          up.lid[i] = lid;
+          up.door[i] = door;
+        }
+        for (const [dx, dz] of SIDE) {
+          if (at(k, x + dx, z + dz) !== ' ') continue;
+          if (k === 0 && (c === 'D' || c === '_')) house.doors.push({ x: x + 0.5, z: z + 0.5, dx, dz });
+          else if (c === 'w' && FLOOR.includes(at(k, x - dx, z - dz))) house.windows.push({ x: x - dx + 0.5, z: z - dz + 0.5, dx, dz, layer: layerOf(k) });
+        }
+      }
+      // A wall goes up as far as it goes up without a break.
+      let solid = 0;
+      while (solid < n && at(solid, x, z) === '#') solid++;
+      if (solid) map.top[i] = solid === n ? map.cap[i] : step(solid * STOREY);
+    });
+    // Rooms, floor by floor.
+    const roomAt = new Map<number, number>();
+    const inside = (c: string): boolean => !WALLS.includes(c) && !' ,pf-~'.includes(c) && !CLIMB[c];
+    const node = (k: number, x: number, z: number): number => layerOf(k) * N + z * W + x;
+    for (let k = 0; k < plans.length; k++) {
+      this.box(tx, tz, w, h, (x, z) => {
+        if (!inside(at(k, x, z)) || roomAt.has(node(k, x, z))) return;
+        const out = at(k, x, z) === '=';
+        const room = [[x, z]];
+        const n = house.rooms.length;
+        roomAt.set(node(k, x, z), n);
+        for (const [a, b] of room) {
+          for (const [dx, dz] of SIDE) {
+            const c = at(k, a + dx, b + dz);
+            if (roomAt.has(node(k, a + dx, b + dz)) || !inside(c) || (c === '=') !== out) continue;
+            roomAt.set(node(k, a + dx, b + dz), n);
+            room.push([a + dx, b + dz]);
+          }
+        }
+        const xs = room.map((r) => r[0]);
+        const zs = room.map((r) => r[1]);
+        const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
+        const [cx, cz] = [(x0 + x1) / 2, (z0 + z1) / 2];
+        const floor = room.filter(([a, b]) => '=.:'.includes(at(k, a, b)));
+        const layer = layerOf(k);
+        for (const [a, b] of floor) house.floor.push({ x: a + 0.5, z: b + 0.5, room: n, layer });
+        const mid = [...floor].sort((p, q) => Math.hypot(p[0] - cx, p[1] - cz) - Math.hypot(q[0] - cx, q[1] - cz) || p[0] - q[0] || p[1] - q[1])[0];
+        house.rooms.push({ x: mid[0] + 0.5, z: mid[1] + 0.5, w: x1 - x0 + 1, h: z1 - z0 + 1, name: out ? 'terrace' : roomName(room.map(([a, b]) => at(k, a, b)).join('')), layer });
+      });
+    }
+    // What the doors and the stairs lead from and to.
+    for (let k = 0; k < plans.length; k++) {
+      const layer = layerOf(k);
+      this.box(tx, tz, w, h, (x, z) => {
+        const c = at(k, x, z);
+        if ('D+_'.includes(c)) {
+          const side = (dx: number, dz: number): number => roomAt.get(node(k, x + dx, z + dz)) ?? (at(k, x + dx, z + dz) === ' ' ? OUTSIDE : ',pf'.includes(at(k, x + dx, z + dz)) ? COURT : NOWHERE);
+          for (const [dx, dz] of [[1, 0], [0, 1]]) {
+            const [a, b] = [side(-dx, -dz), side(dx, dz)];
+            if (a !== NOWHERE && b !== NOWHERE) house.ways.push({ x: x + 0.5, z: z + 0.5, dx, dz, a, b, layer });
+          }
+        }
+        if (!foot(k, x, z)) return;
+        const [dx, dz] = CLIMB[c];
+        const i = z * W + x;
+        const [lx, lz] = [x + dx * 2, z + dz * 2];
+        map.flights.set((at(k + 1, x, z) === '~' ? layerOf(k + 1) : 1) * N + i + dz * W + dx, dx ? 1 : W);
+        if (at(k + 1, x, z) === '~') {
+          map.links.set(layer * N + i, layerOf(k + 1) * N + i);
+          map.links.set(layerOf(k + 1) * N + i, layer * N + i);
+          const from = [[-dx, -dz], ...SIDE].map(([ax, az]) => roomAt.get(node(k, x + ax, z + az))).find((r) => r !== undefined);
+          const to = roomAt.get(node(k + 1, lx, lz));
+          if (from !== undefined && to !== undefined) house.ways.push({ x: x + 0.5, z: z + 0.5, dx, dz, a: from, b: to, layer, up: { x: lx + 0.5, z: lz + 0.5, layer: layerOf(k + 1) } });
+          return;
+        }
+        // Up to the roof, as much of it as is on that level.
+        map.links.set(layer * N + i, N + i);
+        map.links.set(N + i, layer * N + i);
+        const n = high(x, z);
+        for (const [s, up] of [[0, STOREY / 3], [1, (STOREY * 2) / 3]]) {
+          const t = (z + dz * s) * W + x + dx * s;
+          map.deck[t] = 1;
+          map.deckH[t] = k * STOREY + up;
+        }
+        const roof = [[lx, lz]];
+        map.deck[lz * W + lx] = 1;
+        for (const [a, b] of roof) {
+          for (const [ex, ez] of SIDE) {
+            const t = (b + ez) * W + a + ex;
+            if (map.house[t] !== id || map.deck[t] || high(a + ex, b + ez) !== n || SKYWARD.includes(at(0, a + ex, b + ez))) continue;
+            map.deck[t] = 1;
+            roof.push([a + ex, b + ez]);
+          }
+        }
+        house.steps = { x: x + 0.5, z: z + 0.5, layer };
+        const [cx, cz] = [tx + w / 2, tz + h / 2];
+        const mid = roof.sort((p, q) => Math.hypot(p[0] + 0.5 - cx, p[1] + 0.5 - cz) - Math.hypot(q[0] + 0.5 - cx, q[1] + 0.5 - cz) || p[0] - q[0] || p[1] - q[1])[0];
+        map.lookouts.push({ x: mid[0] + 0.5, z: mid[1] + 0.5, layer: 1 });
+      });
+    }
+    map.houses.push(house);
     return house;
   }
 

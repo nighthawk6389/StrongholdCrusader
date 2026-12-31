@@ -1,5 +1,5 @@
 import { TICK_RATE, TICK_SEC } from './clock';
-import { Door, Tile, type House } from './map';
+import { Door, Layer, Tile, type House } from './map';
 import type { Sim } from './sim';
 import { MAX_UNITS, Order } from './units';
 import { UNIT_TYPES } from './unitTypes';
@@ -25,6 +25,9 @@ interface Entry {
 /** How far off they're sure what they see in a room, and how much to either side they take in (cosine). */
 const EYES = 10;
 const WIDE = 0.35;
+
+/** A house and one of its floors, or its roof, in one number. */
+const placeKey = (house: number, layer: number): number => house * 2 + (layer & 1) + (layer >> 1) * 1024;
 
 /** Who goes through a door by the book. */
 const drills = (kind: number): boolean => UNIT_TYPES[kind].stealth < 1 && !UNIT_TYPES[kind].fly;
@@ -61,7 +64,7 @@ export class Rooms {
    * Sides that go in and out of houses by a plan of their own: no lining up, no searching, no taking up windows.
    * With it, how much worse a shot from one of them is for somebody who had no idea. */
   readonly brains = new Map<number, number>();
-  /** The house (twice its number, and one more on its roof) somebody last picked a place in: they do that once. */
+  /** The house and floor of it (see `placeKey`) somebody last picked a place in: they do that once. */
   private readonly placed = new Int16Array(MAX_UNITS);
   /** Good places in and on each house, worked out once. */
   private readonly spots = new Map<number, Place[]>();
@@ -125,8 +128,8 @@ export class Rooms {
   waits(i: number): boolean {
     const { sim } = this;
     const { map, units: u, tick } = sim;
-    if (!map.houses.length || u.layer[i] === 1 || u.goalLayer[i] === 1 || !drills(u.kind[i]) || this.brains.has(u.owner[i])) return false;
-    const house = map.indoors(u.goalX[i], u.goalZ[i]);
+    if (!map.houses.length || u.layer[i] !== 0 || u.goalLayer[i] === 1 || !drills(u.kind[i]) || this.brains.has(u.owner[i])) return false;
+    const house = map.indoors(u.goalX[i], u.goalZ[i], u.goalLayer[i]);
     if (!house || map.indoors(u.x[i], u.z[i]) === house) return false;
     const owner = u.owner[i];
     let e = this.entries.find((n) => n.owner === owner && n.house === house);
@@ -152,14 +155,14 @@ export class Rooms {
     let coming = 0;
     for (let i = 0; i < u.count; i++) {
       if (!u.alive[i] || u.owner[i] !== e.owner || u.layer[i] === 1 || !drills(u.kind[i])) continue;
-      const inside = map.indoors(u.x[i], u.z[i]) === e.house;
+      const inside = map.indoors(u.x[i], u.z[i], u.layer[i]) === e.house;
       // Somebody's in already: after them.
       if (inside) {
         e.go = tick;
         return true;
       }
       if (u.order[i] !== Order.Move && u.order[i] !== Order.AttackMove && u.order[i] !== Order.Follow) continue;
-      if (map.indoors(u.goalX[i], u.goalZ[i]) !== e.house) continue;
+      if (u.goalLayer[i] === 1 || map.indoors(u.goalX[i], u.goalZ[i], u.goalLayer[i]) !== e.house) continue;
       const d = Math.hypot(u.x[i] - e.x, u.z[i] - e.z);
       if (d < 2.8) here.push(i);
       else if (d < 14) coming++;
@@ -197,18 +200,19 @@ export class Rooms {
   /** Doors give way to whoever walks at them. */
   private doors(i: number): void {
     const { map, units: u } = this.sim;
-    if (u.layer[i] === 1) return;
+    const layer = u.layer[i];
+    if (layer === 1) return;
     const [tx, tz] = [Math.floor(u.x[i]), Math.floor(u.z[i])];
     const [vx, vz] = [u.x[i] - u.px[i] || u.vx[i] * TICK_SEC, u.z[i] - u.pz[i] || u.vz[i] * TICK_SEC];
     for (const [dx, dz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
       if (!map.inBounds(tx + dx, tz + dz)) continue;
       const n = map.idx(tx + dx, tz + dz);
-      if (map.door[n] !== Door.Shut) continue;
+      if (map.doorAt(n, layer) !== Door.Shut) continue;
       if (dx || dz) {
         const gap = dx ? (dx > 0 ? tx + 1 - u.x[i] : u.x[i] - tx) : dz > 0 ? tz + 1 - u.z[i] : u.z[i] - tz;
         if (gap > 0.5 || vx * dx + vz * dz < 0.02) continue;
       }
-      map.openDoor(n);
+      map.openDoor(n, layer);
       this.tellDoor(tx + dx + 0.5, tz + dz + 0.5);
       this.sim.ears.door(i, tx + dx + 0.5, tz + dz + 0.5);
     }
@@ -231,18 +235,29 @@ export class Rooms {
   }
 
   /** Windows (indoors), or the edge of the roof: the ones that look out on the most street first. */
-  private places(h: House, up: boolean): Place[] {
-    const key = h.id * 2 + (up ? 1 : 0);
+  private places(h: House, layer: number): Place[] {
+    const key = placeKey(h.id, layer);
     const had = this.spots.get(key);
     if (had) return had;
     const { map } = this.sim;
     const out: Place[] = [];
+    const tall = h.plans.length > 1;
     const add = (x: number, z: number, dx: number, dz: number): void => {
-      const y = map.heightAt(x, z) + (up ? 2.2 : 0.75);
-      out.push({ x, z, face: Math.atan2(dx, dz), view: this.outlook(x, z, dx, dz, y) });
+      const up = tall ? map.floorAt(layer, map.idx(Math.floor(x), Math.floor(z))) + 0.75 : layer ? 2.2 : 0.75;
+      out.push({ x, z, face: Math.atan2(dx, dz), view: this.outlook(x, z, dx, dz, map.heightAt(x, z) + up) });
     };
-    if (!up) for (const w of h.windows) add(w.x, w.z, w.dx, w.dz);
-    else {
+    if (layer !== Layer.Deck) {
+      for (const w of h.windows) if (w.layer === layer) add(w.x, w.z, w.dx, w.dz);
+    } else if (tall) {
+      // (Its walls needn't be where the ones of the ground floor are.)
+      for (let z = h.z0; z < h.z0 + h.h; z++) {
+        for (let x = h.x0; x < h.x0 + h.w; x++) {
+          const t = map.idx(x, z);
+          if (!map.deck[t] || map.across(1, t) >= 0) continue;
+          for (const [dx, dz] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) if (!map.deck[map.idx(x + dx, z + dz)] && map.deckH[map.idx(x + dx, z + dz)] < map.deckH[t] - 1) add(x + 0.5, z + 0.5, dx, dz);
+        }
+      }
+    } else {
       for (let k = 1; k < h.w - 1; k++) for (const [z, dz] of [[h.z0, -1], [h.z0 + h.h - 1, 1]]) if (map.deck[map.idx(h.x0 + k, z)]) add(h.x0 + k + 0.5, z + 0.5, 0, dz);
       for (let k = 1; k < h.h - 1; k++) for (const [x, dx] of [[h.x0, -1], [h.x0 + h.w - 1, 1]]) if (map.deck[map.idx(x, h.z0 + k)]) add(x + 0.5, h.z0 + k + 0.5, dx, 0);
     }
@@ -260,7 +275,7 @@ export class Rooms {
     const high = combat.shootY(i) - map.heightAt(u.x[i], u.z[i]);
     let best: Place | null = null;
     let bestD = Infinity;
-    for (const p of this.places(h, u.layer[i] === 1)) {
+    for (const p of this.places(h, u.layer[i])) {
       const d = Math.hypot(p.x - u.x[i], p.z - u.z[i]);
       if (d >= bestD || Math.hypot(u.x[t] - p.x, u.z[t] - p.z) > reach) continue;
       if (map.clearLine(p.x, map.heightAt(p.x, p.z) + high, p.z, u.x[t], combat.aimY(t), u.z[t])) [best, bestD] = [p, d];
@@ -273,7 +288,7 @@ export class Rooms {
     const u = this.sim.units;
     const here = this.placed[i];
     this.placed[i] = 0;
-    const places = this.places(this.sim.map.houses[(here >> 1) - 1], here % 2 === 1);
+    const places = this.places(this.sim.map.houses[((here % 1024) >> 1) - 1], (here & 1) + (here >> 10) * 2);
     for (let j = 0; j < u.count; j++) {
       if (u.alive[j] && u.owner[j] === u.owner[i] && this.placed[j] === here && !places.some((p) => Math.abs(p.x - u.x[j]) + Math.abs(p.z - u.z[j]) < 0.8)) this.placed[j] = 0;
     }
@@ -284,7 +299,7 @@ export class Rooms {
     const { map, units: u } = this.sim;
     if (!map.houses.length) return null;
     const at = map.house[map.idx(Math.floor(u.x[i]), Math.floor(u.z[i]))];
-    return at && (u.layer[i] === 1 || map.indoors(u.x[i], u.z[i])) ? map.houses[at - 1] : null;
+    return at && (u.layer[i] === 1 || map.indoors(u.x[i], u.z[i], u.layer[i])) ? map.houses[at - 1] : null;
   }
 
   /** Sent into a house or onto its roof, and nothing to do: everybody takes a window, or a stretch of the edge. */
@@ -296,11 +311,11 @@ export class Rooms {
       if (!u.alive[i] || !UNIT_TYPES[u.kind[i]].armed || this.brains.has(u.owner[i])) continue;
       const at = map.house[map.idx(Math.floor(u.x[i]), Math.floor(u.z[i]))];
       const up = u.layer[i] === 1;
-      if (!at || (!up && !map.indoors(u.x[i], u.z[i]))) {
+      if (!at || (!up && !map.indoors(u.x[i], u.z[i], u.layer[i]))) {
         this.placed[i] = 0;
         continue;
       }
-      const here = at * 2 + (up ? 1 : 0);
+      const here = placeKey(at, u.layer[i]);
       if (this.placed[i] === here || u.order[i] !== Order.Idle || u.target[i] >= 0 || this.dazed[i] || sim.tactics.hold[i] || sim.awareness.posts.has(i)) continue;
       // (Not before the others are in as well: whoever stops first would hold them up.)
       const h = map.houses[at - 1];
@@ -313,7 +328,7 @@ export class Rooms {
       // (Looking through the house comes first.)
       if (!up && !this.cleared(u.owner[i], at)) continue;
       this.placed[i] = here;
-      const places = this.places(h, up);
+      const places = this.places(h, u.layer[i]);
       const taken = (p: Place): boolean => {
         for (let j = 0; j < u.count; j++) {
           if (j === i || !u.alive[j] || u.layer[j] !== u.layer[i] || u.owner[j] !== u.owner[i]) continue;
@@ -323,7 +338,7 @@ export class Rooms {
         return false;
       };
       const best = places.find((p) => p.view > 2 && !taken(p));
-      if (!best || !sim.setDestination(i, best.x, best.z, up ? 1 : 0)) continue;
+      if (!best || !sim.setDestination(i, best.x, best.z, u.layer[i])) continue;
       u.order[i] = Order.Move;
     }
   }
@@ -341,15 +356,16 @@ export class Rooms {
       if (!k) this.known.push((k = { owner: u.owner[i], house: id, seen: h.floor.map(() => 0), last: tick, clear: false }));
       k.last = tick;
       const { seen } = k;
-      const y = map.heightAt(u.x[i], u.z[i]) + 0.8;
+      const layer = u.layer[i];
+      const y = map.heightAt(u.x[i], u.z[i]) + (layer ? u.elev[i] : 0) + 0.8;
       const [sx, sz] = [Math.sin(u.heading[i]), Math.cos(u.heading[i])];
       h.floor.forEach((f, n) => {
-        if (seen[n]) return;
+        if (seen[n] || f.layer !== layer) return;
         const [dx, dz] = [f.x - u.x[i], f.z - u.z[i]];
         const d = Math.hypot(dx, dz);
         // (In front of them, and near enough to be sure.)
         if (d > EYES || (d > 1.3 && (dx * sx + dz * sz) / d < WIDE)) return;
-        if (d < 1.3 || map.clearLine(u.x[i], y, u.z[i], f.x, map.heightAt(f.x, f.z) + 0.45, f.z)) seen[n] = 1;
+        if (d < 1.3 || map.clearLine(u.x[i], y, u.z[i], f.x, map.heightAt(f.x, f.z) + (layer ? map.floorAt(layer, map.idx(Math.floor(f.x), Math.floor(f.z))) : 0) + 0.45, f.z)) seen[n] = 1;
       });
     }
     for (const k of this.known) {

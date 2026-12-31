@@ -33,11 +33,32 @@ export const Block = {
   Ditch: 4,
 } as const;
 
-/** Navigation layers: the ground, and the walkable tops of walls/towers/gatehouses. */
+/**
+ * Navigation layers: the ground, the walkable tops of walls, towers and houses, and from `Upper` on the floors of tall
+ * houses above the ground floor (the first floor up, the second, the third).
+ */
 export const Layer = {
   Ground: 0,
   Deck: 1,
+  Upper: 2,
 } as const;
+
+/** How far one floor of a tall house is above the one below it. */
+export const STOREY = 1.55;
+/** Nobody steps up or down further than this from one tile to the next. */
+const STEP = 0.6;
+
+/** One floor of all the tall houses, above the ground floor. Heights are measured from that floor, but for `floor`. */
+export interface Upper {
+  /** 1 where somebody can stand. */
+  pass: Uint8Array;
+  /** How far above the ground they stand there. */
+  floor: Float32Array;
+  /** As in `GameMap`: how far up what stands there reaches, from where on something is overhead (0 = the well of the stairs, or the sky), doors. */
+  top: Uint8Array;
+  lid: Uint8Array;
+  door: Uint8Array;
+}
 
 /** How far back from the edge of a roof somebody can still shoot over it, and be seen from below. */
 export const ROOF_LEAN = 2.6;
@@ -97,20 +118,24 @@ export interface House {
   z0: number;
   w: number;
   h: number;
-  /** Its plan, a letter a tile (see `missions/townHouses`). */
+  /** Its plan, a letter a tile (see `missions/townHouses`): of the ground floor, and of all its floors. */
   plan: string[];
-  /** Its rooms, by a clear place in the middle of each, and what people call them. */
-  rooms: { x: number; z: number; w: number; h: number; name: string }[];
+  plans: string[][];
+  /** Its rooms, by a clear place in the middle of each, and what people call them. (`layer`: which floor, see `Layer`.) */
+  rooms: { x: number; z: number; w: number; h: number; name: string; layer: number }[];
   /** Every bit of floor there is to stand on, and the room it's in. */
-  floor: { x: number; z: number; room: number }[];
-  /** Every doorway, and what is on either side of it: (dx, dz) points from `a` to `b` (a room, `OUTSIDE` or `COURT`). */
-  ways: { x: number; z: number; dx: number; dz: number; a: number; b: number }[];
+  floor: { x: number; z: number; room: number; layer: number }[];
+  /**
+   * Every doorway, and what is on either side of it: (dx, dz) points from `a` to `b` (a room, `OUTSIDE` or `COURT`).
+   * Stairs too: from their foot in `a`, to `up` in `b`.
+   */
+  ways: { x: number; z: number; dx: number; dz: number; a: number; b: number; layer: number; up?: { x: number; z: number; layer: number } }[];
   /** Doorways in the outside walls, and which way is out. */
   doors: { x: number; z: number; dx: number; dz: number }[];
   /** Windows: the floor just inside them, and which way they look. */
-  windows: { x: number; z: number; dx: number; dz: number }[];
+  windows: { x: number; z: number; dx: number; dz: number; layer: number }[];
   /** Where the steps to the roof begin. */
-  steps: { x: number; z: number } | null;
+  steps: { x: number; z: number; layer: number } | null;
 }
 
 /** What a doorway leads to if it isn't a room. */
@@ -118,6 +143,9 @@ export const OUTSIDE = -1;
 export const COURT = -2;
 
 export const Door = { None: 0, Shut: 1, Open: 2 } as const;
+
+/** What `GameMap.storey` counts the floors of tall houses from. */
+export const FLOORS = 10;
 
 /** Heights in `GameMap.top` are kept in steps of this. */
 export const TOP_STEP = 0.05;
@@ -179,6 +207,14 @@ export class GameMap {
   readonly door: Uint8Array;
   /** Goes up whenever a door opens. */
   opened = 0;
+  /** How many floors there are on a tile of a house with several (0 = everywhere else). */
+  readonly tall: Uint8Array;
+  /** Their floors above the ground floor: layer `Layer.Upper` first. */
+  readonly upper: Upper[] = [];
+  /** Stairs in tall houses, by node (layer * tiles + tile): the node at the other end. */
+  readonly links = new Map<number, number>();
+  /** The upper half of each of those flights, by node: 1 if it runs east or west, a row of tiles if north or south. */
+  readonly flights = new Map<number, number>();
   /** Good places to look and shoot from (roofs, hilltops). */
   readonly lookouts: { x: number; z: number; layer: number }[] = [];
   /** Incremented whenever passability changes (flow-field caches key off this). */
@@ -208,13 +244,60 @@ export class GameMap {
     this.lid = new Uint8Array(n);
     this.cap = new Uint8Array(n);
     this.door = new Uint8Array(n);
+    this.tall = new Uint8Array(n);
+  }
+
+  // ------------------------------------------------------------------ floors
+
+  /** How many layers there are to walk on. */
+  get layers(): number {
+    return Layer.Upper + this.upper.length;
+  }
+
+  /** The floor of tall houses that `layer` is, made if there isn't one yet. */
+  storeyOf(layer: number): Upper {
+    const n = this.width * this.height;
+    while (this.upper.length <= layer - Layer.Upper) {
+      this.upper.push({ pass: new Uint8Array(n), floor: new Float32Array(n), top: new Uint8Array(n), lid: new Uint8Array(n), door: new Uint8Array(n) });
+    }
+    return this.upper[layer - Layer.Upper];
+  }
+
+  /** What stands on, hangs over and leads through a tile, on the ground or a floor of a tall house. */
+  private on(layer: number): { top: Uint8Array; lid: Uint8Array; door: Uint8Array } {
+    return layer >= Layer.Upper ? this.upper[layer - Layer.Upper] : this;
+  }
+
+  /** How far above the ground somebody on this layer stands on a tile. */
+  floorAt(layer: number, tile: number): number {
+    return layer === Layer.Ground ? 0 : layer === Layer.Deck ? this.deckH[tile] : this.upper[layer - Layer.Upper].floor[tile];
+  }
+
+  /** The layer the stairs on this tile lead to, or -1 if there are none. */
+  across(layer: number, tile: number): number {
+    if (layer < Layer.Upper && this.stairs[tile]) return 1 - layer;
+    if (!this.links.size) return -1;
+    const n = this.width * this.height;
+    const to = this.links.get(layer * n + tile);
+    return to === undefined ? -1 : Math.floor(to / n);
+  }
+
+  /** Can somebody on this layer step from one tile to the next without falling off something? (Only tall houses have such edges.) */
+  level(layer: number, a: number, b: number): boolean {
+    if (layer === Layer.Ground || !this.upper.length || a === b) return true;
+    const up = Math.abs(this.floorAt(layer, a) - this.floorAt(layer, b));
+    if (up < 0.1 || up >= STEP) return up < 0.1;
+    // (Not over the banister.)
+    const n = layer * this.width * this.height;
+    const way = this.flights.get(n + a) ?? this.flights.get(n + b);
+    return way === undefined || Math.abs(a - b) === way;
   }
 
   /** The house whose rooms (x, z) is in, for somebody on this layer (0 = out of doors, or on a roof). */
   indoors(x: number, z: number, layer = 0): number {
     if (layer === 1 || !this.houses.length) return 0;
     const i = Math.floor(z) * this.width + Math.floor(x);
-    return this.lid[i] ? this.house[i] : 0;
+    return this.lid[i] || this.tall[i] ? this.house[i] : 0;
   }
 
   /** The house whose plot (x, z) is on: its rooms, its courtyard or its steps (0 = none). */
@@ -224,11 +307,13 @@ export class GameMap {
   }
 
   /** The point itself if it's on the floor of this house, or the nearest place in it that is. */
-  floorNear(house: number, x: number, z: number): { x: number; z: number } {
-    const ok = (i: number): boolean => this.house[i] === house && this.lid[i] > 0 && this.blocked[i] === Block.Free && !this.doorway(i);
+  floorNear(house: number, x: number, z: number, layer = 0): { x: number; z: number } {
+    const { lid } = this.on(layer);
+    const ok = (i: number): boolean => this.house[i] === house && lid[i] > 0 && (layer ? this.upper[layer - Layer.Upper].pass[i] === 1 && this.floorAt(layer, i) > (layer - 1) * STOREY - 0.1 : this.blocked[i] === Block.Free) && !this.doorway(i, layer);
     if (this.inBounds(Math.floor(x), Math.floor(z)) && ok(this.idx(Math.floor(x), Math.floor(z)))) return { x, z };
     const h = this.houses[house - 1];
-    let best = { x: h.rooms[0].x, z: h.rooms[0].z };
+    const room = h.rooms.find((r) => r.layer === layer) ?? h.rooms[0];
+    let best = { x: room.x, z: room.z };
     let bestD = Infinity;
     for (let tz = h.z0; tz < h.z0 + h.h; tz++) {
       for (let tx = h.x0; tx < h.x0 + h.w; tx++) {
@@ -252,28 +337,92 @@ export class GameMap {
   }
 
   /** Is this tile the way through a doorway? */
-  doorway(tile: number): boolean {
-    return this.blocked[tile] === Block.Free && this.lid[tile] > 0 && this.lid[tile] * TOP_STEP < 1.3;
+  doorway(tile: number, layer = 0): boolean {
+    const { lid } = this.on(layer);
+    return (layer >= Layer.Upper ? this.upper[layer - Layer.Upper].pass[tile] === 1 : this.blocked[tile] === Block.Free) && lid[tile] > 0 && lid[tile] * TOP_STEP < 1.3;
+  }
+
+  /** What is there of a door on this tile (see `Door`)? */
+  doorAt(tile: number, layer = 0): number {
+    return layer === Layer.Deck ? Door.None : this.on(layer).door[tile];
   }
 
   /** A door opens, for good. */
-  openDoor(tile: number): void {
-    if (this.door[tile] !== Door.Shut) return;
-    this.door[tile] = Door.Open;
-    this.top[tile] = 0;
+  openDoor(tile: number, layer = 0): void {
+    const { door, top } = this.on(layer);
+    if (door[tile] !== Door.Shut) return;
+    door[tile] = Door.Open;
+    top[tile] = 0;
     this.opened++;
   }
 
-  /** Is a point `y` up under (1) or on top of (2) the roof over a tile, or in it (3)? 0 = there isn't one. */
+  /**
+   * Is a point `y` up under (1) or on top of (2) the roof over a tile, or in it (3)? 0 = there isn't one. In a house with
+   * several floors it's `FLOORS` and the number of the one it is on, or above (its roof counts as one more).
+   */
   storey(tile: number, x: number, y: number, z: number): number {
+    const n = this.tall[tile];
+    if (n) {
+      const over = y - this.heightAt(x, z);
+      const k = Math.max(0, Math.floor(over / STOREY + 1e-4));
+      if (k >= n) return over < this.cap[tile] * TOP_STEP - 1e-3 ? 3 : k === n ? FLOORS + n : 0;
+      const lid = k ? this.upper[k - 1].lid[tile] : this.lid[tile];
+      return lid && over - k * STOREY >= lid * TOP_STEP ? 3 : FLOORS + k;
+    }
     if (!this.lid[tile]) return 0;
     const over = y - this.heightAt(x, z);
     return over < this.lid[tile] * TOP_STEP ? 1 : over >= this.cap[tile] * TOP_STEP ? 2 : 3;
   }
 
   /** The same for somebody standing there, who is one or the other. */
-  private floorOf(tile: number, x: number, y: number, z: number): number {
+  floorOf(tile: number, x: number, y: number, z: number): number {
+    if (this.tall[tile]) return FLOORS + Math.min(this.tall[tile], Math.max(0, Math.floor((y - this.heightAt(x, z)) / STOREY + 1e-4)));
     return this.lid[tile] ? (this.onRoof(tile, x, y, z) ? 2 : 1) : 0;
+  }
+
+  /** Are these two points on different floors of the same house? */
+  floorsApart(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): boolean {
+    const [a, b] = [Math.floor(z0) * this.width + Math.floor(x0), Math.floor(z1) * this.width + Math.floor(x1)];
+    return this.house[a] > 0 && this.house[a] === this.house[b] && this.tall[a] > 0 && this.tall[b] > 0 && this.floorOf(a, x0, y0, z0) !== this.floorOf(b, x1, y1, z1);
+  }
+
+  /** The floor that something `over` the ground on a tile of a tall house would come to rest on. */
+  floorUnder(tile: number, over: number): number {
+    const n = this.tall[tile];
+    for (let k = Math.min(n, Math.floor((over + 0.12) / STOREY) + 1); k > 0; k--) {
+      const up = this.upper[k - 1];
+      const low = k === n && !(up?.pass[tile] || up?.top[tile]) ? this.deckH[tile] : up.floor[tile];
+      if (low <= over + 0.12) return low;
+    }
+    return 0;
+  }
+
+  /** Is this point inside something that stands on its tile? (Not a ceiling: see `storey`.) */
+  solidAt(tile: number, x: number, y: number, z: number): boolean {
+    const n = this.tall[tile];
+    if (n) {
+      const over = y - this.heightAt(x, z);
+      const k = Math.floor(over / STOREY + 1e-4);
+      if (k > 0) return k < this.layers - 1 && k <= n && over - k * STOREY < this.upper[k - 1].top[tile] * TOP_STEP;
+      return over < this.top[tile] * TOP_STEP;
+    }
+    const up = this.top[tile];
+    return up > 0 && y < this.heightAt(x, z) + up * TOP_STEP;
+  }
+
+  /**
+   * A straight line from one point to another goes from floor `a` to floor `b` (as `storey` counts them): is that by the
+   * well of the stairs?
+   */
+  throughWell(a: number, b: number, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): boolean {
+    if (a < FLOORS || b < FLOORS || Math.abs(a - b) !== 1) return false;
+    const low = Math.min(a, b) - FLOORS;
+    const t = (this.heightAt(x0, z0) + (low + 1) * STOREY - y0) / (y1 - y0 || 1e-6);
+    const [x, z] = [x0 + (x1 - x0) * Math.min(1, Math.max(0, t)), z0 + (z1 - z0) * Math.min(1, Math.max(0, t))];
+    const tile = Math.floor(z) * this.width + Math.floor(x);
+    if (this.tall[tile] <= low) return false;
+    const { lid, top } = low ? this.upper[low - 1] : this;
+    return !lid[tile] && top[tile] * TOP_STEP < STOREY - 0.1;
   }
 
   /** Flatten or burn off the brush within `r` of a point. */
@@ -307,7 +456,8 @@ export class GameMap {
     const dx = x1 - x0;
     const dz = z1 - z0;
     const len = Math.hypot(dx, dz);
-    const steps = Math.ceil(len / step);
+    const floors = this.upper.length > 0;
+    const steps = Math.ceil((floors ? Math.max(len, Math.abs(y1 - y0)) : len) / step);
     const own = Math.floor(z0) * w + Math.floor(x0);
     const there = Math.floor(z1) * w + Math.floor(x1);
     const roof0 = this.onRoof(own, x0, y0, z0);
@@ -316,7 +466,8 @@ export class GameMap {
     let floor = rooms ? this.floorOf(own, x0, y0, z0) : 0;
     const last = rooms ? this.floorOf(there, x1, y1, z1) : 0;
     // One under a roof and one on top of the same one.
-    if (floor && last && floor !== last && this.house[own] === this.house[there]) return false;
+    if (floor && last && floor !== last && this.house[own] === this.house[there] && (roof0 !== roof1 || floor < FLOORS)) return false;
+    if (floors) return this.clearFloors(x0, y0, z0, x1, y1, z1, steps, roof0, roof1, floor, last);
     for (let k = 1; k < steps; k++) {
       const t = k / steps;
       const y = y0 + (y1 - y0) * t;
@@ -340,6 +491,34 @@ export class GameMap {
     return !(floor && last && floor !== last);
   }
 
+  /** The rest of `clearLine`, where there are houses with several floors about. */
+  private clearFloors(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, steps: number, roof0: boolean, roof1: boolean, floor: number, last: number): boolean {
+    const { width: w, deck } = this;
+    const [dx, dy, dz] = [x1 - x0, y1 - y0, z1 - z0];
+    const len = Math.hypot(dx, dz);
+    const own = Math.floor(z0) * w + Math.floor(x0);
+    const there = Math.floor(z1) * w + Math.floor(x1);
+    let [px, py, pz] = [x0, y0, z0];
+    for (let k = 1; k <= steps; k++) {
+      const t = k / steps;
+      const [x, y, z] = [x0 + dx * t, y0 + dy * t, z0 + dz * t];
+      if (y > SKY) {
+        floor = 0;
+        continue;
+      }
+      if (k < steps && y < this.heightAt(x, z)) return false;
+      const tile = Math.floor(z) * w + Math.floor(x);
+      const end = tile === own || tile === there;
+      const lean = deck[tile] === 1 && ((roof0 && len * t < ROOF_LEAN) || (roof1 && len * (1 - t) < ROOF_EDGE));
+      const now = k === steps ? last : lean || (end && !this.tall[tile]) ? floor : this.storey(tile, x, y, z);
+      if (now === 3 || (now && floor && now !== floor && !this.throughWell(floor, now, px, py, pz, x, y, z))) return false;
+      floor = lean ? 0 : now;
+      if (!end && !lean && this.solidAt(tile, x, y, z)) return false;
+      [px, py, pz] = [x, y, z];
+    }
+    return true;
+  }
+
   /** Is a point this high above a tile up on whatever roof or wall is there? */
   onRoof(tile: number, x: number, y: number, z: number): boolean {
     return this.deck[tile] === 1 && y >= this.heightAt(x, z) + this.deckH[tile] - 0.05;
@@ -359,7 +538,7 @@ export class GameMap {
     if (!this.deck[tile]) return false;
     const seen = new Set([tile]);
     for (const i of seen) {
-      if (this.stairs[i] && this.blocked[i] === Block.Free) return true;
+      if ((this.stairs[i] && this.blocked[i] === Block.Free) || this.links.has(this.width * this.height + i)) return true;
       for (const n of [i - 1, i + 1, i - this.width, i + this.width]) if (this.deck[n] && Math.abs(this.deckH[n] - this.deckH[i]) < 1.1) seen.add(n);
     }
     return false;
@@ -370,6 +549,7 @@ export class GameMap {
     if (tx < 0 || tz < 0 || tx >= this.width || tz >= this.height) return false;
     const i = tz * this.width + tx;
     if (layer === 1) return this.deck[i] === 1;
+    if (layer >= Layer.Upper) return this.upper[layer - Layer.Upper]?.pass[i] === 1;
     const b = this.blocked[i];
     return b === Block.Free || (b === Block.Gate && (this.gateOwner[i] === team || this.gateOwner[i] === GATE_OPEN));
   }
@@ -417,7 +597,7 @@ export class GameMap {
     for (let dz = -9; dz <= 9; dz++) {
       for (let dx = -9; dx <= 9; dx++) {
         const d = dx * dx + dz * dz;
-        if (d >= bestD || !this.walkable(tx + dx, tz + dz, 0, team) || this.lid[this.idx(tx + dx, tz + dz)]) continue;
+        if (d >= bestD || !this.walkable(tx + dx, tz + dz, 0, team) || this.indoors(tx + dx, tz + dz)) continue;
         [best, bestD] = [this.idx(tx + dx, tz + dz), d];
       }
     }
@@ -442,11 +622,19 @@ export class GameMap {
     const nx = (-dz / len) * r;
     const nz = (dx / len) * r;
     const steps = Math.ceil(len / 0.3);
+    const edges = layer > 0 && this.upper.length > 0;
+    let was = Math.floor(z0) * this.width + Math.floor(x0);
     for (let i = 0; i <= steps; i++) {
       const t = i / steps;
       const px = x0 + dx * t;
       const pz = z0 + dz * t;
       if (!this.walkableAt(px, pz, layer, team)) return false;
+      if (edges) {
+        const now = Math.floor(pz) * this.width + Math.floor(px);
+        if (!this.level(layer, was, now)) return false;
+        was = now;
+        if (r > 0 && !(this.level(layer, now, Math.floor(pz + nz) * this.width + Math.floor(px + nx)) && this.level(layer, now, Math.floor(pz - nz) * this.width + Math.floor(px - nx)))) return false;
+      }
       if (r > 0 && (!this.walkableAt(px + nx, pz + nz, layer, team) || !this.walkableAt(px - nx, pz - nz, layer, team))) {
         return false;
       }

@@ -523,7 +523,7 @@ export class Vision {
   /** How far off somebody whose eyes are `h` above (x, z) sees unit j in tall grass or crops (no limit outside them). */
   private inGrass(j: number, x: number, z: number, h: number): number {
     const { map, units: u } = this.sim;
-    if (!map.relief || u.layer[j] === 1 || !map.inBrush(u.x[j], u.z[j])) return Infinity;
+    if (!map.relief || u.layer[j] > 0 || !map.inBrush(u.x[j], u.z[j])) return Infinity;
     const t = UNIT_TYPES[u.kind[j]];
     if (t.vehicle || t.fly) return Infinity;
     const above = map.heightAt(x, z) + h - map.heightAt(u.x[j], u.z[j]) > BRUSH_ABOVE;

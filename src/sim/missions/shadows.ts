@@ -476,7 +476,7 @@ export class Shadows {
       if (ids.some((q) => gap({ x: u.x[q], z: u.z[q] }, p) < 4.2)) continue;
       const by = ids.find((i) => grenades.canThrow(i, p.x, p.z, 'frag'));
       // (Held on to for a moment, so that there's less time to run.)
-      if (by !== undefined) return grenades.throwAt(by, p.x, p.z, 'frag', false, sec(0.5));
+      if (by !== undefined) return grenades.throwAt(by, p.x, p.z, 'frag', 0, sec(0.5));
     }
     return false;
   }

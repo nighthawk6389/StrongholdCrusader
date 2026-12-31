@@ -542,8 +542,8 @@ export class InputController {
     const p = thrown ? game.renderer.pickPoint(x, y) : null;
     const g = p ?? game.renderer.pickGround(x, y);
     if (!g) return;
-    if (thrown) game.throwOver(g.x, g.z, p?.layer === 1);
-    if (!only) game.targetAt(g.x, g.z, p?.layer === 1);
+    if (thrown) game.throwOver(g.x, g.z, p?.layer ?? 0);
+    if (!only) game.targetAt(g.x, g.z, p?.layer ?? 0);
   }
 
   private handleTap(x: number, y: number): void {

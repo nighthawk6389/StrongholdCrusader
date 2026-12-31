@@ -28,8 +28,9 @@ export interface Trace {
   x: number;
   z: number;
   at: number;
-  /** The house it came out of (0 = none). */
+  /** The house it came out of (0 = none), and which floor of it (see `Layer`). */
   house: number;
+  layer: number;
 }
 
 /**
@@ -43,13 +44,15 @@ export class Ears {
   constructor(private readonly sim: Sim) {}
 
   /** Does anybody of side `owner` hear something at (x, z) that carries this far? */
-  private hears(owner: number, x: number, z: number, reach: number): number {
+  private hears(owner: number, x: number, z: number, reach: number, up = 0): number {
     const { map, units: u, rooms } = this.sim;
-    const y = map.heightAt(x, z) + 0.6;
+    const floors = map.upper.length > 0;
+    const y = map.heightAt(x, z) + (floors ? up : 0) + 0.6;
     let best = Infinity;
     for (let i = 0; i < u.count; i++) {
       if (!u.alive[i] || u.owner[i] !== owner || rooms.dazed[i] || UNIT_TYPES[u.kind[i]].fly) continue;
-      const d = Math.hypot(u.x[i] - x, u.z[i] - z);
+      // (Through a floor it's further than it looks.)
+      const d = Math.hypot(u.x[i] - x, u.z[i] - z, floors ? (u.elev[i] - up) * 1.6 : 0);
       if (d >= reach || d >= best) continue;
       const still = Math.hypot(u.x[i] - u.px[i], u.z[i] - u.pz[i]) < 0.02;
       const far = reach * (still ? 1 : MOVING);
@@ -59,11 +62,11 @@ export class Ears {
   }
 
   /** Something made a noise. Whoever is near enough on the other side gets an idea of where. */
-  private tell(owner: number, what: Sound, x: number, z: number, d: number): void {
+  private tell(owner: number, what: Sound, x: number, z: number, d: number, layer: number): void {
     const { sim } = this;
     const off = 0.4 + d * OFF;
     const [hx, hz] = [x + sim.rng.range(-off, off), z + sim.rng.range(-off, off)];
-    const t: Trace = { owner, what, x: hx, z: hz, at: sim.tick, house: sim.map.indoors(x, z) };
+    const t: Trace = { owner, what, x: hx, z: hz, at: sim.tick, house: sim.map.indoors(x, z, layer), layer };
     this.traces.push(t);
     sim.emit({ type: 'heard', owner, what, x: hx, z: hz });
   }
@@ -73,21 +76,21 @@ export class Ears {
     const reach = DOOR[u.posture[i] === Posture.Stand ? 1 : 0];
     for (const owner of [1, 2]) {
       if (owner === u.owner[i] || this.sim.vision.isSeen(owner, i)) continue;
-      const d = this.hears(owner, x, z, reach);
-      if (d < Infinity) this.tell(owner, 'door', x, z, d);
+      const d = this.hears(owner, x, z, reach, u.elev[i]);
+      if (d < Infinity) this.tell(owner, 'door', x, z, d, u.layer[i]);
     }
   }
 
   /** A stone in an alley, to make somebody look: `owner` is who's meant to hear it. */
   clatter(owner: number, x: number, z: number, reach = 14): boolean {
     const d = this.hears(owner, x, z, reach);
-    if (d < Infinity) this.tell(owner, 'clatter', x, z, d);
+    if (d < Infinity) this.tell(owner, 'clatter', x, z, d, 0);
     return d < Infinity;
   }
 
-  /** Has `owner` heard anybody in this house lately, close to (x, z)? */
-  inside(owner: number, house: number, x: number, z: number, r: number): boolean {
-    return this.traces.some((t) => t.owner === owner && t.house === house && Math.hypot(t.x - x, t.z - z) < r);
+  /** Has `owner` heard anybody on this floor of a house lately, close to (x, z)? */
+  inside(owner: number, house: number, x: number, z: number, r: number, layer = 0): boolean {
+    return this.traces.some((t) => t.owner === owner && t.house === house && t.layer === layer && Math.hypot(t.x - x, t.z - z) < r);
   }
 
   update(): void {
@@ -104,10 +107,10 @@ export class Ears {
       const reach = STEPS[u.posture[j] !== Posture.Stand ? 0 : speed > RUNNING * t.speed ? 2 : 1];
       for (const owner of [1, 2]) {
         if (owner === u.owner[j] || sim.vision.isSeen(owner, j)) continue;
-        const d = this.hears(owner, u.x[j], u.z[j], reach);
+        const d = this.hears(owner, u.x[j], u.z[j], reach, u.elev[j]);
         if (d === Infinity) continue;
         this.next[j] = tick + AGAIN;
-        this.tell(owner, 'steps', u.x[j], u.z[j], d);
+        this.tell(owner, 'steps', u.x[j], u.z[j], d, u.layer[j]);
       }
     }
   }

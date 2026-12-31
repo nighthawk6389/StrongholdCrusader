@@ -298,7 +298,7 @@ export class Tactics {
     const p = u.posture[j];
     // From up on a wall you look down on people lying flat.
     let k = p === Posture.Prone ? (elevated ? 0.95 : 0.6) : p === Posture.Kneel ? (elevated ? 1 : 0.82) : 1;
-    if (!elevated) k *= 1 - 0.35 * this.cover.from(u.x[j], u.z[j], x, z);
+    if (!elevated) k *= 1 - 0.35 * this.cover.from(u.x[j], u.z[j], x, z, u.layer[j]);
     return k;
   }
 
@@ -1238,15 +1238,15 @@ export class Tactics {
   private legless(t: Team, i: number): boolean {
     const u = this.sim.units;
     // In a house, or on the way into one: straight on.
-    if (this.sim.map.indoors(u.x[i], u.z[i]) || (this.sim.map.indoors(u.goalX[i], u.goalZ[i]) && Math.hypot(u.goalX[i] - u.x[i], u.goalZ[i] - u.z[i]) < 12)) return true;
+    if (this.sim.map.indoors(u.x[i], u.z[i], u.layer[i]) || (this.sim.map.indoors(u.goalX[i], u.goalZ[i], u.goalLayer[i]) && Math.hypot(u.goalX[i] - u.x[i], u.goalZ[i] - u.z[i]) < 12)) return true;
     if (t.near > DANGER_RANGE - 2 && this.cover.inBase(t.owner, u.x[i], u.z[i])) return true;
     if (Math.hypot(u.goalX[i] - u.x[i], u.goalZ[i] - u.z[i]) < 6) return true;
     return this.narrow(Math.floor(u.x[i]), Math.floor(u.z[i]));
   }
 
   /** A gap with something solid on both sides: standing in it blocks everyone else. */
-  private narrow(tx: number, tz: number): boolean {
-    const s = this.cover.solid[tz * this.sim.map.width + tx];
+  private narrow(tx: number, tz: number, layer = 0): boolean {
+    const s = this.cover.at(tz * this.sim.map.width + tx, layer);
     return (s & 0x11) === 0x11 || (s & 0x44) === 0x44;
   }
 
@@ -1400,7 +1400,7 @@ export class Tactics {
     this.legX[i] = tx + 0.5 + (((i * 37) % 11) - 5) * 0.035;
     this.legZ[i] = tz + 0.5 + (((i * 53) % 11) - 5) * 0.035;
     this.jam[i] = 0;
-    this.straight[i] = map.segmentClearOn(u.x[i], u.z[i], this.legX[i], this.legZ[i], UNIT_TYPES[u.kind[i]].radius * 0.9, 0, u.owner[i]) ? 1 : 0;
+    this.straight[i] = map.segmentClearOn(u.x[i], u.z[i], this.legX[i], this.legZ[i], UNIT_TYPES[u.kind[i]].radius * 0.9, u.layer[i], u.owner[i]) ? 1 : 0;
     this.claim[tile] = i + 1;
   }
 
@@ -1465,7 +1465,7 @@ export class Tactics {
     if (d < 0.25) return Nav.Arrived;
     if (sim.tick > this.legUntil[i]) return Nav.Stuck;
     if ((sim.tick + i) % 4 === 0) {
-      this.straight[i] = map.segmentClearOn(x, z, this.legX[i], this.legZ[i], UNIT_TYPES[u.kind[i]].radius * 0.9, 0, u.owner[i]) ? 1 : 0;
+      this.straight[i] = map.segmentClearOn(x, z, this.legX[i], this.legZ[i], UNIT_TYPES[u.kind[i]].radius * 0.9, u.layer[i], u.owner[i]) ? 1 : 0;
       if (!this.straight[i] && this.leg[i] === Leg.Bound && this.remaining(i) <= this.legRem[i]) return Nav.Arrived;
     }
     if (!this.straight[i]) return this.leg[i] === Leg.Bound ? sim.navigate(i, pace) : Nav.Stuck;
@@ -1506,14 +1506,14 @@ export class Tactics {
     const u = sim.units;
     const tick = sim.tick;
     const idle = u.order[i] === Order.Idle;
-    if (this.eligible(i) && u.layer[i] === 0) {
+    if (this.eligible(i) && u.layer[i] !== 1) {
       if (this.leg[i] === Leg.Fight) {
         if (idle) return true; // `shuffle` does the moving
         if (this.step(i, 1.2) === Nav.Moving) return true;
         this.leg[i] = Leg.None;
       } else if (this.leg[i] !== Leg.None) this.leg[i] = Leg.None;
       if (!this.hold[i] && (this.spotAt[i] === 0 || tick - this.spotAt[i] > 5 * TICK_RATE) && (!idle || this.underFire(i))) {
-        if (this.seekCover(i, u.x[t], u.z[t], u.layer[t] === 0)) return true;
+        if (this.seekCover(i, u.x[t], u.z[t], u.layer[t] !== 1, COVER_REACH, u.layer[t] > 1 ? u.elev[t] : 0)) return true;
       }
     }
     if (!idle) this.halt(i);
@@ -1528,14 +1528,15 @@ export class Tactics {
   }
 
   /** Something solid close by that's between you and them but still lets you shoot (`fire`)? Dash there. */
-  private seekCover(i: number, ex: number, ez: number, fire: boolean, reachOut = COVER_REACH): boolean {
+  private seekCover(i: number, ex: number, ez: number, fire: boolean, reachOut = COVER_REACH, up = 0): boolean {
     const u = this.sim.units;
     const map = this.sim.map;
     const type = UNIT_TYPES[u.kind[i]];
     const x = u.x[i];
     const z = u.z[i];
     this.spotAt[i] = this.sim.tick + 1;
-    const here = this.cover.from(x, z, ex, ez);
+    const layer = u.layer[i];
+    const here = this.cover.from(x, z, ex, ez, layer);
     if (here >= 0.7) return false;
     const range = this.sim.combat.rangeOf(i) * 0.96;
     const tx0 = Math.floor(x);
@@ -1547,20 +1548,20 @@ export class Tactics {
       for (let dx = -r; dx <= r; dx++) {
         const tx = tx0 + dx;
         const tz = tz0 + dz;
-        if (!map.walkable(tx, tz, 0, u.owner[i])) continue;
+        if (!map.walkable(tx, tz, layer, u.owner[i])) continue;
         const px = tx + 0.5;
         const pz = tz + 0.5;
         const d = Math.hypot(px - x, pz - z);
         if (d > reachOut + 0.5) continue;
-        const c = this.cover.from(px, pz, ex, ez);
+        const c = this.cover.from(px, pz, ex, ez, layer);
         // Looking down on them is worth a few steps more.
         const score = c * 3 - d * 0.5 + (map.relief ? Math.max(-0.6, Math.min(0.6, (map.heightAt(px, pz) - map.heightAt(x, z)) * 0.5)) : 0);
         if (score <= bestScore) continue;
         const tile = tz * map.width + tx;
         const reach = Math.hypot(ex - px, ez - pz);
-        if (!this.free(tile, i) || (fire && (reach > range || reach < 2.5)) || this.narrow(tx, tz)) continue;
-        if (fire && !this.cover.clearShot(px, pz, ex, ez)) continue;
-        if (!map.segmentClearOn(x, z, px, pz, type.radius * 0.9, 0, u.owner[i])) continue;
+        if (!this.free(tile, i) || (fire && (reach > range || reach < 2.5)) || this.narrow(tx, tz, layer)) continue;
+        if (fire && !this.cover.clearShot(px, pz, ex, ez, layer > 1 ? map.floorAt(layer, tile) : 0, up)) continue;
+        if (!map.segmentClearOn(x, z, px, pz, type.radius * 0.9, layer, u.owner[i])) continue;
         best = tile;
         bestScore = score;
       }
@@ -1579,7 +1580,7 @@ export class Tactics {
   /** Something's wrong over at (x, z): get behind the nearest solid thing, facing it. */
   startle(i: number, x: number, z: number): void {
     const u = this.sim.units;
-    if (u.order[i] !== Order.Idle || u.layer[i] !== 0 || this.hold[i] || this.leg[i] === Leg.Fight) return;
+    if (u.order[i] !== Order.Idle || u.layer[i] === 1 || this.hold[i] || this.leg[i] === Leg.Fight) return;
     this.fireX[i] = x;
     this.fireZ[i] = z;
     this.leg[i] = Leg.None;
@@ -1655,7 +1656,7 @@ export class Tactics {
     const ez = t >= 0 ? u.z[t] : this.fireZ[i];
     const d = Math.hypot(ex - u.x[i], ez - u.z[i]);
     if (d < 3.5) return Posture.Stand;
-    const covered = this.cover.from(u.x[i], u.z[i], ex, ez) >= 0.7;
+    const covered = this.cover.from(u.x[i], u.z[i], ex, ez, u.layer[i]) >= 0.7;
     if (shot && !covered) return Posture.Prone;
     const k = u.kind[i];
     // Machine guns and scoped rifles work best off the ground.
@@ -1667,7 +1668,7 @@ export class Tactics {
     const u = this.sim.units;
     const map = this.sim.map;
     const tile = Math.floor(this.postZ[i]) * map.width + Math.floor(this.postX[i]);
-    if (Math.hypot(this.postX[i] - u.x[i], this.postZ[i] - u.z[i]) < 0.4 || !map.walkableAt(this.postX[i], this.postZ[i], 0, u.owner[i])) {
+    if (Math.hypot(this.postX[i] - u.x[i], this.postZ[i] - u.z[i]) < 0.4 || !map.walkableAt(this.postX[i], this.postZ[i], u.layer[i], u.owner[i])) {
       this.away[i] = 0;
       return;
     }

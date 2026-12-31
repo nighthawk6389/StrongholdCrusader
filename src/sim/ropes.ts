@@ -283,7 +283,7 @@ export class Ropes {
     const u = this.sim.units;
     const { map } = this.sim;
     const t = UNIT_TYPES[u.kind[i]];
-    if (t.fly || t.vehicle || this.busy(i)) return null;
+    if (t.fly || t.vehicle || u.layer[i] > 1 || this.busy(i)) return null;
     const [tx, tz] = [Math.floor(u.x[i]), Math.floor(u.z[i])];
     if (!map.inBounds(tx, tz)) return null;
     const here = map.idx(tx, tz);
@@ -298,7 +298,8 @@ export class Ropes {
       const next = map.idx(tx + DIR_X[d], tz + DIR_Z[d]);
       const [ground, deck, dir] = up ? [here, next, d] : [next, here, (d + 4) % 8];
       if (up ? map.deck[here] || !map.deck[next] || map.stairs[next] : map.deck[next]) continue;
-      if (!this.standable(ground, deck, u.owner[i])) continue;
+      // (Nor right up the side of a tall house, or from inside one.)
+      if (!this.standable(ground, deck, u.owner[i]) || map.tall[deck] > 2 || map.tall[ground]) continue;
       const rope = this.at(u.owner[i], ground, deck);
       if (!rope && !t.climber) continue;
       best = { ground, deck, dir, rope };

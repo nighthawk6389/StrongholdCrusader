@@ -6,7 +6,7 @@ import { Ears, type Sound } from './ears';
 import { Economy } from './economy';
 import { AT_GOAL, CLIMB_BASE, DIR_X, DIR_Z, FlowFieldCache, SWITCH_LAYER, fieldKey } from './flowfield';
 import { Vision } from './vision';
-import { Block, Tile, TOP_STEP, type GameMap } from './map';
+import { Block, STOREY, Tile, TOP_STEP, type GameMap } from './map';
 import { Rooms } from './rooms';
 import { Search } from './search';
 import { Quiet } from './quiet';
@@ -89,8 +89,8 @@ export type Command =
     }
   /** Keep these units close to `leader` (your squad while you possess one of them). */
   | { type: 'follow'; owner: number; ids: number[]; leader: number }
-  /** One of these throws a flashbang or a grenade at (x, z); `up`: onto the roof there. */
-  | { type: 'throw'; owner: number; ids: number[]; x: number; z: number; kind: Thrown; up?: boolean }
+  /** One of these throws a flashbang or a grenade at (x, z); `layer`: onto the roof there (1), or a floor further up. */
+  | { type: 'throw'; owner: number; ids: number[]; x: number; z: number; kind: Thrown; layer?: number }
   /** Go and do something with a thing on the map (see Devices). */
   | { type: 'useDevice'; owner: number; ids: number[]; id: number }
   | { type: 'launchDrone'; owner: number; bay: number; kind: number }
@@ -565,7 +565,7 @@ export class Sim {
     const vehicle = UNIT_TYPES[u.kind[i]].vehicle;
     let goalLayer = vehicle ? 0 : layer;
     let goal = map.nearestOnLayer(Math.floor(x), Math.floor(z), goalLayer, team, 6);
-    if (goal < 0 && goalLayer === 1) {
+    if (goal < 0 && goalLayer > 0) {
       goalLayer = 0;
       goal = map.nearestOnLayer(Math.floor(x), Math.floor(z), 0, team, 6);
     }
@@ -608,7 +608,7 @@ export class Sim {
   /** Real ground: roads are quick, tall grass and climbing are slow. */
   private going(i: number): number {
     const { map, units: u } = this;
-    if (u.layer[i] === 1) return 1;
+    if (u.layer[i] > 0) return 1;
     const tile = map.idx(Math.floor(u.x[i]), Math.floor(u.z[i]));
     const { vehicle } = UNIT_TYPES[u.kind[i]];
     const pace = map.tiles[tile] === Tile.Road ? (vehicle ? 1.25 : 1.1) : map.brush[tile] ? 0.85 : 1;
@@ -665,7 +665,12 @@ export class Sim {
       const tile = map.idx(tx, tz);
       const d = field.dirAt(layer * map.width * map.height + tile);
       if (d === SWITCH_LAYER) {
-        u.layer[i] = 1 - layer;
+        u.layer[i] = map.across(layer, tile);
+        if (map.upper.length) {
+          // (How near they came to it on another floor says nothing.)
+          u.navBest[i] = Infinity;
+          u.navBestTick[i] = this.tick;
+        }
         return Nav.Moving;
       }
       if (d >= CLIMB_BASE) {
@@ -786,7 +791,7 @@ export class Sim {
         break;
       }
       case 'throw':
-        this.grenades.order(c.ids.filter(owned), c.x, c.z, c.kind, !!c.up);
+        this.grenades.order(c.ids.filter(owned), c.x, c.z, c.kind, c.layer ?? 0);
         break;
       case 'useDevice':
         this.devices.send(c.ids.filter((id) => owned(id) && u.order[id] !== Order.Control), c.id);
@@ -1134,12 +1139,14 @@ export class Sim {
       return;
     }
 
-    const goalTile = map.nearestOnLayer(Math.floor(tx), Math.floor(tz), 0, team);
+    // (On the ground, or on a floor of a tall house.)
+    const floor = layer > 1 ? layer : 0;
+    const goalTile = map.nearestOnLayer(Math.floor(tx), Math.floor(tz), floor, team);
     if (goalTile < 0) return;
     const gx = (goalTile % map.width) + 0.5;
     const gz = Math.floor(goalTile / map.width) + 0.5;
-    const cx = map.walkableAt(tx, tz, 0, team) ? tx : gx;
-    const cz = map.walkableAt(tx, tz, 0, team) ? tz : gz;
+    const cx = map.walkableAt(tx, tz, floor, team) ? tx : gx;
+    const cz = map.walkableAt(tx, tz, floor, team) ? tz : gz;
 
     // Formation facing: from the group's centroid toward the target.
     let mx = 0;
@@ -1164,19 +1171,19 @@ export class Sim {
     const rz = fx;
 
     // Into a house: everybody inside it. Beside one: nobody the other side of its wall.
-    const home = this.placeOf(cx, cz);
+    const home = this.placeOf(cx, cz, floor);
     const taken = new Set<number>();
     const place = (id: number, offR: number, offF: number): void => {
       let sx = cx + rx * offR + fx * offF;
       let sz = cz + rz * offR + fz * offF;
-      if (!this.standsAt(sx, sz, team, home) || taken.has(Math.floor(sx * 2) * 4096 + Math.floor(sz * 2))) {
+      if (!this.standsAt(sx, sz, team, home, floor) || taken.has(Math.floor(sx * 2) * 4096 + Math.floor(sz * 2))) {
         // The slot is inside something (or already handed out): find the nearest free half-tile spot.
-        const spot = this.freeSlot(sx, sz, team, taken, home);
+        const spot = this.freeSlot(sx, sz, team, taken, home, floor);
         sx = spot?.x ?? gx;
         sz = spot?.z ?? gz;
       }
       taken.add(Math.floor(sx * 2) * 4096 + Math.floor(sz * 2));
-      if (this.setDestination(id, sx, sz, 0, false, goalTile)) u.order[id] = Order.Move;
+      if (this.setDestination(id, sx, sz, floor, false, goalTile)) u.order[id] = Order.Move;
     };
 
     // Foot soldiers halt by fireteam, spread out; everything else lines up in a block.
@@ -1203,19 +1210,21 @@ export class Sim {
   }
 
   /** Which house (x, z) is in, or whose courtyard (less than 0); 0 = out in the street. */
-  private placeOf(x: number, z: number): number {
-    return this.map.indoors(x, z) || -this.map.plot(x, z);
+  private placeOf(x: number, z: number, layer: number): number {
+    return this.map.indoors(x, z, layer) || -this.map.plot(x, z);
   }
 
   /** Can somebody of this group end up here: on their feet, in the same house (or the open) as the rest, not in a doorway? */
-  private standsAt(x: number, z: number, team: number, home: number): boolean {
+  private standsAt(x: number, z: number, team: number, home: number, layer: number): boolean {
     const { map } = this;
-    if (!map.walkableAt(x, z, 0, team)) return false;
-    return !map.houses.length || (this.placeOf(x, z) === home && !map.doorway(map.idx(Math.floor(x), Math.floor(z))));
+    if (!map.walkableAt(x, z, layer, team)) return false;
+    const tile = map.idx(Math.floor(x), Math.floor(z));
+    // (Nobody stops on the stairs either.)
+    return !map.houses.length || (this.placeOf(x, z, layer) === home && !map.doorway(tile, layer) && !(map.upper.length && (map.across(layer, tile) >= 0 || (layer > 1 && map.floorAt(layer, tile) < (layer - 1) * STOREY - 0.1))));
   }
 
   /** Nearest walkable half-tile spot (quarter-tile centres) not yet handed to another unit. */
-  private freeSlot(x: number, z: number, team: number, taken: Set<number>, home: number): { x: number; z: number } | null {
+  private freeSlot(x: number, z: number, team: number, taken: Set<number>, home: number, layer: number): { x: number; z: number } | null {
     const hx = Math.floor(x * 2);
     const hz = Math.floor(z * 2);
     for (let r = 0; r <= 14; r++) {
@@ -1226,7 +1235,7 @@ export class Sim {
           if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
           const px = (hx + dx + 0.5) / 2;
           const pz = (hz + dz + 0.5) / 2;
-          if (taken.has((hx + dx) * 4096 + (hz + dz)) || !this.standsAt(px, pz, team, home)) continue;
+          if (taken.has((hx + dx) * 4096 + (hz + dz)) || !this.standsAt(px, pz, team, home, layer)) continue;
           const d = Math.hypot(px - x, pz - z);
           if (d < bestD) {
             bestD = d;
@@ -1249,7 +1258,7 @@ export class Sim {
     const queue = [start];
     while (queue.length && tiles.length < ids.length) {
       const t = queue.shift()!;
-      if (!map.stairs[t]) tiles.push(t);
+      if (map.across(1, t) < 0) tiles.push(t);
       const x = t % map.width;
       const z = (t - x) / map.width;
       for (let d = 0; d < 8; d++) {
@@ -1257,7 +1266,7 @@ export class Sim {
         const nz = z + DIR_Z[d];
         if (!map.walkable(nx, nz, 1, team)) continue;
         const ni = map.idx(nx, nz);
-        if (seen.has(ni)) continue;
+        if (seen.has(ni) || !map.level(1, t, ni)) continue;
         seen.add(ni);
         queue.push(ni);
       }
@@ -1339,13 +1348,15 @@ export class Sim {
         const here = map.idx(Math.floor(u.x[i]), Math.floor(u.z[i]));
         if (map.inBounds(tx, tz)) {
           const ahead = map.idx(tx, tz);
+          const layer = u.layer[i];
+          const down = this.stairsFrom(i, here);
           if (
-            u.layer[i] === 1 &&
-            !map.deck[ahead] &&
-            map.stairs[here] &&
-            map.walkableAt(ax + (dx / len) * 0.25, az + (dz / len) * 0.25, 0, u.owner[i])
+            down >= 0 &&
+            map.floorAt(down, here) < map.floorAt(layer, here) &&
+            (layer === 1 && down === 0 ? !map.deck[ahead] : !map.walkable(tx, tz, layer, u.owner[i]) || !map.level(layer, here, ahead)) &&
+            map.walkableAt(ax + (dx / len) * 0.25, az + (dz / len) * 0.25, down, u.owner[i])
           ) {
-            u.layer[i] = 0;
+            u.layer[i] = down;
             u.x[i] = ax + (dx / len) * 0.25;
             u.z[i] = az + (dz / len) * 0.25;
           }
@@ -1354,7 +1365,14 @@ export class Sim {
     }
     // Walking onto stairs takes you up (not in a vehicle).
     const tile = map.idx(Math.floor(u.x[i]), Math.floor(u.z[i]));
-    if (map.stairs[tile] && u.layer[i] === 0 && map.deck[tile] && !UNIT_TYPES[u.kind[i]].vehicle) u.layer[i] = 1;
+    const up = this.stairsFrom(i, tile);
+    if (up >= 0 && map.floorAt(up, tile) > map.floorAt(u.layer[i], tile) && !UNIT_TYPES[u.kind[i]].vehicle) u.layer[i] = up;
+  }
+
+  /** The layer the stairs unit i is on lead to, or -1. */
+  private stairsFrom(i: number, tile: number): number {
+    const to = this.map.across(this.units.layer[i], tile);
+    return to === 1 && !this.map.deck[tile] ? -1 : to;
   }
 
   /** Squad follower: keep a slot behind the leader, re-pathing as they move. */
@@ -1416,9 +1434,12 @@ export class Sim {
     const team = u.owner[i];
     const r = layer === 1 ? 0 : UNIT_TYPES[u.kind[i]].radius;
     const outside = map.houses.length > 0 && UNIT_TYPES[u.kind[i]].vehicle && !map.indoors(u.x[i], u.z[i]);
-    const ok = (px: number, pz: number): boolean => map.walkableAt(px, pz, layer, team) && !(outside && map.indoors(px, pz));
     const x = u.x[i];
     const z = u.z[i];
+    const edges = layer > 0 && map.upper.length > 0;
+    const from = Math.floor(z) * map.width + Math.floor(x);
+    const ok = (px: number, pz: number): boolean =>
+      map.walkableAt(px, pz, layer, team) && !(outside && map.indoors(px, pz)) && !(edges && !map.level(layer, from, Math.floor(pz) * map.width + Math.floor(px)));
     let nx = x + dx;
     if (dx !== 0) {
       const ex = nx + Math.sign(dx) * r;
@@ -1446,10 +1467,10 @@ export class Sim {
     for (let i = 0; i < u.count; i++) {
       if (!u.alive[i] || UNIT_TYPES[u.kind[i]].fly || this.ropes.on[i]) continue;
       let target = 0;
-      if (u.layer[i] === 1) {
+      if (u.layer[i] > 0) {
         const tx = Math.floor(u.x[i]);
         const tz = Math.floor(u.z[i]);
-        target = map.inBounds(tx, tz) ? map.deckH[map.idx(tx, tz)] : 0;
+        target = map.inBounds(tx, tz) ? map.floorAt(u.layer[i], map.idx(tx, tz)) : 0;
       }
       u.elev[i] += (target - u.elev[i]) * 0.35;
     }

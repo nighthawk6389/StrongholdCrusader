@@ -451,7 +451,7 @@ export class Combat {
       const spot = known && !type.vehicle && !type.fly ? sim.rooms.vantage(i, t) : null;
       if (spot) sim.setDestination(i, spot.x, spot.z, u.layer[i]);
       else if (known && sim.rooms.house(i) && Math.hypot(u.vx[t], u.vz[t]) > 0.3 && dist < this.reachTo(i, t) * 1.8) sim.setDestination(i, u.x[i], u.z[i], u.layer[i]);
-      else sim.setDestination(i, u.x[t], u.z[t], u.layer[i] === 1 && u.layer[t] === 1 ? 1 : 0);
+      else sim.setDestination(i, u.x[t], u.z[t], u.layer[t] > 1 || (u.layer[i] === 1 && u.layer[t] === 1) ? u.layer[t] : 0);
     }
     const r = sim.tactics.travel(i);
     if (r === Nav.Unreachable || (!known && r !== Nav.Moving)) {
@@ -849,7 +849,9 @@ export class Combat {
     const markT = mark >= 0 ? Math.hypot(u.x[mark] - ox, u.z[mark] - oz) : Infinity;
     const up = mark >= 0 && u.layer[mark] === 1;
     const rooms = map.houses.length > 0;
-    let floor = rooms && map.lid[own] ? (roof ? 2 : 1) : 0;
+    const floors = map.upper.length > 0;
+    let floor = rooms ? map.floorOf(own, ox, oy, oz) : 0;
+    let [px, py, pz] = [ox, oy, oz];
     // Straight down through the roof at somebody in the room under it, or up at them.
     if (rooms && there >= 0 && map.house[own] && map.house[own] === map.house[there] && roof !== up && map.lid[own] && map.lid[there]) return { t: 0.5, struct: 0, gate: false };
     for (let t = 0.45; t <= range; t += 0.2) {
@@ -867,9 +869,16 @@ export class Combat {
       const lean = map.deck[tile] === 1 && ((roof && t < ROOF_LEAN) || (up && markT - t < ROOF_LEAN / 2));
       if (rooms) {
         // Into a roof, or through one.
-        const now = lean || tile === own ? floor : map.storey(tile, x, y, z);
-        if (now === 3 || (now && floor && now !== floor)) return { t, struct: 0, gate: false };
+        const now = lean || (tile === own && !map.tall[tile]) ? floor : map.storey(tile, x, y, z);
+        if (now === 3 || (now && floor && now !== floor && !(floors && map.throughWell(floor, now, px, py, pz, x, y, z)))) return { t, struct: 0, gate: false };
         floor = lean ? 0 : now;
+      }
+      if (floors) {
+        [px, py, pz] = [x, y, z];
+        if (map.tall[tile]) {
+          if (tile !== own && tile !== there && !lean && map.solidAt(tile, x, y, z)) return { t, struct: 0, gate: false };
+          continue;
+        }
       }
       if (top === 0 || tile === own || tile === there || lean || y >= g + top * TOP_STEP) continue;
       return { t, struct: map.structAt[tile], gate: map.blocked[tile] === Block.Gate };
@@ -1041,11 +1050,16 @@ export class Combat {
         if (rooms) {
           const near = o.nearR > 0 && Math.hypot(px - o.nearX, pz - o.nearZ) < o.nearR;
           const now = near && py >= g + map.deckH[tile] - 0.3 ? 0 : map.storey(tile, px, py, pz);
-          if (now === 3 || (now && floor && now !== floor)) {
+          if (now === 3 || (now && floor && now !== floor && !map.throughWell(floor, now, px - dx * 0.12, py - dy * 0.12, pz - dz * 0.12, px, py, pz))) {
             maxT = t;
             break;
           }
           floor = now;
+          if (map.tall[tile]) {
+            if (!map.solidAt(tile, px, py, pz) || (near && map.deck[tile])) continue;
+            maxT = t;
+            break;
+          }
         }
         if (top === 0 || py >= g + top || (o.nearR > 0 && map.deck[tile] && Math.hypot(px - o.nearX, pz - o.nearZ) < o.nearR)) continue;
         maxT = t;
@@ -1641,7 +1655,8 @@ export class Combat {
   /** What's left of a blast by the time it gets to somebody behind the walls, or under the roof, of a house (1 = all of it). */
   private shelter(x: number, y: number, z: number, j: number): number {
     const { map, units: u } = this.sim;
-    return !map.houses.length || map.clearLine(x, y, z, u.x[j], this.aimY(j), u.z[j]) ? 1 : 0.15;
+    if (!map.houses.length || map.clearLine(x, y, z, u.x[j], this.aimY(j), u.z[j])) return 1;
+    return map.upper.length && map.floorsApart(x, y, z, u.x[j], this.aimY(j), u.z[j]) ? 0 : 0.15;
   }
 
   /** Where a ray from the camera meets the ground, or null. */

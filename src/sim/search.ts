@@ -16,6 +16,35 @@ const THERE = 0.75;
 
 type Way = House['ways'][number];
 
+interface Spot {
+  x: number;
+  z: number;
+  face: number;
+  layer: number;
+}
+
+/** A doorway, or a flight of stairs, as it is for somebody on the way through it: (dx, dz) points the way they go. */
+interface Gate {
+  x: number;
+  z: number;
+  dx: number;
+  dz: number;
+  /** The room (or `OUTSIDE`, `COURT`) they come from. */
+  from: number;
+  layer: number;
+  /** Where they come out: the same doorway, or the other end of the stairs. */
+  out: { x: number; z: number; layer: number };
+}
+
+function gate(w: Way, room: number): Gate {
+  const k = w.b === room ? 1 : -1;
+  const [dx, dz] = [w.dx * k, w.dz * k];
+  const from = w.b === room ? w.a : w.b;
+  const low = { x: w.x, z: w.z, layer: w.layer };
+  if (!w.up) return { ...low, dx, dz, from, out: low };
+  return k > 0 ? { ...low, dx, dz, from, out: w.up } : { ...w.up, dx, dz, from, out: low };
+}
+
 /** Some of them working their way through a house. */
 export interface Sweep {
   owner: number;
@@ -26,8 +55,8 @@ export interface Sweep {
   way: number;
   phase: 'think' | 'line' | 'listen' | 'bang' | 'in';
   since: number;
-  /** Where each of them is to stand, and look. */
-  to: { x: number; z: number; face: number }[];
+  /** Where each of them is to stand (on which floor), and look. */
+  to: Spot[];
 }
 
 /**
@@ -52,15 +81,15 @@ export class Search {
   private free(i: number): boolean {
     const { sim } = this;
     const u = sim.units;
-    return u.alive[i] === 1 && u.order[i] === Order.Idle && u.layer[i] === 0 && u.target[i] < 0 && !sim.rooms.dazed[i] && !sim.tactics.hold[i] && !sim.awareness.posts.has(i) && !sim.tied(i) && UNIT_TYPES[u.kind[i]].armed && !UNIT_TYPES[u.kind[i]].vehicle && !UNIT_TYPES[u.kind[i]].fly && !sim.grenades.dodging(i);
+    return u.alive[i] === 1 && u.order[i] === Order.Idle && u.layer[i] !== 1 && u.target[i] < 0 && !sim.rooms.dazed[i] && !sim.tactics.hold[i] && !sim.awareness.posts.has(i) && !sim.tied(i) && UNIT_TYPES[u.kind[i]].armed && !UNIT_TYPES[u.kind[i]].vehicle && !UNIT_TYPES[u.kind[i]].fly && !sim.grenades.dodging(i);
   }
 
   /** The room of house h that (x, z) is in, or whichever is nearest. */
-  private roomAt(h: House, x: number, z: number): number {
+  private roomAt(h: House, x: number, z: number, layer: number): number {
     let best = 0;
     let d = Infinity;
     for (const f of h.floor) {
-      const r = Math.abs(f.x - x) + Math.abs(f.z - z);
+      const r = Math.abs(f.x - x) + Math.abs(f.z - z) + (f.layer === layer ? 0 : 100);
       if (r < d) [best, d] = [f.room, r];
     }
     return best;
@@ -84,46 +113,43 @@ export class Search {
     return null;
   }
 
-  private send(i: number, x: number, z: number): void {
+  private send(i: number, { x, z, layer }: Spot): void {
     const u = this.sim.units;
-    if (Math.hypot(u.x[i] - x, u.z[i] - z) < 0.35) return;
-    if (this.sim.setDestination(i, x, z, 0)) u.order[i] = Order.Move;
+    if (u.layer[i] === layer && Math.hypot(u.x[i] - x, u.z[i] - z) < 0.35) return;
+    if (this.sim.setDestination(i, x, z, layer)) u.order[i] = Order.Move;
   }
 
   /** Beside the door, not in front of it. */
   private lineUp(s: Sweep, h: House, w: Way): void {
     const { map, units: u } = this.sim;
-    // (Pointing into the room.)
-    const k = w.b === s.room ? 1 : -1;
-    const [dx, dz] = [w.dx * k, w.dz * k];
-    const from = w.b === s.room ? w.a : w.b;
+    const g = gate(w, s.room);
+    const { dx, dz, from, layer } = g;
     const spots: { x: number; z: number; score: number }[] = [];
     for (let a = -3; a <= 3; a++) {
       for (let b = 1; b <= 4; b++) {
-        const [x, z] = [w.x - dx * b + dz * a, w.z - dz * b + dx * a];
-        if (!map.walkableAt(x, z, 0, s.owner) || map.doorway(map.idx(Math.floor(x), Math.floor(z)))) continue;
-        if (from >= 0 ? this.roomOf(h, x, z) !== from : map.plot(x, z) !== h.id || map.indoors(x, z)) continue;
+        const [x, z] = [g.x - dx * b + dz * a, g.z - dz * b + dx * a];
+        if (!map.walkableAt(x, z, layer, s.owner) || map.doorway(map.idx(Math.floor(x), Math.floor(z)), layer)) continue;
+        if (from >= 0 ? this.roomOf(h, x, z, layer) !== from : map.plot(x, z) !== h.id || map.indoors(x, z)) continue;
         spots.push({ x, z, score: b + Math.abs(a) * 0.6 + (a === 0 ? 2.5 : 0) });
       }
     }
     spots.sort((p, q) => p.score - q.score || p.x - q.x || p.z - q.z);
-    s.ids.sort((p, q) => Math.hypot(u.x[p] - w.x, u.z[p] - w.z) - Math.hypot(u.x[q] - w.x, u.z[q] - w.z) || p - q);
+    s.ids.sort((p, q) => Math.hypot(u.x[p] - g.x, u.z[p] - g.z) - Math.hypot(u.x[q] - g.x, u.z[q] - g.z) || p - q);
     s.to = s.ids.map((i, n) => {
       const p = spots[Math.min(n, spots.length - 1)] ?? { x: u.x[i], z: u.z[i] };
       // The last one looks the other way.
-      return { x: p.x, z: p.z, face: n === 3 ? Math.atan2(-dx, -dz) : Math.atan2(w.x - p.x, w.z - p.z) };
+      return { x: p.x, z: p.z, face: n === 3 ? Math.atan2(-dx, -dz) : Math.atan2(g.x - p.x, g.z - p.z), layer };
     });
-    s.ids.forEach((i, n) => this.send(i, s.to[n].x, s.to[n].z));
+    s.ids.forEach((i, n) => this.send(i, s.to[n]));
   }
 
-  private roomOf(h: House, x: number, z: number): number {
-    return h.floor.find((f) => Math.abs(f.x - x) < 0.5 && Math.abs(f.z - z) < 0.5)?.room ?? -3;
+  private roomOf(h: House, x: number, z: number, layer: number): number {
+    return h.floor.find((f) => f.layer === layer && Math.abs(f.x - x) < 0.5 && Math.abs(f.z - z) < 0.5)?.room ?? -3;
   }
 
   /** In: a corner each, the first two along the wall to either side of the door. */
   private goIn(s: Sweep, h: House, w: Way): void {
-    const k = w.b === s.room ? 1 : -1;
-    const [dx, dz] = [w.dx * k, w.dz * k];
+    const { dx, dz, out } = gate(w, s.room);
     const floor = h.floor.filter((f) => f.room === s.room);
     const mid = h.rooms[s.room];
     const taken: { x: number; z: number }[] = [];
@@ -131,8 +157,8 @@ export class Search {
       let best = floor[0];
       let top = -Infinity;
       for (const f of floor) {
-        const deep = (f.x - w.x) * dx + (f.z - w.z) * dz;
-        const side = (f.x - w.x) * dz - (f.z - w.z) * dx;
+        const deep = (f.x - out.x) * dx + (f.z - out.z) * dz;
+        const side = (f.x - out.x) * dz - (f.z - out.z) * dx;
         const near = Math.min(3, ...taken.map((t) => Math.hypot(t.x - f.x, t.z - f.z)));
         // First left, second right, third further in, the last just inside the door.
         const score = n < 2 ? (n ? side : -side) * 1 - Math.abs(deep - 1.5) * 0.7 - Math.max(0, Math.abs(side) - 4) * 1.6 : n === 2 ? -Math.abs(deep - 3) - Math.abs(side) * 0.3 : -Math.abs(deep - 1) - Math.abs(Math.abs(side) - 1) * 0.6;
@@ -140,9 +166,9 @@ export class Search {
         if (score + near * 0.25 > top) [best, top] = [f, score + near * 0.25];
       }
       taken.push(best);
-      return { x: best.x, z: best.z, face: Math.atan2(mid.x - best.x || dx, mid.z - best.z || dz) };
+      return { x: best.x, z: best.z, face: Math.atan2(mid.x - best.x || dx, mid.z - best.z || dz), layer: mid.layer };
     });
-    s.ids.forEach((i, n) => this.send(i, s.to[n].x, s.to[n].z));
+    s.ids.forEach((i, n) => this.send(i, s.to[n]));
   }
 
   /** The bits of floor in here nobody has looked at yet. */
@@ -150,29 +176,31 @@ export class Search {
     const { units: u } = this.sim;
     const left = h.floor.filter((f, k) => f.room === s.room && !seen[k]);
     const { map } = this.sim;
+    const { layer } = h.rooms[s.room];
+    const high = (f: { x: number; z: number }): number => map.heightAt(f.x, f.z) + (layer ? map.floorAt(layer, map.idx(Math.floor(f.x), Math.floor(f.z))) : 0);
     const taken: { x: number; z: number }[] = [];
     s.to = s.ids.map((i, n) => {
       const mark = left.length ? left[(n * Math.max(1, Math.floor(left.length / 2))) % left.length] : h.rooms[s.room];
-      if (n > 1) return { x: u.x[i], z: u.z[i], face: Math.atan2(mark.x - u.x[i], mark.z - u.z[i]) };
+      if (n > 1) return { x: u.x[i], z: u.z[i], face: Math.atan2(mark.x - u.x[i], mark.z - u.z[i]), layer: u.layer[i] };
       // Somewhere from where it can be seen, not too close.
       let best = { x: u.x[i], z: u.z[i] };
       let top = Infinity;
       for (const f of h.floor) {
         if (f.room !== s.room || taken.some((t) => Math.hypot(t.x - f.x, t.z - f.z) < 0.9)) continue;
         const d = Math.hypot(f.x - mark.x, f.z - mark.z);
-        if (d > 6 || !map.clearLine(f.x, map.heightAt(f.x, f.z) + 0.8, f.z, mark.x, map.heightAt(mark.x, mark.z) + 0.45, mark.z)) continue;
+        if (d > 6 || !map.clearLine(f.x, high(f) + 0.8, f.z, mark.x, high(mark) + 0.45, mark.z)) continue;
         const score = Math.hypot(f.x - u.x[i], f.z - u.z[i]) + Math.abs(d - 2.5) * 0.4;
         if (score < top) [best, top] = [f, score];
       }
       taken.push(best);
-      return { x: best.x, z: best.z, face: Math.atan2(mark.x - best.x, mark.z - best.z) };
+      return { x: best.x, z: best.z, face: Math.atan2(mark.x - best.x, mark.z - best.z), layer };
     });
-    s.ids.forEach((i, n) => this.send(i, s.to[n].x, s.to[n].z));
+    s.ids.forEach((i, n) => this.send(i, s.to[n]));
   }
 
   private there(s: Sweep, n: number): boolean {
     const u = this.sim.units;
-    return s.ids.slice(0, n).every((i, k) => Math.hypot(u.x[i] - s.to[k].x, u.z[i] - s.to[k].z) < THERE || u.order[i] === Order.Idle);
+    return s.ids.slice(0, n).every((i, k) => (u.layer[i] === s.to[k].layer && Math.hypot(u.x[i] - s.to[k].x, u.z[i] - s.to[k].z) < THERE) || u.order[i] === Order.Idle);
   }
 
   private step(s: Sweep): void {
@@ -197,7 +225,7 @@ export class Search {
     const w = s.way >= 0 ? h.ways[s.way] : null;
     switch (s.phase) {
       case 'think': {
-        const at = this.roomAt(h, u.x[s.ids[0]], u.z[s.ids[0]]);
+        const at = this.roomAt(h, u.x[s.ids[0]], u.z[s.ids[0]], u.layer[s.ids[0]]);
         const others = this.sweeps.filter((o) => o !== s && o.owner === s.owner && o.house === s.house).map((o) => o.room);
         const to = this.next(h, at, (r) => unseen(r) > ENOUGH && !others.includes(r)) ?? this.next(h, at, (r) => unseen(r) > 0 && !others.includes(r));
         if (!to) {
@@ -222,14 +250,16 @@ export class Search {
         if (tick - s.since < LISTEN) return;
         // Somebody in there? Heard, or seen a moment ago: then a flashbang goes first.
         const mid = h.rooms[s.room];
-        const about = sim.ears.inside(s.owner, s.house, mid.x, mid.z, Math.max(mid.w, mid.h) / 2 + 1) || this.seenIn(s.owner, h, s.room);
+        const about = sim.ears.inside(s.owner, s.house, mid.x, mid.z, Math.max(mid.w, mid.h) / 2 + 1, mid.layer) || this.seenIn(s.owner, h, s.room);
         const by = s.ids.find((i) => sim.grenades.flash[i] > 0);
         if (about && by !== undefined && w) {
-          const tile = map.idx(Math.floor(w.x), Math.floor(w.z));
-          map.openDoor(tile);
-          sim.emit({ type: 'door', x: w.x, z: w.z });
-          const k = w.b === s.room ? 1 : -1;
-          if (sim.grenades.throwAt(by, w.x + w.dx * k * 2, w.z + w.dz * k * 2)) return go('bang');
+          const g = gate(w, s.room);
+          if (!w.up) {
+            map.openDoor(map.idx(Math.floor(w.x), Math.floor(w.z)), w.layer);
+            sim.emit({ type: 'door', x: w.x, z: w.z });
+          }
+          const far = w.up ? 1 : 2;
+          if (sim.grenades.throwAt(by, g.out.x + g.dx * far, g.out.z + g.dz * far, 'flash', g.out.layer)) return go('bang');
         }
         if (w) this.goIn(s, h, w);
         return go('in');
@@ -258,7 +288,7 @@ export class Search {
 
   private seenIn(owner: number, h: House, room: number): boolean {
     const { units: u, vision, map } = this.sim;
-    for (let j = 0; j < u.count; j++) if (u.alive[j] && u.owner[j] !== owner && vision.isSeen(owner, j) && map.indoors(u.x[j], u.z[j], u.layer[j]) === h.id && this.roomOf(h, Math.floor(u.x[j]) + 0.5, Math.floor(u.z[j]) + 0.5) === room) return true;
+    for (let j = 0; j < u.count; j++) if (u.alive[j] && u.owner[j] !== owner && vision.isSeen(owner, j) && map.indoors(u.x[j], u.z[j], u.layer[j]) === h.id && this.roomOf(h, Math.floor(u.x[j]) + 0.5, Math.floor(u.z[j]) + 0.5, u.layer[j]) === room) return true;
     return false;
   }
 
@@ -277,13 +307,13 @@ export class Search {
     if (tick % 5 !== 1) return;
     for (let i = 0; i < u.count; i++) {
       if (!u.alive[i] || sim.rooms.brains.has(u.owner[i]) || !this.free(i) || this.of(i)) continue;
-      const id = map.indoors(u.x[i], u.z[i]);
+      const id = map.indoors(u.x[i], u.z[i], u.layer[i]);
       if (!id || sim.rooms.cleared(u.owner[i], id) || !sim.rooms.knows(u.owner[i], id)) continue;
       const near = this.sweeps.find((s) => s.owner === u.owner[i] && s.house === id && s.ids.length > 0 && s.ids.length < TEAM && s.phase !== 'in');
       if (near) {
         near.ids.push(i);
-        near.to.push({ x: u.x[i], z: u.z[i], face: u.heading[i] });
-      } else this.sweeps.push({ owner: u.owner[i], house: id, ids: [i], room: -1, way: -1, phase: 'think', since: tick, to: [{ x: u.x[i], z: u.z[i], face: u.heading[i] }] });
+        near.to.push({ x: u.x[i], z: u.z[i], face: u.heading[i], layer: u.layer[i] });
+      } else this.sweeps.push({ owner: u.owner[i], house: id, ids: [i], room: -1, way: -1, phase: 'think', since: tick, to: [{ x: u.x[i], z: u.z[i], face: u.heading[i], layer: u.layer[i] }] });
     }
     for (let k = this.sweeps.length - 1; k >= 0; k--) {
       const s = this.sweeps[k];

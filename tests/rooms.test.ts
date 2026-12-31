@@ -148,7 +148,7 @@ describe('houses with rooms', () => {
       const ids = [0, 1, 2, 3].map((k) => sim.spawnUnit(UnitKind.Operator, PLAYER, 17.5 + k, 28.5));
       for (const i of ids) sim.grenades.flash[i] = 2;
       const foes = [[17.5, 17.5], [18.5, 18.5]].map(([x, z]) => sim.spawnUnit(UnitKind.Operator, ENEMY, x, z));
-      sim.ears.traces.push({ owner: PLAYER, what: 'steps', x: 18, z: 18, at: 0, house: 1 });
+      sim.ears.traces.push({ owner: PLAYER, what: 'steps', x: 18, z: 18, at: 0, house: 1, layer: 0 });
       let bangs = 0;
       sim.enqueue({ type: 'attackMove', owner: PLAYER, ids, x: 18.5, z: 18.5 });
       run(sim, 20, () => {
@@ -258,7 +258,7 @@ describe('grenades', () => {
     expect(sim.map.indoors(at!.x, at!.z)).toBe(1);
     expect(at!.sec).toBeGreaterThan(2);
     // Up onto the roof as well.
-    expect(sim.grenades.canThrow(i, 18.5, 18.5, 'frag', true)).toBe(true);
+    expect(sim.grenades.canThrow(i, 18.5, 18.5, 'frag', 1)).toBe(true);
   });
 
   it('people who see one land run for it', () => {

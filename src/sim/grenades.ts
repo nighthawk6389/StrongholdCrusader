@@ -71,7 +71,7 @@ interface Errand {
   kind: Thrown;
   x: number;
   z: number;
-  y: number;
+  layer: number;
   until: number;
 }
 
@@ -113,6 +113,7 @@ export class Grenades {
     if (!map.inBounds(tx, tz)) return true;
     const tile = map.idx(tx, tz);
     if (map.storey(tile, x, y, z) === 3) return true;
+    if (map.tall[tile]) return map.solidAt(tile, x, y, z);
     const up = map.top[tile] * TOP_STEP;
     return up > 0 && y < map.heightAt(x, z) + up && !(map.lid[tile] > 0 && map.storey(tile, x, y, z) === 2);
   }
@@ -122,6 +123,7 @@ export class Grenades {
     const { map } = this.sim;
     const g = map.heightAt(x, z);
     const tile = map.idx(Math.floor(x), Math.floor(z));
+    if (map.tall[tile]) return g + map.floorUnder(tile, y - g);
     return map.deck[tile] && y > g + map.deckH[tile] - 0.12 ? g + map.deckH[tile] : g;
   }
 
@@ -133,7 +135,7 @@ export class Grenades {
       const vy = Math.sqrt(2 * G * top);
       const t = vy / G + Math.sqrt((2 * (top + y0 - y)) / G);
       const [vx, vz] = [(x - x0) / t, (z - z0) / t];
-      const n = Math.max(4, Math.ceil((d + top) / 0.16));
+      const n = Math.max(4, Math.ceil((d + top) / (this.sim.map.upper.length ? 0.09 : 0.16)));
       let ok = true;
       for (let k = 1; k < n && ok; k++) {
         const s = (k / n) * t;
@@ -149,11 +151,11 @@ export class Grenades {
     return map.heightAt(u.x[i], u.z[i]) + u.elev[i] + HAND - u.posture[i] * 0.2;
   }
 
-  /** The height of whatever somebody means by (x, z): the floor of the room or the street, or the roof (`up`). */
-  height(x: number, z: number, up = false): number {
+  /** The height of whatever somebody means by (x, z): the floor of the room or the street, the roof (layer 1), or a floor further up. */
+  height(x: number, z: number, layer = 0): number {
     const { map } = this.sim;
     const tile = map.idx(Math.floor(x), Math.floor(z));
-    return map.heightAt(x, z) + (up && map.deck[tile] ? map.deckH[tile] : 0) + 0.06;
+    return map.heightAt(x, z) + (layer > 1 ? map.floorAt(layer, tile) : layer && map.deck[tile] ? map.deckH[tile] : 0) + 0.06;
   }
 
   private ready(i: number, kind: Thrown): boolean {
@@ -162,10 +164,10 @@ export class Grenades {
   }
 
   /** Could soldier i get one to land at (x, z) from where they stand? */
-  canThrow(i: number, x: number, z: number, kind: Thrown = 'flash', up = false): boolean {
+  canThrow(i: number, x: number, z: number, kind: Thrown = 'flash', layer = 0): boolean {
     const u = this.sim.units;
     if (!this.ready(i, kind) || Math.hypot(x - u.x[i], z - u.z[i]) > (kind === 'frag' ? FRAG_RANGE : FLASH_RANGE) + 0.5) return false;
-    return this.lob(u.x[i], this.hand(i), u.z[i], x, this.height(x, z, up), z) !== null;
+    return this.lob(u.x[i], this.hand(i), u.z[i], x, this.height(x, z, layer), z) !== null;
   }
 
   private release(i: number, kind: Thrown, v: { vx: number; vy: number; vz: number }, fuse = FUSE[kind]): void {
@@ -181,11 +183,11 @@ export class Grenades {
   }
 
   /** Throw one so that it lands at (x, z). `held`: ticks it was held on to first, so that there's less time to run. */
-  throwAt(i: number, x: number, z: number, kind: Thrown = 'flash', up = false, held = 0): boolean {
+  throwAt(i: number, x: number, z: number, kind: Thrown = 'flash', layer = 0, held = 0): boolean {
     const u = this.sim.units;
     if (!this.ready(i, kind)) return false;
     const y0 = this.hand(i);
-    const v = this.lob(u.x[i], y0, u.z[i], x, this.height(x, z, up), z);
+    const v = this.lob(u.x[i], y0, u.z[i], x, this.height(x, z, layer), z);
     const d = Math.hypot(x - u.x[i], z - u.z[i]);
     this.release(i, kind, v ?? { vx: (x - u.x[i]) * 1.4, vy: Math.min(2, d * 0.4), vz: (z - u.z[i]) * 1.4 }, FUSE[kind] - held);
     return true;
@@ -221,7 +223,7 @@ export class Grenades {
   }
 
   /** Told to from above: whoever can get one there does it; failing that, the nearest one with any left goes closer. */
-  order(ids: readonly number[], x: number, z: number, kind: Thrown, up: boolean): number {
+  order(ids: readonly number[], x: number, z: number, kind: Thrown, layer: number): number {
     const { sim } = this;
     const u = sim.units;
     const far = (i: number): number => Math.hypot(u.x[i] - x, u.z[i] - z);
@@ -229,15 +231,15 @@ export class Grenades {
     if (!have.length) return -1;
     // (Not one who'd be standing in it.)
     const keep = kind === 'frag' ? FRAG_REACH : 1.5;
-    const who = have.find((i) => far(i) > keep && this.canThrow(i, x, z, kind, up)) ?? have.find((i) => this.canThrow(i, x, z, kind, up));
+    const who = have.find((i) => far(i) > keep && this.canThrow(i, x, z, kind, layer)) ?? have.find((i) => this.canThrow(i, x, z, kind, layer));
     if (who !== undefined) {
-      this.throwAt(who, x, z, kind, up);
+      this.throwAt(who, x, z, kind, layer);
       return who;
     }
     const i = have[0];
-    if (!sim.setDestination(i, x, z, 0)) return -1;
+    if (!sim.setDestination(i, x, z, layer > 1 ? layer : 0)) return -1;
     u.order[i] = Order.Move;
-    this.errands.set(i, { kind, x, z, y: up ? 1 : 0, until: sim.tick + 20 * TICK_RATE });
+    this.errands.set(i, { kind, x, z, layer, until: sim.tick + 20 * TICK_RATE });
     return i;
   }
 
@@ -259,6 +261,7 @@ export class Grenades {
       const d = Math.hypot(dx, dz, flash ? 0 : (feet + 0.3 - y) * 0.8);
       if (d > reach) continue;
       const open = map.clearLine(b.x, y, b.z, u.x[j], feet + (flash ? 0.75 : 0.55), u.z[j], 0.2);
+      if (!open && map.upper.length && map.floorsApart(b.x, y, b.z, u.x[j], feet + 0.3, u.z[j])) continue;
       if (!flash) {
         const dmg = FRAG_DAMAGE * (1 - (0.6 * d) / reach) * (open ? 1 : 0.12) * LOW[u.posture[j]];
         const foe = u.owner[j] !== b.owner;
@@ -332,6 +335,7 @@ export class Grenades {
       const r = 1 + (k / 40) * 3.6;
       const [x, z] = [Math.floor(ux + Math.sin(a) * r) + 0.5, Math.floor(uz + Math.cos(a) * r) + 0.5];
       if (!map.walkableAt(x, z, u.layer[i], u.owner[i])) continue;
+      if (map.upper.length && !map.level(u.layer[i], map.idx(Math.floor(ux), Math.floor(uz)), map.idx(Math.floor(x), Math.floor(z)))) continue;
       const y = map.heightAt(ux, uz) + u.elev[i] + 0.45;
       // (Straight there: no time to go round by a door.)
       if (!map.clearLine(ux, y, uz, x, map.heightAt(x, z) + u.elev[i] + 0.45, z)) continue;
@@ -351,6 +355,7 @@ export class Grenades {
       if (!u.alive[i] || this.dashes.has(i) || u.order[i] === Order.Control || !sim.tactics.eligible(i) || sim.rooms.dazed[i] || sim.tied(i)) continue;
       if (Math.abs(u.x[i] - b.x) > WORRY || Math.abs(u.z[i] - b.z) > WORRY || Math.hypot(u.x[i] - b.x, u.z[i] - b.z) > WORRY) continue;
       if (tick - b.down !== WAKE + ((i * 7 + b.id * 3) % SLOW)) continue;
+      if (map.upper.length && Math.abs(map.heightAt(u.x[i], u.z[i]) + u.elev[i] - b.y) > 1.2) continue;
       if (!map.clearLine(u.x[i], map.heightAt(u.x[i], u.z[i]) + u.elev[i] + 0.7, u.z[i], b.x, b.y + 0.1, b.z)) continue;
       const to = this.away(i, b);
       if (!to) continue;
@@ -406,11 +411,11 @@ export class Grenades {
         this.errands.delete(i);
         continue;
       }
-      if ((sim.tick + i) % 4 || !this.canThrow(i, e.x, e.z, e.kind, e.y > 0)) continue;
+      if ((sim.tick + i) % 4 || !this.canThrow(i, e.x, e.z, e.kind, e.layer)) continue;
       this.errands.delete(i);
       u.order[i] = Order.Idle;
       u.vx[i] = u.vz[i] = 0;
-      this.throwAt(i, e.x, e.z, e.kind, e.y > 0);
+      this.throwAt(i, e.x, e.z, e.kind, e.layer);
     }
   }
 

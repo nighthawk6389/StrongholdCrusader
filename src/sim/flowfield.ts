@@ -5,7 +5,7 @@ export const DIR_X = [1, 1, 0, -1, -1, -1, 0, 1] as const;
 export const DIR_Z = [0, 1, 1, 1, 0, -1, -1, -1] as const;
 const DIR_COST = [1, Math.SQRT2, 1, Math.SQRT2, 1, Math.SQRT2, 1, Math.SQRT2] as const;
 
-/** Direction code: change layer here (only on stairs). */
+/** Direction code: change layer here (only on stairs; see `GameMap.across`). */
 export const SWITCH_LAYER = 8;
 /** Direction codes CLIMB_BASE + d: a rope to the other layer of neighbour d (climbers bring their own; see Ropes). */
 export const CLIMB_BASE = 9;
@@ -81,8 +81,13 @@ export interface FieldSpec {
 
 export function fieldKey(map: GameMap, s: FieldSpec): number {
   const n = map.width * map.height;
-  return ((((s.team * 2 + (s.breach ? 1 : 0)) * 2 + (s.climb ? 1 : 0)) * 2 + (s.ground ? 1 : 0)) * 2 + s.goalLayer) * n + s.goal;
+  // (Goals up in a house go right on top, so that the rest stays what it was in games saved before there were any.)
+  const team = s.team + (s.goalLayer >> 1) * TEAMS;
+  return ((((team * 2 + (s.breach ? 1 : 0)) * 2 + (s.climb ? 1 : 0)) * 2 + (s.ground ? 1 : 0)) * 2 + (s.goalLayer & 1)) * n + s.goal;
 }
+
+/** More than there are sides, for `fieldKey`. */
+const TEAMS = 8;
 
 /** Enemy structure tile that attackers may route through in breach mode. */
 export function isBreachable(map: GameMap, i: number, team: number): boolean {
@@ -92,7 +97,7 @@ export function isBreachable(map: GameMap, i: number, team: number): boolean {
 
 /**
  * Who can stand where, for one side: a grid padded with a blocked border (so neighbour lookups need no
- * bounds checks), ground layer then deck layer; plus the extra cost of breaching each tile.
+ * bounds checks), ground layer, deck layer, upper floors; plus the extra cost of breaching each tile.
  */
 interface Ground {
   /** 0: no, 1: yes, 2: once whatever stands there has been blown up. */
@@ -116,7 +121,8 @@ function readGround(map: GameMap, team: number, breach: boolean, wheels = false)
   const h = map.height;
   const pw = w + 2;
   const pn = pw * (h + 2);
-  const pass = new Uint8Array(2 * pn);
+  const { upper } = map;
+  const pass = new Uint8Array(map.layers * pn);
   const enter = new Float32Array(w * h);
   for (let z = 0; z < h; z++) {
     for (let x = 0; x < w; x++) {
@@ -131,6 +137,7 @@ function readGround(map: GameMap, team: number, breach: boolean, wheels = false)
       const pi = (z + 1) * pw + x + 1;
       pass[pi] = enter[i] === BREACH_COST ? 2 : ok ? 1 : 0;
       pass[pn + pi] = map.deck[i] === 1 ? 1 : 0;
+      if (map.tall[i]) for (let k = 0; k < upper.length; k++) pass[(k + 2) * pn + pi] = upper[k].pass[i];
     }
   }
   return { pass, enter };
@@ -140,7 +147,7 @@ function readGround(map: GameMap, team: number, breach: boolean, wheels = false)
 const UNKNOWN = 127;
 
 /**
- * A flow field over both navigation layers (ground and deck). Node index = layer * N + tile. The direction at a
+ * A flow field over all navigation layers (the ground, the deck, the floors of tall houses). Node index = layer * N + tile. The direction at a
  * node is a neighbour direction 0..7 on the same layer, SWITCH_LAYER, a CLIMB_BASE code, AT_GOAL or UNREACHABLE.
  *
  * It spreads out from the goal only as far as somebody asks about, and carries on from there when somebody
@@ -179,9 +186,10 @@ export class FlowField {
     this.n = n;
     this.pw = w + 2;
     this.pn = this.pw * (map.height + 2);
-    this.dists = new Float32Array(2 * n).fill(Infinity);
-    this.dirs = new Int8Array(2 * n).fill(UNKNOWN);
-    this.done = new Uint8Array(2 * n);
+    const nodes = map.layers * n;
+    this.dists = new Float32Array(nodes).fill(Infinity);
+    this.dirs = new Int8Array(nodes).fill(UNKNOWN);
+    this.done = new Uint8Array(nodes);
     this.stairs = !spec.ground;
     this.climb = !!spec.climb;
     for (let d = 0; d < 8; d++) {
@@ -222,12 +230,13 @@ export class FlowField {
   private spread(until: number): void {
     const { heap, dists: dist, done, n, w, pw, pn, pOff, tOff, stairs, climb, ropes, map } = this;
     const { pass, enter } = this.ground;
+    const floors = map.upper.length > 0;
     while (heap.top < dist[until]) {
       const cur = heap.pop();
       if (done[cur]) continue;
       done[cur] = 1;
       const d0 = dist[cur];
-      const layer = cur >= n ? 1 : 0;
+      const layer = cur < n ? 0 : floors ? Math.floor(cur / n) : 1;
       const tile = cur - layer * n;
       const cx = tile % w;
       const cz = (tile - cx) / w;
@@ -240,6 +249,7 @@ export class FlowField {
         if (pass[lp + pi + pOff[d]] === 0) continue;
         // Diagonals on the ground can't cut a corner, that of a wall they mean to breach either (deck chains may run diagonally).
         if ((d & 1) === 1 && layer === 0 && (pass[pi + DIR_X[d]] !== 1 || pass[pi + DIR_Z[d] * pw] !== 1)) continue;
+        if (floors && layer > 0 && !this.open(layer, tile, pi, d)) continue;
         const ni = ln + tile + tOff[d];
         const nd = d0 + DIR_COST[d] + entering;
         if (nd < dist[ni]) {
@@ -247,8 +257,9 @@ export class FlowField {
           heap.push(nd, ni);
         }
       }
-      if (stairs && map.stairs[tile]) {
-        const other = (1 - layer) * n + tile;
+      const over = stairs ? map.across(layer, tile) : -1;
+      if (over >= 0) {
+        const other = over * n + tile;
         const nd = d0 + 1;
         if (nd < dist[other]) {
           dist[other] = nd;
@@ -265,14 +276,14 @@ export class FlowField {
           }
         }
       }
-      if (climb) {
+      if (climb && layer < 2) {
         // Neighbour on the other layer steps INTO cur: climbing up if cur is a deck, dropping if not.
         const cost = layer === 1 ? CLIMB_UP_COST : CLIMB_DOWN_COST;
         const op = (1 - layer) * pn;
         const on = (1 - layer) * n;
         for (let d = 0; d < 8; d += 2) {
           // (Not from inside a house, nor down into one.)
-          if (pass[op + pi + pOff[d]] === 0 || map.lid[layer === 1 ? tile + tOff[d] : tile]) continue;
+          if (pass[op + pi + pOff[d]] === 0 || map.lid[layer === 1 ? tile + tOff[d] : tile] || (floors && this.sheer(layer === 1 ? tile + tOff[d] : tile, layer === 1 ? tile : tile + tOff[d]))) continue;
           const ni = on + tile + tOff[d];
           const nd = d0 + cost;
           if (nd < dist[ni]) {
@@ -284,13 +295,31 @@ export class FlowField {
     }
   }
 
+  /** Up in a house, or on its roof: is there a way from one tile to its neighbour that isn't over an edge, or round a corner? */
+  private open(layer: number, tile: number, pi: number, d: number): boolean {
+    const { map, tOff, pn } = this;
+    if (!map.level(layer, tile, tile + tOff[d])) return false;
+    if (!(d & 1)) return true;
+    if (layer === 1) return map.level(layer, tile, tile + DIR_X[d]) && map.level(layer, tile, tile + DIR_Z[d] * this.w);
+    const { pass } = this.ground;
+    const h = map.floorAt(layer, tile);
+    for (const [q, t] of [[pi + DIR_X[d], tile + DIR_X[d]], [pi + DIR_Z[d] * this.pw, tile + DIR_Z[d] * this.w], [pi + this.pOff[d], tile + tOff[d]]]) if (!pass[layer * pn + q] || Math.abs(map.floorAt(layer, t) - h) > 0.1) return false;
+    return true;
+  }
+
+  /** Too far up for a rope, or from inside a house? */
+  private sheer(ground: number, deck: number): boolean {
+    return this.map.tall[deck] > 2 || this.map.tall[ground] > 0;
+  }
+
   /** The best neighbour of a node: the one nearest the goal. (All of those that matter are final once the node is.) */
   private choose(node: number): number {
     const { dists: dist, n, w, pw, pn, pOff, tOff, map } = this;
     const { pass } = this.ground;
     let bestD = this.distAt(node);
     if (!(bestD < Infinity)) return UNREACHABLE;
-    const layer = node >= n ? 1 : 0;
+    const floors = map.upper.length > 0;
+    const layer = node < n ? 0 : floors ? Math.floor(node / n) : 1;
     const tile = node - layer * n;
     const x = tile % w;
     const z = (tile - x) / w;
@@ -301,6 +330,7 @@ export class FlowField {
     for (let d = 0; d < 8; d++) {
       if (pass[lp + pi + pOff[d]] === 0) continue;
       if ((d & 1) === 1 && layer === 0 && (pass[pi + DIR_X[d]] !== 1 || pass[pi + DIR_Z[d] * pw] !== 1)) continue;
+      if (floors && layer > 0 && !this.open(layer, tile, pi, d)) continue;
       // (What it takes to get through a wall counts: with a hole next to it, that's the way.)
       const nd = dist[ln + tile + tOff[d]] + (layer === 0 && pass[pi + pOff[d]] === 2 ? BREACH_COST : 0);
       if (nd < bestD) {
@@ -308,15 +338,16 @@ export class FlowField {
         best = d;
       }
     }
-    if (this.stairs && map.stairs[tile] && dist[(1 - layer) * n + tile] < bestD) {
-      bestD = dist[(1 - layer) * n + tile];
+    const over = this.stairs ? map.across(layer, tile) : -1;
+    if (over >= 0 && dist[over * n + tile] < bestD) {
+      bestD = dist[over * n + tile];
       best = SWITCH_LAYER;
     }
-    if (this.climb) {
+    if (this.climb && layer < 2) {
       const op = (1 - layer) * pn;
       const on = (1 - layer) * n;
       for (let d = 0; d < 8; d += 2) {
-        if (pass[op + pi + pOff[d]] === 0 || map.lid[layer === 0 ? tile : tile + tOff[d]]) continue;
+        if (pass[op + pi + pOff[d]] === 0 || map.lid[layer === 0 ? tile : tile + tOff[d]] || (floors && this.sheer(layer === 0 ? tile : tile + tOff[d], layer === 0 ? tile + tOff[d] : tile))) continue;
         const nd = dist[on + tile + tOff[d]];
         if (nd < bestD) {
           bestD = nd;
@@ -387,14 +418,16 @@ export class FlowFieldCache {
     const n = map.width * map.height;
     const goal = key % n;
     let rest = (key - goal) / n;
-    const goalLayer = rest % 2;
-    rest = (rest - goalLayer) / 2;
+    const low = rest % 2;
+    rest = (rest - low) / 2;
     const ground = rest % 2 === 1;
     rest = (rest - (ground ? 1 : 0)) / 2;
     const climb = rest % 2 === 1;
     rest = (rest - (climb ? 1 : 0)) / 2;
     const breach = rest % 2 === 1;
-    const team = (rest - (breach ? 1 : 0)) / 2;
+    const top = (rest - (breach ? 1 : 0)) / 2;
+    const team = top % TEAMS;
+    const goalLayer = low + ((top - team) / TEAMS) * 2;
     return { goal, goalLayer, team, breach, climb, ground };
   }
 

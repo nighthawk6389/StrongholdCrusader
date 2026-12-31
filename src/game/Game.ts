@@ -2155,11 +2155,11 @@ export class Game implements GameActions {
   }
 
   /** Where the mouse is, or the finger was, while something is to be thrown: can anybody get it there? */
-  throwOver(x: number, z: number, up: boolean): void {
+  throwOver(x: number, z: number, layer: number): void {
     const kind = this.targeting;
     if (kind !== 'frag' && kind !== 'flash') return;
     const { grenades } = this.sim;
-    this.throwAim = { kind, at: { x, y: grenades.height(x, z, up), z, ok: [...this.selected].some((i) => grenades.canThrow(i, x, z, kind, up)) } };
+    this.throwAim = { kind, at: { x, y: grenades.height(x, z, layer), z, ok: [...this.selected].some((i) => grenades.canThrow(i, x, z, kind, layer)) } };
   }
 
   startThrow(kind: Thrown): void {
@@ -2178,13 +2178,13 @@ export class Game implements GameActions {
     setTimeout(() => this.pushHud(), 80);
   }
 
-  /** A tap/click on the ground while targeting. (`up`: on the roof there.) */
-  targetAt(x: number, z: number, up = false): void {
+  /** A tap/click on the ground while targeting. (`layer`: on the roof there, or up in the house.) */
+  targetAt(x: number, z: number, layer = 0): void {
     const t = this.targeting;
     if (t === 'frag' || t === 'flash') {
       this.targeting = null;
       this.throwAim = null;
-      this.sim.enqueue({ type: 'throw', owner: this.player, ids: [...this.selected], x, z, kind: t, up });
+      this.sim.enqueue({ type: 'throw', owner: this.player, ids: [...this.selected], x, z, kind: t, layer });
       this.renderer.fx.moveMarker(x, z);
       this.pushHud();
       return;
