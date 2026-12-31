@@ -19,6 +19,13 @@ const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 const hudRoot = document.getElementById('hud-root') as HTMLElement;
 const inputOverlay = document.getElementById('input-overlay') as HTMLElement;
 
+// We're up, so whatever went wrong while loading is over (see the script in index.html).
+try {
+  sessionStorage.removeItem('siege-again');
+} catch {
+  // No storage, nothing to forget.
+}
+
 /**
  * Something threw that nobody caught: say so plainly and offer a way out, instead of a frozen screen.
  * (The game autosaves every 30 seconds, so a reload lands close to where you were.)

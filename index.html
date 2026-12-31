@@ -27,6 +27,21 @@
     <meta name="twitter:image" content="/og-image.jpg" />
     <link rel="preload" as="font" type="font/woff2" crossorigin href="/src/ui/fonts/stencil-800.woff2" />
     <title>Garrison Zero</title>
+    <script>
+      // For a moment after an update the old page is still handed out, and asks for files that are gone. Then it would
+      // sit on the loading screen for good: fetch the page anew a few times, and say so if that doesn't help.
+      addEventListener('error', function (e) {
+        var t = e.target, boot = document.getElementById('boot'), n = 9;
+        if (!t || !/^(SCRIPT|LINK)$/.test(t.tagName || '') || (t.src || t.href || '').indexOf(location.origin + '/assets/') !== 0) return;
+        if (window.siegeAgain || (!boot && document.readyState !== 'loading')) return;
+        window.siegeAgain = true;
+        try { n = +(sessionStorage.getItem('siege-again') || 0); sessionStorage.setItem('siege-again', n + 1); } catch (_) {}
+        if (n < 6) return setTimeout(function () { location.reload(); }, 1500 + 2500 * n);
+        try { sessionStorage.removeItem('siege-again'); } catch (_) {}
+        boot = boot && boot.querySelector('.boot-step');
+        if (boot) boot.textContent = 'The game couldn’t be loaded. Check your connection and reload the page.';
+      }, true);
+    </script>
   </head>
   <body>
     <!-- Shown while the game downloads and builds its scene; removed once the app is up. -->
