@@ -322,6 +322,8 @@ export interface HudState {
   isTouch: boolean;
   /** There are houses here to go into. */
   houses: boolean;
+  /** Some of them with several floors. */
+  tall: boolean;
   fps: number;
   simMs: number;
   playerUnits: number;
@@ -395,6 +397,7 @@ export const useHud = create<HudState>(() => ({
   selectMode: false,
   isTouch: false,
   houses: false,
+  tall: false,
   fps: 0,
   simMs: 0,
   playerUnits: 0,

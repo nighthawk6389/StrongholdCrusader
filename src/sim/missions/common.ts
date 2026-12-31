@@ -62,6 +62,8 @@ export interface MissionScript {
   foe: Point;
   /** (Laid out by hand on real ground, or in the old way from a list.) */
   map(seed: number): DesertMapSpec | GameMap;
+  /** Another map every time it's played. */
+  anew?: boolean;
   /** Lay out bases and troops (once, when the mission is created). */
   setUp(m: Mission, sim: Sim): void;
   update(m: Mission, sim: Sim): void;

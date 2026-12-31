@@ -539,6 +539,11 @@ export class GameMap {
     return this.deck[i] && !this.stairs[i] ? this.deckH[i] : 0;
   }
 
+  /** Is there more than one floor of this house to choose from (its roof included)? Only in a town with tall houses. */
+  stacked(h: House): boolean {
+    return h.plans.length > 1 || (this.upper.length > 0 && h.steps !== null);
+  }
+
   /** Is there a way up to this roof (or wall top): steps at one end or another of it? */
   climbable(tile: number): boolean {
     if (!this.deck[tile]) return false;

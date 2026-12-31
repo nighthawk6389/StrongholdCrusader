@@ -30,7 +30,7 @@ export function StartAgain({ game }: { game: GameActions }) {
           </Choice>
         )}
         <Choice title="From the beginning" onClick={() => game.restart(mode)}>
-          {m?.campaign ? 'The whole mission, with the same people and gear.' : m ? 'The whole mission, from the briefing on.' : foe ? `A new battle against ${foe.name}, on the same map.` : 'All of it, on the same map.'}
+          {m?.campaign ? 'The whole mission, with the same people and gear.' : m?.anew ? 'The whole mission, from the briefing on, in a different town.' : m ? 'The whole mission, from the briefing on.' : foe ? `A new battle against ${foe.name}, on the same map.` : 'All of it, on the same map.'}
         </Choice>
         {m?.campaign && (
           <Choice title="Back to the squad" onClick={() => game.toCampaign()}>

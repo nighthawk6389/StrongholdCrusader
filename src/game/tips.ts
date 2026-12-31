@@ -186,8 +186,8 @@ export const TIPS: Tip[] = [
     view: 'rts',
     missions: true,
     title: 'Into the houses',
-    desktop: 'Right-click a house with soldiers selected and they clear it, then take the windows. Right-click its outside steps to send them up to the roof.',
-    touch: 'Tap a house with soldiers selected and they clear it, then take the windows. Tap its outside steps to send them up to the roof.',
+    desktop: 'Right-click a house with soldiers selected and they clear it, then take the windows. Marksmen go up to the roof.',
+    touch: 'Tap a house with soldiers selected and they clear it, then take the windows. Marksmen go up to the roof.',
     when: (f) => f.houses && f.selected > 0,
   },
   {

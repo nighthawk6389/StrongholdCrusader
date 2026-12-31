@@ -375,41 +375,105 @@ describe('House to House', () => {
   const start = (difficulty: 'easy' | 'normal' | 'hard', luck = 0) => createMission('quarter', difficulty, undefined, luck).sim;
   const theirs = (sim: Sim): number[] => sim.mission!.teams.flatMap((_, k) => sim.mission!.group(`pair${k}`));
 
-  it('puts pairs of theirs out of sight, never at a window, and every room can be reached', () => {
-    for (const [d, n] of [['easy', 3], ['normal', 4], ['hard', 5]] as const) {
+  it('puts their teams out of sight, not on top of yours, and every room on every floor can be reached', () => {
+    for (const [d, sizes] of [['easy', [2, 2, 2, 2]], ['normal', [2, 3, 3, 3]], ['hard', [2, 2, 3, 3, 4]]] as const) {
       const sim = start(d);
       const m = sim.mission!;
-      expect(m.teams).toHaveLength(n);
-      expect(theirs(sim)).toHaveLength(n * 2);
+      const u = sim.units;
+      expect(m.teams.map((_, k) => m.group(`pair${k}`).length)).toEqual(sizes);
       for (const i of theirs(sim)) {
-        for (const h of sim.map.houses) for (const w of h.windows) if (sim.units.layer[i] === 0) expect(Math.hypot(w.x - sim.units.x[i], w.z - sim.units.z[i])).toBeGreaterThan(0.7);
+        for (const j of [...m.group('eyes'), ...m.group('red'), ...m.group('blue')]) expect(Math.hypot(u.x[i] - u.x[j], u.z[i] - u.z[j])).toBeGreaterThan(12);
       }
       const op = m.group('red')[0];
-      for (const h of sim.map.houses) for (const r of h.rooms) expect(sim.setDestination(op, r.x, r.z, 0)).toBe(true);
+      for (const h of sim.map.houses) for (const r of h.rooms) expect(sim.setDestination(op, r.x, r.z, r.layer), `${h.name} ${r.name} ${r.layer}`).toBe(true);
     }
   });
 
-  it('they lie in wait, strike, and are somewhere else a moment later', () => {
-    const sim = start('hard', 4);
+  it('your marksmen start on a roof and say what they see', () => {
+    for (const luck of [0, 1, 2, 3]) {
+      const sim = start('normal', luck);
+      const m = sim.mission!;
+      const u = sim.units;
+      const house = new Set(m.group('eyes').map((i) => sim.map.house[sim.map.idx(Math.floor(u.x[i]), Math.floor(u.z[i]))]));
+      expect(m.group('eyes').map((i) => u.layer[i])).toEqual([1, 1]);
+      expect(house.size).toBe(1);
+      expect(house.has(0)).toBe(false);
+    }
+    const sim = start('normal');
+    const u = sim.units;
     const m = sim.mission!;
     sim.step();
-    const did = new Set<string>();
-    const fights: { k: number; x: number; z: number; tick: number }[] = [];
-    let moved = 0;
-    const shop = sim.map.houses.find((h) => h.name === 'Post office')!;
-    sim.enqueue({ type: 'move', owner: PLAYER, ids: [...m.group('red'), ...m.group('blue')], x: shop.rooms[0].x, z: shop.rooms[0].z });
-    run(sim, 200, () => {
-      m.teams.forEach((c, k) => {
-        did.add(c.now);
-        const [i] = m.group(`pair${k}`);
-        if (i === undefined) return;
-        if (c.now === 'fight' && !fights.some((f) => f.k === k && sim.tick - f.tick < 400)) fights.push({ k, x: sim.units.x[i], z: sim.units.z[i], tick: sim.tick });
-        for (const f of fights) if (f.k === k && sim.tick - f.tick === 300 && Math.hypot(sim.units.x[i] - f.x, sim.units.z[i] - f.z) > 6) moved++;
-      });
+    const said: string[] = [];
+    const [i] = m.group('pair1');
+    const [e] = m.group('eyes');
+    // One of theirs out in the open, on the side where one of the two is looking.
+    run(sim, 0.5);
+    const { face } = sim.awareness.posts.get(e)!;
+    const other = sim.awareness.posts.get(m.group('eyes')[1])!.face;
+    expect(Math.cos(face - other)).toBeLessThan(0.2);
+    const roof = { x: u.x[e], z: u.z[e], layer: 1 };
+    const spot = Array.from({ length: 60 }, (_, k) => ({ x: Math.floor(roof.x + Math.sin(face + ((k % 7) - 3) * 0.15) * (8 + k * 0.2)) + 0.5, z: Math.floor(roof.z + Math.cos(face + ((k % 7) - 3) * 0.15) * (8 + k * 0.2)) + 0.5 })).find((p) => {
+      const at = sim.map.idx(Math.floor(p.x), Math.floor(p.z));
+      return !sim.map.house[at] && sim.map.walkable(Math.floor(p.x), Math.floor(p.z), 0, ENEMY) && m.shadows!.line(sim, roof, p);
+    })!;
+    run(sim, 5, () => {
+      u.x[i] = u.px[i] = spot.x;
+      u.z[i] = u.pz[i] = spot.z;
+      u.layer[i] = u.elev[i] = 0;
+      for (const ev of sim.drainEvents()) if (ev.type === 'taunt') said.push(ev.text);
     });
-    for (const w of ['lurk', 'stalk', 'fight', 'fade']) expect(did.has(w), w).toBe(true);
-    expect(moved).toBeGreaterThan(0);
-    expect(m.losses).toBeGreaterThan(0);
+    expect(said.join('\n')).toMatch(/Overwatch: one of them outside the /);
+  });
+
+  it('they stand and fight: from cover, giving ground a room at a time', () => {
+    const did = new Set<string>();
+    let [stayed, fights, lost] = [0, 0, 0];
+    for (const luck of [1, 2, 3]) {
+      const sim = start('hard', luck);
+      const m = sim.mission!;
+      const u = sim.units;
+      sim.step();
+      const open = new Map<number, { x: number; z: number; tick: number }>();
+      let to = 0;
+      run(sim, 150, () => {
+        // Your two teams go from one of theirs to the next.
+        if (sim.tick % 400 === 1) {
+          const [q] = m.group(`pair${to++ % m.teams.length}`);
+          if (q !== undefined) sim.enqueue({ type: 'attackMove', owner: PLAYER, ids: [...m.group('red'), ...m.group('blue')], x: u.x[q], z: u.z[q] });
+        }
+        m.teams.forEach((c, k) => {
+          did.add(c.now);
+          const [i] = m.group(`pair${k}`);
+          if (i === undefined) return void open.delete(k);
+          const f = open.get(k);
+          if (!f && c.now === 'fight') open.set(k, { x: u.x[i], z: u.z[i], tick: sim.tick });
+          else if (f && sim.tick - f.tick === 10 * TICK_RATE) {
+            fights++;
+            if (Math.hypot(u.x[i] - f.x, u.z[i] - f.z) < 9) stayed++;
+          } else if (f && sim.tick - f.tick > 30 * TICK_RATE) open.delete(k);
+        });
+      });
+      lost += m.losses;
+    }
+    for (const w of ['lurk', 'stalk', 'fight', 'back']) expect(did.has(w), w).toBe(true);
+    expect(fights).toBeGreaterThan(5);
+    expect(stayed / fights).toBeGreaterThan(0.6);
+    expect(lost).toBeGreaterThan(4);
+  }, 15_000);
+
+  it('whoever holds out until dark lets the others in', () => {
+    const sim = start('hard');
+    const m = sim.mission!;
+    sim.step();
+    for (const k of [0, 1, 2]) for (const i of [...m.group(`pair${k}`)]) sim.combat.damageUnit(i, 1e6, m.group('red')[0]);
+    run(sim, 0.2);
+    expect(theirs(sim)).toHaveLength(7);
+    sim.tick = 659 * TICK_RATE;
+    run(sim, 3);
+    expect(m.stage).toBe(1);
+    // (Two of their teams were left: four more for each.)
+    expect(theirs(sim)).toHaveLength(7 + 8);
+    expect(m.teams.slice(5).every((c) => c.now === 'run')).toBe(true);
   });
 
   it('with nobody about they get to the fort, and doing nothing loses it', () => {
@@ -421,9 +485,9 @@ describe('House to House', () => {
         sim.units.z[i] = sim.units.pz[i] = 50 + (i % 10);
       }
     }
-    run(sim, 480);
+    run(sim, 900);
     expect(sim.result?.result).toBe('defeat');
-  }, 15_000);
+  }, 20_000);
 
   it('goes on from a save as if nothing had happened', () => {
     const sim = start('normal');

@@ -22,9 +22,10 @@ export function isMissionKey(k: unknown): k is MissionKey {
 
 /** Build a mission: its map, both sides, and the director that runs it. */
 export function createMission(key: MissionKey, difficulty: Difficulty, orders?: CampaignOrders, luck = 0): { sim: Sim; ai: AiCommander | null; base: Point; foe: Point } {
-  const { info, base, foe, map, battle } = SCRIPTS[key];
-  const ground = map(info.seed);
-  const sim = new Sim({ map: ground instanceof GameMap ? ground : generateDesertMap(ground), seed: info.seed + luck * 7919, startSec: 150 });
+  const { info, base, foe, map, battle, anew } = SCRIPTS[key];
+  const seed = info.seed + luck * 7919;
+  const ground = map(anew ? seed : info.seed);
+  const sim = new Sim({ map: ground instanceof GameMap ? ground : generateDesertMap(ground), seed, startSec: 150 });
   sim.vision.wits = { ...WITS[difficulty] };
   sim.economy.player(1);
   sim.economy.player(2);

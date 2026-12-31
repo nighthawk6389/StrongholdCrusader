@@ -109,7 +109,7 @@ function Floors({ game }: { game: GameActions }) {
       <div className="floors-name">{f.name}</div>
       {f.on.map((who, n) => ({ who, n })).reverse().map(({ who, n }) => (
         <button key={n} type="button" className={`floor-btn ${n === f.at ? 'active' : ''}`} onClick={() => game.showFloor(n)} title={`${n === top ? 'Look at the roof' : `Look at floor ${n + 1}`} (Page Up / Page Down)`}>
-          <span>{n === top ? 'Roof' : `Floor ${n + 1}`}</span>
+          <span>{n === top ? 'Roof' : <><i className="floor-word">Floor </i>{n + 1}</>}</span>
           {who.theirs > 0 && <b className="floor-foes">{who.theirs}</b>}
           {who.mine > 0 && <b className="floor-mine">{who.mine}</b>}
         </button>
@@ -881,10 +881,14 @@ function RtsPanel({ game }: { game: GameActions }) {
             <div className="muted small hint">
               {s.isTouch
                 ? s.houses
-                  ? 'Tap ground to move (twice: run) · tap a house to go in, its steps to go up · tap an enemy to attack'
+                  ? s.tall
+                    ? 'Tap ground to move (twice: run) · tap a house to go in, to the floor you’re looking at · tap an enemy to attack'
+                    : 'Tap ground to move (twice: run) · tap a house to go in, its steps to go up · tap an enemy to attack'
                   : 'Tap ground to move (twice: run) · tap a wall top or roof to go up · tap an enemy to attack'
                 : s.houses
-                  ? 'Right-click: move (twice: run) · on a house: go in · on its steps: up to the roof · on an enemy: attack'
+                  ? s.tall
+                    ? 'Right-click: move (twice: run) · on a house: go in, to the floor you’re looking at · on an enemy: attack'
+                    : 'Right-click: move (twice: run) · on a house: go in · on its steps: up to the roof · on an enemy: attack'
                   : 'Right-click: move (twice: run) · on a wall top or roof: go up · on an enemy: attack'}
             </div>
             <div className="row">

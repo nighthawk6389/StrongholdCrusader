@@ -2163,6 +2163,10 @@ kbd {
 }
 .floor-btn > span {
   flex: 1;
+  white-space: nowrap;
+}
+.floor-word {
+  font-style: normal;
 }
 .floor-btn:hover {
   background: rgba(255, 255, 255, 0.12);
@@ -2239,8 +2243,15 @@ kbd {
     top: auto;
     right: auto;
     left: calc(8px + var(--safe-left));
-    bottom: calc(10px + var(--safe-bottom));
-    width: 92px;
+    bottom: calc(110px + var(--safe-bottom));
+    width: auto;
+    flex-direction: row-reverse;
+    align-items: center;
+    gap: 4px;
+  }
+  .floor-btn {
+    height: 34px;
+    padding: 0 9px;
   }
   .floors-name {
     display: none;
@@ -3834,4 +3845,10 @@ kbd {
 
 .found-clear {
   color: #9fd08a;
+}
+
+@media (max-width: 640px) {
+  .floor-word {
+    display: none;
+  }
 }

@@ -754,7 +754,7 @@ export class GameRenderer {
       const ground = map.heightAt(x, z);
       const ti = map.idx(tx, tz);
       const house = map.house[ti];
-      if (house && map.houses[house - 1].plans.length > 1) {
+      if (house && map.stacked(map.houses[house - 1])) {
         // Several floors: whatever you're looking at.
         const roof = map.houses[house - 1].plans.length;
         const cut = this.houses.floor(house);

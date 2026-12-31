@@ -175,7 +175,15 @@ export class HouseRenderer {
     const { map, units: u } = this.sim;
     if (!map.upper.length || !u.layer[i]) return false;
     const s = this.shown[map.house[map.idx(Math.floor(u.x[i]), Math.floor(u.z[i]))] - 1];
-    return !!s && s.storeys.length > 1 && floorIn(s.house, u.layer[i]) > s.cut;
+    return !!s && map.stacked(s.house) && floorIn(s.house, u.layer[i]) > s.cut;
+  }
+
+  /** Are they below the floor you're looking at, in a house you know from the inside? */
+  under(i: number): boolean {
+    const { map, units: u } = this.sim;
+    if (!map.upper.length) return false;
+    const s = this.shown[map.house[map.idx(Math.floor(u.x[i]), Math.floor(u.z[i]))] - 1];
+    return !!s && s.known && map.stacked(s.house) && floorIn(s.house, u.layer[i]) < s.cut;
   }
 
   /** How much of each house is drawn. `onFoot`: all of it. */
@@ -206,7 +214,7 @@ export class HouseRenderer {
       const known = !onFoot && (inside || rooms.entered(team, id));
       s.known = known;
       let [cut, ghost] = [n, false];
-      if (known && n === 1) {
+      if (known && !map.stacked(s.house)) {
         cut = above.has(id) ? 1 : 0;
         ghost = above.has(id) && inside;
       } else if (known) {

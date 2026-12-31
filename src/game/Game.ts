@@ -383,6 +383,7 @@ export class Game implements GameActions {
     setHud({
       isTouch,
       houses: this.sim.map.houses.length > 0,
+      tall: this.sim.map.upper.length > 0,
       gameMode: mode,
       country: this.sim.map.relief ? mapInfo(setup.map).name : null,
       opponent: scenario.ai
@@ -829,13 +830,13 @@ export class Game implements GameActions {
     const { houses } = this.renderer;
     for (const i of this.selected) {
       const h = map.houses[map.house[map.idx(Math.floor(u.x[i]), Math.floor(u.z[i]))] - 1];
-      if (h && h.plans.length > 1 && houses.known(h.id)) return h;
+      if (h && map.stacked(h) && houses.known(h.id)) return h;
     }
     const { x, z } = this.renderer.rts.target;
     let best: House | null = null;
     let bestD = 5;
     for (const h of map.houses) {
-      if (h.plans.length < 2 || !houses.known(h.id)) continue;
+      if (!map.stacked(h) || !houses.known(h.id)) continue;
       const d = Math.hypot(Math.max(0, h.x0 - x, x - h.x0 - h.w), Math.max(0, h.z0 - z, z - h.z0 - h.h));
       if (d < bestD) [best, bestD] = [h, d];
     }

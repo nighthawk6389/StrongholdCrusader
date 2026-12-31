@@ -58,6 +58,8 @@ export interface MissionStatus {
   /** 0..1: how close somebody is to making you out, and what they know already (null = not sneaking). */
   exposure: number | null;
   mood: Mood;
+  /** It's on another map every time. */
+  anew: boolean;
   /** Something worth timing: the wind, the guns. `good`: now is the moment. */
   note: { text: string; good: boolean } | null;
   marker: Point | null;
@@ -212,6 +214,7 @@ export class Mission implements Controller {
       places: this.places,
       spots: this.stage < 0 ? [] : this.spots,
       bonus: this.info.bonus.map((text, i) => ({ text, state: this.bonus[i] })),
+      anew: !!this.script.anew,
     };
   }
 

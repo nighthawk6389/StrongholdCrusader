@@ -497,8 +497,8 @@ export class InputController {
       if (u.owner[i] === this.game.player && !UNIT_TYPES[u.kind[i]].selectable) continue;
       // Enemies you can't see can't be clicked either.
       if (u.owner[i] !== this.game.player && !this.game.sim.vision.isSeen(this.game.player, i)) continue;
-      // Nor anybody on a floor above the one you're looking at.
-      if (r.houses.hides(i)) continue;
+      // Nor anybody on another floor than the one you're looking at.
+      if (r.houses.hides(i) || r.houses.under(i)) continue;
       const v = this.game.unitScreenAnchor(i, this.tmpV);
       if (!r.toScreen(v.x, v.y, v.z, this.scr)) continue;
       const d = (this.scr.x - x) ** 2 + (this.scr.y - y) ** 2;

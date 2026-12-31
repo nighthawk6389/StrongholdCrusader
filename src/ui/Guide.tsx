@@ -293,7 +293,8 @@ const SECTIONS: Section[] = [
     body: (touch) => (
       <Points
         list={[
-          ['In the old quarter and the market town', `soldiers can go into the houses. ${touch ? 'Tap' : 'Right-click'} one to send them in, or its outside steps to send them up to the roof.`],
+          ['In the old quarter and the market town', `soldiers can go into the houses. ${touch ? 'Tap' : 'Right-click'} one to send them in, or its outside steps to send them up to the roof. Marksmen go to the roof by themselves.`],
+          ['In the old quarter', `houses have up to four floors. ${touch ? 'The floor buttons at the edge of the screen choose' : 'Page Up and Page Down (or the floor buttons beside the map) choose'} the one you look at, or the roof, and an order sends your people there. The buttons also show how many of yours, and of theirs you can see, are on each.`],
           ['Going in,', 'a team lines up beside the door and listens. If they’ve heard or seen somebody in there, a flashbang goes in first, if they have one.'],
           ['Room by room:', 'they line up at every door, go in to both sides, and look into the corners. It takes a while and can be heard. A green light by the door means somebody has looked at every bit of floor, not that nobody has slipped in since.'],
           ['Then they spread out:', 'everybody takes a window with a view of the street, or a stretch of the roof’s edge. If one of them falls, another takes over the window.'],
